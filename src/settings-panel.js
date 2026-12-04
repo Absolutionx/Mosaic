@@ -102,6 +102,7 @@ const SECTIONS = [
       options: [{ value: 1, label: "1" }, { value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }] },
     { kind: "action", title: "Channels to preload", desc: "Pick which favorites to preload. With none picked, any live favorite can be.", button: "Choose…", run: () => { closeSettingsPanel(); actions.openPreloadPicker?.(); } },
     { kind: "toggle", id: "catchUpToLive", title: "Catch up to live", desc: "Play slightly faster (up to 1.2x) when you fall a few seconds behind." },
+    { kind: "toggle", id: "playWhenLive", title: "Play when the channel goes live", desc: "On an offline channel's page, start the stream when it goes live. Checked every 30 seconds." },
     { kind: "toggle", id: "autoTheater", title: "Auto theater mode", desc: "Collapse the sidebar when a stream starts, for a wider video." },
     { kind: "toggle", id: "miniPlayer", title: "Mini player", desc: "Keep the stream in a small corner player when you go to Home or Browse." },
     { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },

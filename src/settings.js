@@ -56,6 +56,7 @@ export const DEFAULTS = {
   autoPipOnBlur: false,
   lurkMode: "off",           // "off" | "audio" | "muted": minimized / in the tray, keep the stream as audio only (lurk-mode.js)
   autoTheater: true,
+  playWhenLive: true,        // sitting on an offline channel (reading its chat): start the stream when it goes live
   vodHeatmap: true,
   vodTopClips: true,
   defaultVolume: 100,        // 0-100, for channels without a remembered volume

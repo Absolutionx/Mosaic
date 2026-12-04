@@ -1861,7 +1861,38 @@ function showPageAfterFailedStart(what, err) {
   showAppToast(`Couldn't play ${what}: ${err}`, { error: true, ms: 9000 });
 }
 
-async function watchChannel(channel, stream) {
+// an offline channel you're sitting on (its chat): look every 30 s whether it's gone live, and start it when it has,
+// keeping the chat you were reading (Settings > Player > Play when the channel goes live). stops once you open
+// anything else (watchSeq moves on, or the channel isn't the one in front anymore)
+const OFFLINE_LIVE_CHECK_MS = 30_000;
+// announced: already said it's live (a retry after the first start failed), so don't say it again
+function watchForGoingLive(channel, firstCheckMs = OFFLINE_LIVE_CHECK_MS, announced = false) {
+  const seq = watchSeq;
+  const stillHere = () => seq === watchSeq && session.intendedChannel === channel && !session.playing;
+  const tick = async () => {
+    if (!stillHere()) return;
+    // only while the channel's page is in front: from Home or Browse, starting it would yank you back
+    if (getSetting("playWhenLive") && !session.pageVisible) {
+      let s = null;
+      try { s = JSON.parse(await invoke("get_stream_for_login", { login: channel })); } catch { /* not this time */ }
+      if (!stillHere()) return;
+      if (s && s.type === "live" && !session.pageVisible) {
+        if (!announced) {
+          showAppToast(`${s.user_name || channel} is live. Starting the stream`, { ms: 5000 });
+          chat.systemLine?.(`${s.user_name || channel} is live`);
+        }
+        watchChannel(channel, s, { keepChat: true });
+        return;
+      }
+    }
+    setTimeout(tick, OFFLINE_LIVE_CHECK_MS);
+  };
+  setTimeout(tick, firstCheckMs);
+}
+
+// keepChat: the chat already showing this channel stays as it is (an offline channel that just went live),
+// instead of reconnecting, which would clear it
+async function watchChannel(channel, stream, { keepChat = false } = {}) {
   if (!channel) return;
   watchSeq++;
   hideRaidBanner(); // a raid banner belongs to the stream you were on
@@ -1923,7 +1954,7 @@ async function watchChannel(channel, stream) {
   // Helix returns no entry for an offline channel (null here), type !== "live" also catches a channel present but not streaming (Helix has used other type values), so check both
   const isLive = Boolean(resolvedStream) && resolvedStream.type === "live";
 
-  await chat.connect(channel);
+  if (!(keepChat && chat.channel === channel.toLowerCase())) await chat.connect(channel);
   if (session.intendedChannel !== channel) return; // stopped or switched while chat connected
 
   if (!isLive) {
@@ -1961,6 +1992,7 @@ async function watchChannel(channel, stream) {
     videoPlaceholder.style.display = "flex";
     updateBackToStreamBtn(); // session.playing is still false, the pill stays hidden
     resyncChannelInfoBarVisibility();
+    watchForGoingLive(channel);
     return;
   }
 
@@ -2079,6 +2111,19 @@ async function watchChannel(channel, stream) {
   } catch (err) {
     // a "superseded" error is expected: the relay aborts a start_stream whose channel the user clicked away from. the newer channel owns the UI now, so this stale path must do NOTHING
     if (String(err).includes("superseded")) return;
+    // started on its own from the offline page (watchForGoingLive): stay there with its chat and try again,
+    // instead of leaving the page. Twitch can say "live" a moment before the stream can be played
+    if (keepChat && session.intendedChannel === channel) {
+      console.warn(`[main] ${channel} went live but didn't start yet:`, err);
+      setTheaterMode(false);
+      setStatus(`#${channel}`);
+      videoPlaceholder.textContent = `${channel} is going live…`;
+      videoPlaceholder.style.display = "flex";
+      updateBackToStreamBtn();
+      resyncChannelInfoBarVisibility();
+      watchForGoingLive(channel, 10_000, true); // sooner than usual: it IS live
+      return;
+    }
     // this now only fires for a channel Helix said IS live (offline returned above), so a failure here is something else (streamlink missing, network blip), not "offline". falling back to the previous page is still right, no point staying on a watch view with no video and no clear reason chat alone is useful
     setTheaterMode(false);
     setStatus(`Error: ${err}`);
