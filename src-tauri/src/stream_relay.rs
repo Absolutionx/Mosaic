@@ -913,6 +913,53 @@ type ReadyPipeline = (Vec<u8>, Box<dyn AsyncRead + Unpin + Send + 'static>, Vec<
 
 // spawns streamlink (+ ffmpeg when needed) and waits for the first fMP4 bytes. used for every live start and
 // for preloading
+// streamlink failing because a connection to Twitch dropped on the way, not because the stream can't play:
+// a TLS connection cut mid-handshake (seen on a VPN, 12-04-26: "SSLEOFError ... UNEXPECTED_EOF_WHILE_READING"
+// fetching gql.twitch.tv), a reset, a DNS hiccup. trying again a moment later almost always works (F5 did).
+// offline channels ("No playable streams found"), a bad quality or a missing tool never match, and neither does
+// our own 15 s startup timeout, so those still fail right away
+fn transient_network_error(msg: &str) -> bool {
+    const SIGNS: &[&str] = &[
+        "SSLError", "SSLEOFError", "UNEXPECTED_EOF", "Max retries exceeded", "ConnectionError",
+        "Connection reset", "Connection aborted", "ConnectionResetError", "RemoteDisconnected",
+        "Read timed out", "connect timeout", "Temporary failure in name resolution", "getaddrinfo failed",
+        "NameResolutionError",
+    ];
+    SIGNS.iter().any(|s| msg.contains(s))
+}
+
+// launch_pipeline, tried up to 3 times when the failure is a dropped connection (transient_network_error).
+// still_wanted is checked before each retry, so a stream the viewer has already switched away from isn't
+// relaunched
+async fn launch_pipeline_retrying(
+    target_url: &str,
+    quality: &str,
+    extra_args: &[String],
+    still_wanted: impl Fn() -> bool,
+) -> Result<ReadyPipeline, String> {
+    const RETRY_DELAYS_MS: [u64; 2] = [600, 1500];
+    let mut attempt = 0;
+    loop {
+        match launch_pipeline(target_url, quality, extra_args).await {
+            Err(e) if attempt < RETRY_DELAYS_MS.len() && transient_network_error(&e) => {
+                eprintln!("[stream_relay] connection to Twitch dropped starting {target_url}, retrying ({}): {e}", attempt + 1);
+                tokio::time::sleep(std::time::Duration::from_millis(RETRY_DELAYS_MS[attempt])).await;
+                attempt += 1;
+                if !still_wanted() {
+                    return Err(e);
+                }
+            }
+            // still dropping after the retries: say so plainly, with streamlink's own words after
+            Err(e) if transient_network_error(&e) => {
+                return Err(format!(
+                    "The connection to Twitch kept dropping. Try again in a moment; on a VPN, another server may help. ({e})"
+                ))
+            }
+            r => return r,
+        }
+    }
+}
+
 async fn launch_pipeline(target_url: &str, quality: &str, extra_args: &[String]) -> Result<ReadyPipeline, String> {
     let pipeline = spawn_pipeline(target_url, quality, extra_args)
         .await
@@ -974,7 +1021,11 @@ async fn start_relay_with(
     let preloaded = ready.is_some();
     let (mut first_chunk, mut fmp4_stream, mut pipeline_children) = match ready {
         Some(p) => p,
-        None => match launch_pipeline(&target_url, &quality, &extra_args).await {
+        None => match launch_pipeline_retrying(&target_url, &quality, &extra_args, || {
+            state.start_requests.load(Ordering::SeqCst) == my_ticket
+        })
+        .await
+        {
             Ok(p) => p,
             Err(e) => {
                 // failed switch to another channel: don't leave the old one playing. a failed quality switch keeps it
@@ -2232,7 +2283,7 @@ async fn run_warm(
     let target = format!("https://www.twitch.tv/{login}");
     let args = warm_target_args(low_latency);
     let launched = tokio::select! {
-        r = launch_pipeline(&target, &quality, &args) => r,
+        r = launch_pipeline_retrying(&target, &quality, &args, || true) => r,
         cmd = rx.recv() => {
             // asked before it was ready, or removed: nothing to give
             if let Some(WarmCmd::Adopt(reply)) = cmd { let _ = reply.send(None); }
