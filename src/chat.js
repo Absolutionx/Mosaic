@@ -428,6 +428,23 @@ export class TwitchChat {
     // captured BEFORE the resize: growing the input shrinks .chat-body (flex siblings), which the scroll handler can't distinguish from scrolling up, so typing a long message used to pause chat. if pinned to newest before the grow, stay pinned
     const wasPinned = !this.userScrolledUp;
     el.style.height = "auto";
+    // a draft that wraps gets the whole width: the text on its own row, the badge and buttons on a row under it
+    // (Twitch does the same). in a narrow chat the box between the badges and the buttons was a sliver, a few
+    // words a line. stays stacked until the draft is cleared, so it doesn't flip back and forth at the edge.
+    // not on the phone: its pill-shaped box already has the width, the buttons live outside it
+    const wrap = document.body.classList.contains("mobile") ? null : el.closest?.(".chat-input-wrapper");
+    if (wrap) {
+      if (!el.value) wrap.classList.remove("stacked");
+      else if (!wrap.classList.contains("stacked")) {
+        const cs = getComputedStyle(el);
+        const line = parseFloat(cs.lineHeight) || 18;
+        const oneLine = line + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+        if (el.scrollHeight > oneLine + line / 2) {
+          wrap.classList.add("stacked");
+          el.style.height = "auto";
+        }
+      }
+    }
     const overflowing = el.scrollHeight > CHAT_INPUT_MAX_HEIGHT_PX;
     el.style.height = `${Math.min(el.scrollHeight, CHAT_INPUT_MAX_HEIGHT_PX)}px`;
     el.style.overflowY = overflowing ? "auto" : "hidden";

@@ -5882,6 +5882,13 @@ header #kick-login-btn {
   border-color: var(--m-border);
 }
 .chat-input-wrapper:hover { border-color: var(--m-faint); }
+/* a draft that wraps (chat.js _autosizeChatInput): text across the whole box, badge on the left and the
+   buttons on the right of a row under it, instead of a narrow column squeezed between them */
+.chat-input-wrapper.stacked { flex-wrap: wrap; row-gap: 2px; padding-bottom: 5px; }
+.chat-input-wrapper.stacked .chat-input { flex: 1 0 100%; order: -1; padding-bottom: 4px; }
+.chat-input-wrapper.stacked .chat-input-badge { padding-bottom: 0; align-self: center; }
+.chat-input-wrapper.stacked .chat-settings-btn { margin-left: auto; }
+.chat-input-wrapper.stacked > button { align-self: center; }
 .chat-input-wrapper:focus-within {
   border-color: color-mix(in srgb, var(--m-text) 55%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-text) 8%, transparent), 0 0 12px color-mix(in srgb, var(--m-text) 6%, transparent);
