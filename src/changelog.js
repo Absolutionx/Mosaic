@@ -4,6 +4,13 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.9.1",
+    items: [
+      { kind: "fixed", top: true, title: "Sidebar button in theater mode", desc: "The sidebar's collapse button showed over the top-left corner of the video in theater mode and fullscreen. It's hidden there now, along with the sidebar." },
+      { kind: "improved", title: "Security update", desc: "Updated the library Mosaic uses to read JSON, following fixes for known problems." },
+    ],
+  },
+  {
     version: "1.9.0",
     items: [
       { kind: "new", top: true, title: "Collapsible sidebar", desc: "The arrow at the top of the sidebar shrinks it to a strip of live channels' avatars, giving the player more room. Hover one to see who it is. Mosaic remembers your choice." },
