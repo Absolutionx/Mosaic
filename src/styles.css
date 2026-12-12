@@ -5613,7 +5613,9 @@ header #kick-login-btn {
 .sidebar-collapse-btn:focus-visible { outline: none; border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
 /* the first section title shares its row with the button */
 #favorites-section-title, #followed-section-title, #top-live-section-title { padding-right: 40px; }
-body.mobile .sidebar-collapse-btn { display: none; }
+body.mobile .sidebar-collapse-btn,
+#app.theater-mode .sidebar-collapse-btn,
+#app.app-fullscreen .sidebar-collapse-btn { display: none; } /* the sidebar is hidden there, the button would float over the video */
 #app.sidebar-collapsed:not(.theater-mode):not(.app-fullscreen) { --sidebar-width: 60px; }
 #app.sidebar-collapsed #channels-sidebar { padding: 50px 6px 18px; scrollbar-width: none; overflow-x: hidden; }
 #app.sidebar-collapsed #channels-sidebar::-webkit-scrollbar { width: 0; }
