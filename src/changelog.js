@@ -4,6 +4,15 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.9.0",
+    items: [
+      { kind: "new", top: true, title: "Collapsible sidebar", desc: "The arrow at the top of the sidebar shrinks it to a strip of live channels' avatars, giving the player more room. Hover one to see who it is. Mosaic remembers your choice." },
+      { kind: "new", title: "Plays when the channel goes live", desc: "Sitting on an offline channel's page, reading its chat? The stream starts on its own once it goes live, and your chat stays. Settings > Player > Play when the channel goes live." },
+      { kind: "improved", title: "Long chat messages", desc: "A message that wraps now gets the whole width of the chat box, with your badges and the buttons on a row under it, instead of a narrow column between them." },
+      { kind: "fixed", title: "Streams on a VPN", desc: "When the connection to Twitch drops while a stream is starting (it happens on some VPNs), Mosaic now tries again on its own instead of showing an error." },
+    ],
+  },
+  {
     version: "1.8.8",
     items: [
       { kind: "improved", top: true, title: "Watch streak saves you can see", desc: "When a watch streak is saved, the notifications bell now lists it (\"is saved\"), since Twitch posts nothing for it, and a broken streak's notice gets a Saved tag once it's been saved anywhere, on twitch.tv too." },
