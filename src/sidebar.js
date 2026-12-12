@@ -60,6 +60,8 @@ export class ChannelsSidebar {
       this.renderFollowed();
     });
 
+    this._initCollapse();
+
     // when a channel is hidden/unhidden, re-render both sidebar lists so it disappears/reappears live
     onHiddenChange(() => {
       this.renderFollowed();
@@ -471,7 +473,8 @@ export class ChannelsSidebar {
       return;
     }
 
-    const visible = this.expanded
+    // the collapsed strip lists every live channel (it has no room for Show More), offline rows are hidden there
+    const visible = this.expanded || this.isCollapsed()
       ? regular
       : regular.slice(0, COLLAPSED_LIVE_COUNT);
 
@@ -482,7 +485,7 @@ export class ChannelsSidebar {
       );
     }
 
-    if (regular.length > COLLAPSED_LIVE_COUNT) {
+    if (regular.length > COLLAPSED_LIVE_COUNT && !this.isCollapsed()) {
       this.showMoreBtn.style.display = "block";
       this.showMoreBtn.textContent = this.expanded
         ? "Show Less"
@@ -694,6 +697,38 @@ export class ChannelsSidebar {
     }
   }
 
+  // ---- collapsed sidebar: a strip of live channels' avatars (GitHub issue #1, like Twitch's) ----
+  // remembered between launches. not on the phone, whose sidebar is a different layout
+  isCollapsed() {
+    return document.getElementById("app")?.classList.contains("sidebar-collapsed") || false;
+  }
+
+  _initCollapse() {
+    const btn = document.getElementById("sidebar-collapse-btn");
+    if (!btn) return;
+    let saved = false;
+    try { saved = localStorage.getItem("sidebarCollapsed") === "1"; } catch { /* storage off */ }
+    this._applyCollapse(saved && !document.body.classList.contains("mobile"), false);
+    btn.addEventListener("click", () => {
+      const on = !this.isCollapsed();
+      this._applyCollapse(on, true);
+      try { localStorage.setItem("sidebarCollapsed", on ? "1" : "0"); } catch { /* storage off */ }
+    });
+  }
+
+  _applyCollapse(on, rerender) {
+    document.getElementById("app")?.classList.toggle("sidebar-collapsed", on);
+    const btn = document.getElementById("sidebar-collapse-btn");
+    if (btn) {
+      const label = on ? "Expand sidebar" : "Collapse sidebar";
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("aria-expanded", on ? "false" : "true");
+    }
+    this._hidePreview?.();
+    if (rerender) this.renderFollowed(); // all live channels in the strip, Show More back when expanded
+  }
+
   // showNotifyToggle only for Followed rows; Top Live rows are channels the user may not follow, so a bell doesn't apply
   buildChannelRow(ch, opts = {}) {
     const btn = document.createElement("button");
@@ -721,6 +756,12 @@ export class ChannelsSidebar {
       e.preventDefault();
       this._hidePreview();
       showHideChannelMenu(e.clientX, e.clientY, ch.login, ch.name || ch.login);
+    });
+    // collapsed strip: only the avatar shows, so with hover previews off a plain tooltip names the channel
+    btn.addEventListener("mouseenter", () => {
+      btn.title = this.isCollapsed() && !(ch.live && getSetting("hoverPreviews"))
+        ? [ch.name || ch.login, ch.live ? ch.game : "Offline"].filter(Boolean).join(" · ")
+        : "";
     });
     // hover preview card (live channels only), see _showPreview
     if (ch.live) {

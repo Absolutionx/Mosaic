@@ -5601,6 +5601,37 @@ header #kick-login-btn {
   padding: 12px 8px 18px;
   scrollbar-color: var(--m-border) transparent;
 }
+/* ---- collapse toggle and the collapsed strip (sidebar.js _initCollapse, GitHub issue #1) ---- */
+#channels-sidebar { position: relative; }
+.sidebar-collapse-btn {
+  position: absolute; top: 14px; right: 12px; z-index: 2;
+  width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--m-muted, #9aa5b4); cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.sidebar-collapse-btn:hover { background: var(--m-surface-2, #1c222c); color: var(--m-text, #e7ebf2); }
+.sidebar-collapse-btn:focus-visible { outline: none; border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
+/* the first section title shares its row with the button */
+#favorites-section-title, #followed-section-title, #top-live-section-title { padding-right: 40px; }
+body.mobile .sidebar-collapse-btn { display: none; }
+#app.sidebar-collapsed:not(.theater-mode):not(.app-fullscreen) { --sidebar-width: 60px; }
+#app.sidebar-collapsed #channels-sidebar { padding: 50px 6px 18px; scrollbar-width: none; overflow-x: hidden; }
+#app.sidebar-collapsed #channels-sidebar::-webkit-scrollbar { width: 0; }
+#app.sidebar-collapsed .sidebar-collapse-btn { right: auto; left: 50%; transform: translateX(-50%) scaleX(-1); }
+#app.sidebar-collapsed .sidebar-section-title,
+#app.sidebar-collapsed .sidebar-channel-info,
+#app.sidebar-collapsed .sidebar-channel-status,
+#app.sidebar-collapsed .sidebar-notify-toggle,
+#app.sidebar-collapsed .sidebar-show-more,
+#app.sidebar-collapsed .sidebar-login-prompt,
+#app.sidebar-collapsed .sidebar-empty { display: none !important; }
+/* live channels only, like Twitch's collapsed sidebar */
+#app.sidebar-collapsed .sidebar-channel:has(.sidebar-channel-avatar.offline),
+#app.sidebar-collapsed .sidebar-channel-row:has(.sidebar-channel-avatar.offline) { display: none; }
+#app.sidebar-collapsed .sidebar-channel { justify-content: center; padding: 6px 0; min-height: 44px; gap: 0; }
+#app.sidebar-collapsed .sidebar-channel-row { display: block; }
+#app.sidebar-collapsed .sidebar-section-divider { margin: 8px 6px 10px; }
+#app.sidebar-collapsed .sidebar-channel-avatar { width: 34px; height: 34px; }
 .sidebar-section-title {
   padding: 8px 10px 7px;
   color: var(--m-text);
