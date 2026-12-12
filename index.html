@@ -141,6 +141,10 @@
       </header>
 
       <div id="channels-sidebar" role="complementary" aria-label="Channels">
+        <!-- Collapse to a strip of live avatars, like Twitch's sidebar (sidebar.js, #app.sidebar-collapsed) -->
+        <button id="sidebar-collapse-btn" class="sidebar-collapse-btn" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v14"/><path d="M19 12H9"/><path d="M13 7l-5 5 5 5"/></svg>
+        </button>
         <!-- Wrapped as one unit so Kick mode can hide the whole Twitch-
              auth-bound Followed section in one style flip (there's no
              Kick login in this app, so there's nothing equivalent to
