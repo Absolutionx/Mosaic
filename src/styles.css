@@ -10819,10 +10819,14 @@ body.fav-reordering, body.fav-reordering * { cursor: grabbing !important; user-s
    and panels, as on twitch.tv. The column only scrolls while there's an About to scroll to ---- */
 /* #app in front so this outranks body.ambient-glow #video-column { overflow: hidden }: with the ambient glow on,
    the column couldn't scroll to About at all */
-#app #video-column.has-about { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+#app #video-column.has-about { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+/* no scrollbar beside the player: it took width from the video. The wheel and trackpad still scroll */
+#video-column.has-about::-webkit-scrollbar { display: none; }
 /* with the column scrolling, the player and the info bar under it still fit the window together, as without
    About: the frame is capped at the column's height less the bar's (--about-bar-h, measured in channel-about.js) */
-#video-column.has-about > #video-frame { flex-shrink: 0; max-height: calc(100% - var(--about-bar-h, 0px)); }
+/* ...give or take 24px: when the space left is only a hair wider than 16:9, the player takes its full width
+   (no thin black bars at its sides) and the bar's bottom edge sits just below the fold, a scroll away */
+#video-column.has-about > #video-frame { flex-shrink: 0; max-height: calc(100% - var(--about-bar-h, 0px) + 24px); }
 #video-column.has-about > #channel-info-bar { flex-shrink: 0; }
 #video-column.has-about { overflow-anchor: none; justify-content: safe center; }
 #app.theater-mode #channel-about, #app.app-fullscreen #channel-about { display: none !important; }
