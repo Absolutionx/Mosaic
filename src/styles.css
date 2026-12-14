@@ -10787,3 +10787,56 @@ body.fav-reordering, body.fav-reordering * { cursor: grabbing !important; user-s
   .welcome-theme-name { font-size: 11.5px; }
   .welcome-card-foot { margin-top: 18px; }
 }
+
+/* ---- About, under the player (channel-about.js): scroll down past the stream for the channel's bio, links
+   and panels, as on twitch.tv. The column only scrolls while there's an About to scroll to ---- */
+#video-column.has-about { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+/* with the column scrolling, the player and the info bar under it still fit the window together, as without
+   About: the frame is capped at the column's height less the bar's (--about-bar-h, measured in channel-about.js) */
+#video-column.has-about > #video-frame { flex-shrink: 0; max-height: calc(100% - var(--about-bar-h, 0px)); }
+#video-column.has-about > #channel-info-bar { flex-shrink: 0; }
+#video-column.has-about { overflow-anchor: none; justify-content: safe center; }
+#app.theater-mode #channel-about, #app.app-fullscreen #channel-about { display: none !important; }
+#app.theater-mode #video-column.has-about, #app.app-fullscreen #video-column.has-about { overflow: hidden; }
+.channel-about { width: 100%; max-width: 1100px; box-sizing: border-box; padding: 26px 24px 48px; flex-shrink: 0; }
+.channel-about[hidden] { display: none; }
+.channel-about-card {
+  display: flex; gap: 32px; align-items: flex-start; padding: 20px 22px; border-radius: 12px;
+  background: var(--m-surface); border: 1px solid var(--m-border-soft, var(--m-border));
+}
+.channel-about-main { flex: 1; min-width: 0; }
+.channel-about-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--m-text); }
+.channel-about-followers { margin-top: 6px; font-size: 13.5px; color: var(--m-muted); }
+.channel-about-followers strong { color: var(--m-text); font-weight: 700; }
+.channel-about-bio { margin: 12px 0 0; font-size: 14px; line-height: 1.55; color: var(--m-text); white-space: pre-line; overflow-wrap: anywhere; }
+.channel-about-socials { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; min-width: 150px; }
+.channel-about-social {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px;
+  color: var(--m-text); text-decoration: none; font-size: 13.5px; font-weight: 600;
+}
+.channel-about-social svg { color: var(--m-muted); flex: none; }
+.channel-about-social:hover { background: var(--m-raised); }
+.channel-about-social:focus-visible, .channel-about-panel a:focus-visible { outline: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .55), 0 0 0 4px rgba(255, 255, 255, .08); }
+/* panels flow into columns of Twitch's 320px width, like the site */
+.channel-about-panels { margin-top: 24px; columns: 320px; column-gap: 24px; }
+.channel-about-panel { break-inside: avoid; margin: 0 auto 24px; max-width: 320px; color: var(--m-text); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.channel-about-panel-title { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.channel-about-panel-img { display: block; max-width: 100%; height: auto; border-radius: 4px; }
+.channel-about-panel-link { display: block; border-radius: 4px; transition: opacity .15s; }
+.channel-about-panel-link:hover { opacity: .88; }
+.channel-about-panel-text { margin-top: 10px; }
+.channel-about-panel-img + .channel-about-panel-text, .channel-about-panel-link + .channel-about-panel-text { margin-top: 12px; }
+.channel-about-panel-text a, .channel-about-bio a { color: var(--m-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--m-text) 40%, transparent); text-underline-offset: 2px; }
+.channel-about-panel-text a:hover { text-decoration-color: currentColor; }
+.about-md-p { margin: 0 0 10px; }
+.about-md-p:last-child { margin-bottom: 0; }
+.about-md-h { font-weight: 700; margin: 12px 0 6px; }
+.about-md-h:first-child { margin-top: 0; }
+.about-md-h1 { font-size: 16px; }
+.about-md-h2 { font-size: 15px; }
+.about-md-list { margin: 0 0 10px; padding-left: 18px; }
+.about-md-list li { margin: 2px 0; }
+.about-md-hr { border: 0; border-top: 1px solid var(--m-border); margin: 12px 0; }
+@media (max-width: 900px) {
+  .channel-about-card { flex-direction: column; gap: 14px; }
+}

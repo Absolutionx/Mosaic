@@ -201,6 +201,62 @@ pub async fn users(ids: &[String]) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
+// A channel's About section (channel-about.js): what twitch.tv shows under the player. The bio, follower count
+// and social links in one query, the panels in another, so a field Twitch renames only costs its own half.
+// None for a part that failed; an error only when both did.
+pub async fn about(login: &str) -> Result<Value, String> {
+    const INFO: &str = "query($login: String!) { user(login: $login) { displayName description \
+        followers { totalCount } channel { socialMedias { name title url } } } }";
+    const PANELS: &str = "query($login: String!) { user(login: $login) { panels { id type \
+        ... on DefaultPanel { title imageURL linkURL description } } } }";
+    let vars = json!({ "login": login });
+    let (info, panels) = tokio::join!(gql(INFO, vars.clone()), gql(PANELS, vars));
+    if let (Err(a), Err(_)) = (&info, &panels) {
+        return Err(a.clone());
+    }
+    Ok(about_json(info.ok().as_ref(), panels.ok().as_ref()))
+}
+
+// only web links survive: a panel or social link is opened in the browser, and anything else (javascript:,
+// file:) has no business there
+fn web_url(v: &Value) -> Option<String> {
+    let s = v.as_str()?.trim();
+    let lower = s.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")).then(|| s.to_string())
+}
+
+fn about_json(info: Option<&Value>, panels: Option<&Value>) -> Value {
+    let user = info.map(|d| &d["user"]);
+    let socials: Vec<Value> = user
+        .and_then(|u| u["channel"]["socialMedias"].as_array())
+        .map(|arr| arr.iter().filter_map(|m| Some(json!({
+            "name": m["name"].as_str().unwrap_or_default(),
+            "title": m["title"].as_str().filter(|t| !t.is_empty()).or(m["name"].as_str()).unwrap_or_default(),
+            "url": web_url(&m["url"])?,
+        }))).collect())
+        .unwrap_or_default();
+    let panel_rows: Option<Vec<Value>> = panels.map(|d| {
+        d["user"]["panels"].as_array().map(|arr| arr.iter()
+            // extension panels need the extension's own page to run; only the plain ones (title, image, text, link)
+            .filter(|p| p["type"].as_str().map_or(true, |t| t.eq_ignore_ascii_case("default")))
+            .filter_map(|p| {
+                let title = p["title"].as_str().unwrap_or_default();
+                let image = web_url(&p["imageURL"]);
+                let text = p["description"].as_str().unwrap_or_default();
+                if title.is_empty() && image.is_none() && text.trim().is_empty() { return None; }
+                Some(json!({ "id": p["id"].as_str().unwrap_or_default(), "title": title, "image": image, "link": web_url(&p["linkURL"]), "description": text }))
+            })
+            .collect()).unwrap_or_default()
+    });
+    json!({
+        "display_name": user.and_then(|u| u["displayName"].as_str()),
+        "description": user.and_then(|u| u["description"].as_str()).unwrap_or_default(),
+        "followers": user.and_then(|u| u["followers"]["totalCount"].as_u64()),
+        "socials": socials,
+        "panels": panel_rows,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +299,31 @@ mod tests {
         let us = users(&ids).await.unwrap();
         println!("users: {} (first {} {})", us.len(), us[0]["login"], us[0]["profile_image_url"]);
         assert!(top.len() >= 90 && !games.is_empty() && !gs.is_empty() && !found.is_empty() && us.len() == 3);
+    }
+
+    #[test]
+    fn about_keeps_web_links_and_plain_panels() {
+        let info = json!({ "user": { "displayName": "xQc", "description": "THE JUICER", "followers": { "totalCount": 12700000 },
+            "channel": { "socialMedias": [
+                { "name": "twitter", "title": "Twitter", "url": "https://twitter.com/xqc" },
+                { "name": "evil", "title": "Click", "url": "javascript:alert(1)" },
+                { "name": "discord", "title": "", "url": "https://discord.gg/xqc" } ] } } });
+        let panels = json!({ "user": { "panels": [
+            { "id": "1", "type": "DEFAULT", "title": "Subscribe", "imageURL": "https://panels.twitch.tv/a.png", "linkURL": "https://twitch.tv/subs/xqc", "description": "Ad-free" },
+            { "id": "2", "type": "EXTENSION" },
+            { "id": "3", "type": "DEFAULT", "title": "", "imageURL": "file:///c/x.png", "linkURL": "javascript:x", "description": "**Rules**" },
+            { "id": "4", "type": "DEFAULT", "title": "", "imageURL": null, "linkURL": null, "description": "  " } ] } });
+        let a = about_json(Some(&info), Some(&panels));
+        assert_eq!(a["followers"], 12700000);
+        assert_eq!(a["socials"].as_array().unwrap().len(), 2);
+        assert_eq!(a["socials"][1]["title"], "discord");
+        let p = a["panels"].as_array().unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0]["link"], "https://twitch.tv/subs/xqc");
+        assert!(p[1]["image"].is_null() && p[1]["link"].is_null());
+        // one half failing still shows the other
+        let only_info = about_json(Some(&info), None);
+        assert!(only_info["panels"].is_null() && only_info["description"] == "THE JUICER");
     }
 
     #[test]

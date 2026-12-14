@@ -917,6 +917,17 @@ pub async fn get_streams_for_game_id(
 }
 
 // one page of a category's live streams plus the cursor for the next, {"streams": [...], "cursor": ...} like
+// a channel's About section under the player (channel-about.js): bio, followers, social links and panels,
+// from Twitch's public GQL like twitch.tv's own About page. No token needed or sent
+#[tauri::command]
+pub async fn get_channel_about(login: String) -> Result<serde_json::Value, String> {
+    let login = login.trim().to_ascii_lowercase();
+    if login.is_empty() || login.len() > 25 || !login.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err("not a Twitch channel name".into());
+    }
+    crate::anon_feed::about(&login).await
+}
+
 // get_live_streams_page: Browse's category page and its Load more button (it used to stop at the first 100).
 // get_streams_for_game_id stays a flat first page for home.js
 #[tauri::command]

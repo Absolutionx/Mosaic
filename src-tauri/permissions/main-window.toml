@@ -171,6 +171,7 @@ permissions = [
   "allow-get-top-games",
   "allow-get-streams-for-game-id",
   "allow-get-streams-for-game-page",
+  "allow-get-channel-about",
   "allow-search-categories",
   "allow-get-vod-chat-density",
   "allow-get-vod-top-clips",

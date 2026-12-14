@@ -171,6 +171,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_top_games",
     "get_streams_for_game_id",
     "get_streams_for_game_page",
+    "get_channel_about",
     "search_categories",
     "get_vod_chat_density",
     "get_vod_top_clips",
