@@ -213,6 +213,8 @@ const SECTIONS = [
     { kind: "toggle", id: "showWhatsNew", title: "Show what's new after updates", desc: "A list of what changed, the first time Mosaic starts after an update." },
     { kind: "action", title: "What's new", desc: "What changed in this version and the ones before it.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWhatsNew?.(); } },
+    { kind: "action", title: "Welcome tour", desc: "The setup and the tour of the app you saw when you installed Mosaic.", button: "Replay",
+      run: () => { closeSettingsPanel(); actions.openWelcome?.(); } },
     { kind: "action", title: "Watch stats", desc: "How much you've watched, your top channels and your streak.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWatchStats?.(); } },
     { kind: "group", title: "Backup" },
@@ -241,7 +243,7 @@ if (isAndroid) {
     "lowLatency"]);
   // Customize parts works by pointing at parts of the desktop layout (the sidebar, Home, MultiView…), and the chat
   // overlay's handle is the desktop's; the phone draws its own versions of these
-  const desktopTitles = new Set(["Check for updates", "MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position"]);
+  const desktopTitles = new Set(["Check for updates", "MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Welcome tour"]);
   // a phone's wording: tap rather than click or hover, and no keys or right-clicking
   const phoneDesc = {
     vodSpeed: "Speed VODs play at, remembered between VODs.",

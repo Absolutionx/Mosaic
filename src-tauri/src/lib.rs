@@ -444,6 +444,7 @@ pub fn run() {
             helix::get_top_games,
             helix::get_streams_for_game_id,
             helix::get_streams_for_game_page,
+            helix::get_channel_about,
             helix::search_categories,
             helix::get_vod_chat_density,
             helix::get_vod_top_clips,

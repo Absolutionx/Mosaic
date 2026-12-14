@@ -11,6 +11,7 @@ import { updateDropsBanner } from "./drops-banner.js";
 import { formatViewerCount } from "./format.js";
 import { session } from "./session.js";
 import { setChannelYouTarget, toggleChannelYou, closeChannelYou } from "./channel-you.js";
+import { showTwitchAbout, showKickAbout, setChannelAboutVisible, resetChannelAbout } from "./channel-about.js";
 
 let watchChannel = () => {};
 let switchPage = () => {};
@@ -149,6 +150,8 @@ export async function updateChannelInfoBar(channel, stream) {
   // bar appears with name/title/viewers instantly. it used to be the last line (after
   // get_users_info), which held the whole bar behind that fetch
   resyncChannelInfoBarVisibility();
+  // the About section under the player: bio, links, panels (channel-about.js; fetched once per channel)
+  showTwitchAbout(channel);
 
   // live -> stream.user_id via get_users_info (batch); offline -> only the login, via
   // get_user_by_login. cached under "login:<channel>" (distinct from the id-keyed entry) so both coexist
@@ -253,6 +256,7 @@ export function updateKickChannelInfoBar(channel, info) {
   }
 
   channelInfoAvatar.src = info.avatar || blankAvatarDataUri();
+  showKickAbout(channel, info);
 
   // synthesize the Helix-ish shape the overlay expects. Kick's verified checkmark maps onto the overlay's partner badge slot
   updateStreamInfoOverlay(
@@ -298,6 +302,7 @@ export function startChannelInfoRefresh(channel, isStillCurrent) {
 
 export function hideChannelInfoBar() {
   channelInfoBar.style.display = "none";
+  resetChannelAbout();
   lastChannelInfo = null;
   setChannelYouTarget(null);
   streamInfoOverlay.classList.add("empty");
@@ -314,6 +319,7 @@ export function resyncChannelInfoBarVisibility() {
   if (!lastChannelInfo) return;
   const show = session.intendedChannel !== null && !session.pageVisible;
   channelInfoBar.style.display = show ? "flex" : "none";
+  setChannelAboutVisible(show);
   if (!show) closeChannelYou();
 }
 

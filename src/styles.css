@@ -630,8 +630,8 @@ header #login-btn.logged-in { border-radius: 7px; }
   top: 0;
   left: 0;
   right: 0;
-  height: 96px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.32) 45%, rgba(0, 0, 0, 0) 100%);
+  height: 112px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.32) 55%, rgba(0, 0, 0, 0) 100%);
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
@@ -1252,15 +1252,21 @@ header #login-btn.logged-in { border-radius: 7px; }
 }
 .stream-info-title {
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.35;
-  /* No line-clamp: show the full title however long it is.
-     max-width keeps it from spanning the whole video width. */
-  white-space: normal;
-  overflow-wrap: break-word;
-  max-width: 300px;
+  /* like twitch.tv: the title runs wide across the top of the video, so a long one takes two lines instead
+     of a tall narrow column. Three lines at most (a small player), then an ellipsis; the whole title is
+     in the info bar under the player */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   text-shadow: 0 1px 4px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.6);
 }
+/* emoji and icons in a title sit at text size, not taller than the line */
+.stream-info-title img, .stream-info-title .emoji { height: 1em; vertical-align: -0.12em; }
 .stream-info-meta {
   font-size: 12.5px;
   white-space: nowrap;
@@ -5784,7 +5790,7 @@ body.mobile .sidebar-collapse-btn,
   top: 12px;
   left: 16px;
   bottom: auto;
-  max-width: min(520px,70%);
+  max-width: min(980px, calc(100% - 140px));
   padding: 0;
   border-radius: 0;
   /* No box of its own — it sits on the full-width top-edge fade (#video-region::before), the way
@@ -5799,8 +5805,9 @@ body.mobile .sidebar-collapse-btn,
 }
 .stream-info-avatar { width: 38px; height: 38px; border-radius: 9px; }
 .stream-info-name { font-weight: 700; }
-.stream-info-title { color: var(--m-text); }
-.stream-info-meta { color: var(--m-muted); }
+/* always light: this sits on the video's dark top fade, whatever the app's theme (a light theme made it dark text) */
+.stream-info-title { color: rgba(255, 255, 255, .92); }
+.stream-info-meta { color: rgba(255, 255, 255, .68); }
 
 /* Clean in-video overlay: no glued-on panel. Uses the base .controls-bar gradient (transparent at
    top → subtle dark at the bottom edge) which keeps the controls legible over bright/busy footage
@@ -11524,3 +11531,289 @@ body.mobile .settings-switch.on .settings-switch-knob { background: var(--m-acce
 
 /* a live stream's timeline: "LIVE" or how far behind on the right, a little wider so it doesn't jump about */
 body.mobile .m-timeline-live .m-ov-time:last-child { min-width: 52px; }
+/* ---- Welcome (welcome.js): the first start after installing. Its own dark palette whatever the theme,
+   since it plays before you've picked one; the setup cards thin the backdrop so a theme you pick shows live ---- */
+.welcome {
+  position: fixed; inset: 0; z-index: 30000; color: #eef1f6; font-family: inherit;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  opacity: 0; transition: opacity .6s ease;
+}
+.welcome.welcome-on { opacity: 1; }
+.welcome.welcome-leaving { opacity: 0; transform: scale(1.01); transition: opacity .5s ease, transform .5s ease; pointer-events: none; }
+.welcome-bg { position: absolute; inset: 0; background: #06080c; transition: background .8s ease, backdrop-filter .8s ease; }
+.welcome-bg::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, .55) 100%);
+}
+.welcome-setup .welcome-bg { background: rgba(6, 8, 12, .64); backdrop-filter: blur(22px) saturate(1.1); }
+.welcome-setup.welcome-peek .welcome-bg { background: rgba(6, 8, 12, .4); backdrop-filter: blur(14px); }
+.welcome-setup.welcome-peek .welcome-blob { opacity: .1; }
+/* the cards hang from a fixed point, so the mark above them stays put while their heights change */
+.welcome-setup { align-items: flex-start; }
+.welcome-setup .welcome-stage { height: 100%; box-sizing: border-box; overflow-y: auto; padding-top: max(56px, 13vh); padding-bottom: 72px; scrollbar-width: none; }
+
+.welcome-blob { position: absolute; width: 62vmax; height: 62vmax; border-radius: 50%; filter: blur(70px); opacity: .5; transition: opacity .8s ease; }
+.welcome-setup .welcome-blob { opacity: .22; }
+.welcome-blob-1 { left: -18vmax; top: -24vmax; background: radial-gradient(circle, rgba(124, 92, 255, .55), transparent 62%); animation: welcome-drift-1 26s ease-in-out infinite alternate; }
+.welcome-blob-2 { right: -22vmax; bottom: -28vmax; background: radial-gradient(circle, rgba(34, 201, 184, .42), transparent 62%); animation: welcome-drift-2 30s ease-in-out infinite alternate; }
+.welcome-blob-3 { left: 30%; top: 40%; width: 40vmax; height: 40vmax; background: radial-gradient(circle, rgba(90, 252, 42, .14), transparent 62%); animation: welcome-drift-1 34s ease-in-out infinite alternate-reverse; }
+@keyframes welcome-drift-1 { to { transform: translate(8vmax, 6vmax) scale(1.08); } }
+@keyframes welcome-drift-2 { to { transform: translate(-7vmax, -5vmax) scale(1.12); } }
+.welcome-grain {
+  position: absolute; inset: 0; opacity: .08; pointer-events: none; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.welcome-titlebar { position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 2; display: flex; justify-content: flex-end; }
+.welcome-win { display: flex; }
+.welcome-win-btn {
+  width: 46px; height: 32px; display: grid; place-items: center; border: 0; background: none; cursor: pointer;
+  color: rgba(238, 241, 246, .6); transition: background .15s, color .15s;
+}
+.welcome-win-btn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.welcome-win-close:hover { background: #e81123; }
+.welcome-stage { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; width: 100%; padding: 0 16px; }
+.welcome-skip {
+  position: absolute; right: 28px; bottom: 24px; z-index: 2; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: rgba(238, 241, 246, .62);
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .1);
+  animation: welcome-fade .6s ease .8s both; transition: color .15s, background .15s, border-color .15s;
+}
+.welcome-skip:hover { color: #fff; background: rgba(255, 255, 255, .09); }
+.welcome :is(button):focus-visible { outline: none; border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .14); }
+
+/* the opening */
+.welcome-intro { display: flex; flex-direction: column; align-items: center; text-align: center; transition: opacity .4s ease, transform .4s ease, filter .4s ease; }
+.welcome-intro-out { opacity: 0; transform: translateY(-14px) scale(.97); filter: blur(4px); }
+.welcome-intro .welcome-logo { width: 116px; height: 116px; overflow: visible; animation: welcome-glow 1.2s ease 1.1s both; }
+@keyframes welcome-glow { from { filter: drop-shadow(0 0 0 rgba(124, 92, 255, 0)); } to { filter: drop-shadow(0 10px 46px rgba(124, 92, 255, .38)); } }
+.welcome-tile { transform-box: fill-box; transform-origin: center; animation: welcome-tile 1.05s cubic-bezier(.16, 1, .3, 1) both; }
+.welcome-tile-1 { --from: translate(-70px, 34px) rotate(-9deg) scale(.55); animation-delay: .25s; }
+.welcome-tile-2 { --from: translate(56px, -60px) rotate(11deg) scale(.45); animation-delay: .4s; }
+.welcome-tile-3 { --from: translate(66px, 58px) rotate(-7deg) scale(.45); animation-delay: .55s; }
+@keyframes welcome-tile { from { transform: var(--from); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+.welcome-logo-shine { animation: welcome-shine 1s cubic-bezier(.4, 0, .2, 1) 1.3s both; }
+@keyframes welcome-shine { from { transform: translateX(-20px); } to { transform: translateX(420px); } }
+.welcome-name { margin: 26px 0 0; font-size: 58px; font-weight: 700; letter-spacing: -.025em; line-height: 1; }
+.welcome-name span { display: inline-block; animation: welcome-rise .8s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(1.2s + var(--i) * 55ms); }
+@keyframes welcome-rise { from { opacity: 0; transform: translateY(20px); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+.welcome-tagline { margin: 14px 0 0; font-size: 17px; color: rgba(238, 241, 246, .62); animation: welcome-rise .8s cubic-bezier(.16, 1, .3, 1) 1.75s both; }
+.welcome-start { margin-top: 34px; animation: welcome-rise .8s cubic-bezier(.16, 1, .3, 1) 2.15s both; }
+@keyframes welcome-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* buttons */
+.welcome-primary, .welcome-secondary, .welcome-ghost {
+  font: inherit; font-size: 14px; font-weight: 600; border-radius: 10px; padding: 10px 18px; cursor: pointer;
+  border: 1px solid transparent; transition: background .15s, color .15s, border-color .15s, transform .15s, box-shadow .15s;
+}
+.welcome-primary { background: #f2f4f8; color: #0b0d12; }
+.welcome-primary:hover { background: #fff; transform: translateY(-1px); }
+.welcome .welcome-primary:focus-visible { border-color: transparent; box-shadow: 0 0 0 3px rgba(255, 255, 255, .3); }
+.welcome-primary:disabled, .welcome-secondary:disabled { opacity: .55; cursor: default; transform: none; }
+.welcome-secondary { background: rgba(255, 255, 255, .07); color: #eef1f6; border-color: rgba(255, 255, 255, .12); }
+.welcome-secondary:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+.welcome-secondary.welcome-primary-like { background: #f2f4f8; color: #0b0d12; border-color: transparent; }
+.welcome-secondary.welcome-primary-like:hover:not(:disabled) { background: #fff; }
+.welcome-primary.welcome-quiet { background: rgba(255, 255, 255, .07); color: #eef1f6; border-color: rgba(255, 255, 255, .12); }
+.welcome-primary.welcome-quiet:hover:not(:disabled) { background: rgba(255, 255, 255, .12); transform: none; }
+.welcome-ghost { background: none; color: rgba(238, 241, 246, .62); padding-left: 12px; padding-right: 12px; }
+.welcome-ghost:hover { color: #fff; background: rgba(255, 255, 255, .06); }
+
+/* the setup cards */
+.welcome-mark { margin-bottom: 22px; animation: welcome-rise .7s cubic-bezier(.16, 1, .3, 1) both; }
+.welcome-mark .welcome-logo { width: 40px; height: 40px; display: block; filter: drop-shadow(0 6px 22px rgba(124, 92, 255, .3)); }
+.welcome-mark .welcome-tile, .welcome-mark .welcome-logo-shine { animation: none; }
+.welcome-card {
+  width: 100%; padding: 30px 32px 24px; border-radius: 20px; box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(30, 34, 43, .8), rgba(17, 20, 26, .86));
+  border: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: 0 40px 90px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06);
+  backdrop-filter: blur(24px);
+  animation: welcome-card-in .55s cubic-bezier(.16, 1, .3, 1) both;
+}
+.welcome-card-back { animation-name: welcome-card-in-back; }
+.welcome-deck { display: grid; width: min(540px, 100%); }
+.welcome-deck > * { grid-area: 1 / 1; align-self: start; }
+.welcome-card-out, .welcome-card-out-back { pointer-events: none; animation: welcome-card-out .3s ease both; }
+.welcome-card-out-back { animation-name: welcome-card-out-back; }
+@keyframes welcome-card-in { from { opacity: 0; transform: translateX(26px) scale(.985); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes welcome-card-in-back { from { opacity: 0; transform: translateX(-26px) scale(.985); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes welcome-card-out { to { opacity: 0; transform: translateX(-26px) scale(.985); filter: blur(4px); } }
+@keyframes welcome-card-out-back { to { opacity: 0; transform: translateX(26px) scale(.985); filter: blur(4px); } }
+.welcome-progress { display: flex; gap: 6px; margin-bottom: 22px; }
+.welcome-progress span { width: 30px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; position: relative; }
+.welcome-progress span.done { background: rgba(255, 255, 255, .55); }
+.welcome-progress span.on::after { content: ""; position: absolute; inset: 0; background: #fff; transform-origin: left; animation: welcome-bar .6s cubic-bezier(.16, 1, .3, 1) .15s both; }
+@keyframes welcome-bar { from { transform: scaleX(0); } to { transform: none; } }
+.welcome-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: rgba(238, 241, 246, .48); }
+.welcome-title { margin: 8px 0 0; font-size: 26px; font-weight: 650; letter-spacing: -.015em; }
+.welcome-text { margin: 10px 0 0; font-size: 14.5px; line-height: 1.55; color: rgba(238, 241, 246, .66); }
+.welcome-note { margin: 14px 0 0; min-height: 20px; font-size: 13px; color: rgba(238, 241, 246, .55); }
+.welcome-card-foot { display: flex; align-items: center; gap: 10px; margin-top: 26px; }
+.welcome-card-foot .welcome-ghost:first-child { margin-right: auto; }
+
+.welcome-status { display: grid; gap: 8px; margin-top: 22px; }
+.welcome-status-row, .welcome-account {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .07); transition: border-color .3s, background .3s;
+}
+/* a status mark, not a control: no ring, nothing that looks like a radio button to tick */
+.welcome-status-icon { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; color: rgba(238, 241, 246, .45); }
+.welcome-status-row.ok .welcome-status-icon { background: #8be3b4; color: #0b0d12; animation: welcome-pop .4s cubic-bezier(.34, 1.56, .64, 1) both; }
+.welcome-status-row[data-state="working"] .welcome-status-icon { color: #eef1f6; }
+.welcome-status-row[data-state="failed"] .welcome-status-icon { color: #f0b46b; }
+.welcome-status-row[data-state="failed"] .welcome-status-state { color: #f0b46b; }
+.welcome-status-row[data-state="working"] { border-color: rgba(255, 255, 255, .16); }
+.welcome-spin { animation: welcome-spin .9s linear infinite; }
+@keyframes welcome-spin { to { transform: rotate(360deg); } }
+.welcome-status-state { font-variant-numeric: tabular-nums; }
+/* the install's progress, under the two rows */
+.welcome-install { margin-top: 14px; }
+.welcome-install[hidden] { display: none; }
+.welcome-install-head { display: flex; align-items: baseline; gap: 12px; font-size: 13px; margin-bottom: 8px; }
+.welcome-install-label { font-weight: 600; color: #eef1f6; }
+.welcome-install-detail { margin-left: auto; color: rgba(238, 241, 246, .55); font-variant-numeric: tabular-nums; }
+.welcome-install-bar { position: relative; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.welcome-install-bar > span { position: absolute; inset: 0 auto 0 0; width: 3%; border-radius: inherit; background: #eef1f6; transition: width .45s cubic-bezier(.16, 1, .3, 1); }
+/* no percent to show (looking it up, installing): a light sweeps the track so it's plainly still working */
+.welcome-install-bar.indeterminate::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .4), transparent);
+  animation: welcome-bar-run 1.3s ease-in-out infinite;
+}
+@keyframes welcome-bar-run { from { left: -30%; } to { left: 100%; } }
+@keyframes welcome-pop { from { transform: scale(.4); } to { transform: none; } }
+.welcome-status-name { font-weight: 600; font-size: 14px; }
+.welcome-status-state { margin-left: auto; font-size: 13px; color: rgba(238, 241, 246, .55); }
+.welcome-status-row.ok .welcome-status-state { color: rgba(238, 241, 246, .8); }
+
+.welcome-accounts { display: grid; gap: 10px; margin-top: 22px; }
+.welcome-account { padding: 12px 12px 12px 14px; }
+.welcome-account.ok { border-color: rgba(139, 227, 180, .35); background: rgba(139, 227, 180, .05); }
+.welcome-account-logo { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fff; background: #9146ff; }
+.welcome-account-kick .welcome-account-logo { background: #53fc18; color: #0b0d12; }
+.welcome-account-text { min-width: 0; }
+.welcome-account-title { font-weight: 600; font-size: 14.5px; }
+.welcome-account-sub { font-size: 12.5px; color: rgba(238, 241, 246, .55); margin-top: 2px; }
+.welcome-account-btn { margin-left: auto; padding: 8px 14px; font-size: 13px; }
+.welcome-account-check {
+  margin-left: auto; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: #8be3b4; color: #0b0d12; animation: welcome-pop .4s cubic-bezier(.34, 1.56, .64, 1) both;
+}
+
+.welcome-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; }
+.welcome-theme {
+  display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 12px; cursor: pointer; font: inherit;
+  background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07); color: rgba(238, 241, 246, .72);
+  transition: border-color .15s, background .15s, color .15s, transform .15s;
+}
+.welcome-theme:hover { background: rgba(255, 255, 255, .06); color: #fff; transform: translateY(-1px); }
+.welcome-theme.on { border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .1); color: #fff; background: rgba(255, 255, 255, .06); }
+.welcome-theme-swatch { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 7px; overflow: hidden; background: var(--bg); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.welcome-theme-swatch i { position: absolute; display: block; }
+.welcome-theme-swatch .a { left: 0; top: 0; bottom: 0; width: 24%; background: var(--surface); }
+.welcome-theme-swatch .b { left: 24%; right: 0; top: 0; height: 17%; background: var(--surface); border-bottom: 1px solid rgba(127, 127, 127, .15); }
+.welcome-theme-swatch .c { left: 32%; right: 10%; top: 30%; height: 38%; border-radius: 4px; background: var(--raised); }
+.welcome-theme-swatch .d { left: 32%; top: 76%; width: 22%; height: 9%; border-radius: 3px; background: var(--accent); }
+.welcome-theme-name { font-size: 12.5px; font-weight: 600; text-align: left; padding: 0 2px 2px; }
+
+/* the spotlight tour */
+.tour { position: fixed; inset: 0; z-index: 30000; opacity: 0; transition: opacity .4s ease; }
+.tour.tour-on { opacity: 1; }
+.tour.tour-leaving { opacity: 0; pointer-events: none; }
+.tour-hole {
+  position: absolute; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 200vmax rgba(4, 6, 9, .74), 0 0 0 1.5px rgba(255, 255, 255, .5), 0 0 28px 4px rgba(255, 255, 255, .1);
+  transition: left .55s cubic-bezier(.16, 1, .3, 1), top .55s cubic-bezier(.16, 1, .3, 1), width .55s cubic-bezier(.16, 1, .3, 1), height .55s cubic-bezier(.16, 1, .3, 1);
+}
+.tour-card {
+  position: absolute; width: 320px; box-sizing: border-box; padding: 18px 18px 14px; border-radius: 16px; color: #eef1f6;
+  background: linear-gradient(180deg, rgba(30, 34, 43, .94), rgba(17, 20, 26, .96));
+  border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 24px 60px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06);
+  transition: left .55s cubic-bezier(.16, 1, .3, 1), top .55s cubic-bezier(.16, 1, .3, 1);
+}
+.tour-card-in > * { animation: welcome-rise .5s cubic-bezier(.16, 1, .3, 1) both; }
+.tour-card-in > :nth-child(2) { animation-delay: .04s; }
+.tour-card-in > :nth-child(3) { animation-delay: .08s; }
+.tour-count { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(238, 241, 246, .45); }
+.tour-title { margin: 6px 0 0; font-size: 17px; font-weight: 650; }
+.tour-text { margin: 6px 0 0; font-size: 13.5px; line-height: 1.55; color: rgba(238, 241, 246, .68); }
+.tour-foot { display: flex; align-items: center; margin-top: 16px; }
+.tour-nav { display: flex; gap: 6px; margin-left: auto; }
+.tour-nav .welcome-primary, .tour-nav .welcome-ghost { padding: 8px 14px; font-size: 13px; }
+.tour-skip { font: inherit; font-size: 12.5px; color: rgba(238, 241, 246, .5); background: none; border: 0; padding: 6px 2px; cursor: pointer; }
+.tour-skip:hover { color: #fff; }
+.tour :is(button):focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, .22); }
+
+/* Reduce motion (or the system setting): no flying tiles, drifting light or sliding cards; it simply appears */
+.welcome-still, .welcome-still *, .welcome-still *::before, .welcome-still *::after { animation: none !important; transition: none !important; }
+.welcome-still .welcome-blob { display: none; }
+/* short windows: the cards tighten up so Pick a look fits without scrolling */
+@media (max-height: 760px) {
+  .welcome-setup .welcome-stage { padding-top: 40px; }
+  .welcome-mark { margin-bottom: 12px; }
+  .welcome-card { padding: 22px 26px 18px; }
+  .welcome-progress { margin-bottom: 14px; }
+  .welcome-themes, .welcome-status, .welcome-accounts { margin-top: 16px; }
+  .welcome-themes { gap: 8px; grid-template-columns: repeat(5, 1fr); }
+  .welcome-theme { padding: 6px; gap: 6px; }
+  .welcome-theme-name { font-size: 11.5px; }
+  .welcome-card-foot { margin-top: 18px; }
+}
+
+/* ---- About, under the player (channel-about.js): scroll down past the stream for the channel's bio, links
+   and panels, as on twitch.tv. The column only scrolls while there's an About to scroll to ---- */
+#video-column.has-about { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+/* with the column scrolling, the player and the info bar under it still fit the window together, as without
+   About: the frame is capped at the column's height less the bar's (--about-bar-h, measured in channel-about.js) */
+#video-column.has-about > #video-frame { flex-shrink: 0; max-height: calc(100% - var(--about-bar-h, 0px)); }
+#video-column.has-about > #channel-info-bar { flex-shrink: 0; }
+#video-column.has-about { overflow-anchor: none; justify-content: safe center; }
+#app.theater-mode #channel-about, #app.app-fullscreen #channel-about { display: none !important; }
+#app.theater-mode #video-column.has-about, #app.app-fullscreen #video-column.has-about { overflow: hidden; }
+.channel-about { width: 100%; max-width: 1100px; box-sizing: border-box; padding: 26px 24px 48px; flex-shrink: 0; }
+.channel-about[hidden] { display: none; }
+.channel-about-card {
+  display: flex; gap: 32px; align-items: flex-start; padding: 20px 22px; border-radius: 12px;
+  background: var(--m-surface); border: 1px solid var(--m-border-soft, var(--m-border));
+}
+.channel-about-main { flex: 1; min-width: 0; }
+.channel-about-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--m-text); }
+.channel-about-followers { margin-top: 6px; font-size: 13.5px; color: var(--m-muted); }
+.channel-about-followers strong { color: var(--m-text); font-weight: 700; }
+.channel-about-bio { margin: 12px 0 0; font-size: 14px; line-height: 1.55; color: var(--m-text); white-space: pre-line; overflow-wrap: anywhere; }
+.channel-about-socials { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; min-width: 150px; }
+.channel-about-social {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px;
+  color: var(--m-text); text-decoration: none; font-size: 13.5px; font-weight: 600;
+}
+.channel-about-social svg { color: var(--m-muted); flex: none; }
+.channel-about-social:hover { background: var(--m-raised); }
+.channel-about-social:focus-visible, .channel-about-panel a:focus-visible { outline: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .55), 0 0 0 4px rgba(255, 255, 255, .08); }
+/* panels flow into columns of Twitch's 320px width, like the site */
+.channel-about-panels { margin-top: 24px; columns: 320px; column-gap: 24px; }
+.channel-about-panel { break-inside: avoid; margin: 0 auto 24px; max-width: 320px; color: var(--m-text); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.channel-about-panel-title { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.channel-about-panel-img { display: block; max-width: 100%; height: auto; border-radius: 4px; }
+.channel-about-panel-link { display: block; border-radius: 4px; transition: opacity .15s; }
+.channel-about-panel-link:hover { opacity: .88; }
+.channel-about-panel-text { margin-top: 10px; }
+.channel-about-panel-img + .channel-about-panel-text, .channel-about-panel-link + .channel-about-panel-text { margin-top: 12px; }
+.channel-about-panel-text a, .channel-about-bio a { color: var(--m-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--m-text) 40%, transparent); text-underline-offset: 2px; }
+.channel-about-panel-text a:hover { text-decoration-color: currentColor; }
+.about-md-p { margin: 0 0 10px; }
+.about-md-p:last-child { margin-bottom: 0; }
+.about-md-h { font-weight: 700; margin: 12px 0 6px; }
+.about-md-h:first-child { margin-top: 0; }
+.about-md-h1 { font-size: 16px; }
+.about-md-h2 { font-size: 15px; }
+.about-md-list { margin: 0 0 10px; padding-left: 18px; }
+.about-md-list li { margin: 2px 0; }
+.about-md-hr { border: 0; border-top: 1px solid var(--m-border); margin: 12px 0; }
+@media (max-width: 900px) {
+  .channel-about-card { flex-direction: column; gap: 14px; }
+}
+
+/* the About section under the player is a desktop layout; a phone's watch page is the player with chat under
+   it, so it stays off there (and the column doesn't turn into a scroller) */
+body.mobile #channel-about { display: none !important; }
+body.mobile #video-column.has-about { overflow: hidden; }

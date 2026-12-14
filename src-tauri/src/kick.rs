@@ -53,6 +53,43 @@ pub struct KickLiveInfo {
     pub tags: Vec<String>,
     // the channel's custom subscriber badge art, one entry per tier ({months, src}) from the payload's subscriber_badges array. passed to chat (connectKick -> renderBadges) so a subscriber's badge shows the channel's own months-matched art like kick.com's chat, falling back to a generic badge when the channel has none
     pub subscriber_badges: Vec<KickSubscriberBadge>,
+    // the channel's bio and social links, for the About section under the player (channel-about.js)
+    pub bio: String,
+    pub socials: Vec<KickSocial>,
+}
+
+// one social link from the channel's profile, as { name: "instagram", title: "Instagram", url }
+#[derive(serde::Serialize, PartialEq, Debug)]
+pub struct KickSocial {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub url: String,
+}
+
+// Kick keeps a handle per network on the user (instagram: "name"), sometimes a whole URL; the link the
+// About section opens. Anything that isn't a plain handle or a web URL is dropped
+fn kick_socials(user: &serde_json::Value) -> Vec<KickSocial> {
+    const NETWORKS: [(&str, &str, &str); 6] = [
+        ("instagram", "Instagram", "https://instagram.com/"),
+        ("twitter", "X", "https://x.com/"),
+        ("youtube", "YouTube", "https://youtube.com/"),
+        ("discord", "Discord", "https://discord.gg/"),
+        ("tiktok", "TikTok", "https://tiktok.com/@"),
+        ("facebook", "Facebook", "https://facebook.com/"),
+    ];
+    NETWORKS.iter().filter_map(|(name, title, base)| {
+        let v = user.get(*name)?.as_str()?.trim().trim_start_matches('@');
+        if v.is_empty() { return None; }
+        let lower = v.to_ascii_lowercase();
+        let url = if lower.starts_with("https://") || lower.starts_with("http://") {
+            v.to_string()
+        } else if v.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c)) && !v.contains("..") {
+            format!("{base}{v}")
+        } else {
+            return None;
+        };
+        Some(KickSocial { name, title, url })
+    }).collect()
 }
 
 // one tier of a channel's custom subscriber badge art, see KickLiveInfo::subscriber_badges
@@ -216,6 +253,8 @@ pub async fn get_kick_stream(
                     .collect()
             })
             .unwrap_or_default(),
+        bio: str_at(&json, &["/user/bio"]).unwrap_or_default().trim().to_string(),
+        socials: json.get("user").map(kick_socials).unwrap_or_default(),
     }))
 }
 
@@ -1060,6 +1099,15 @@ pub async fn kick_category_viewer_counts() -> Result<String, String> {
 #[cfg(test)]
 mod discovery_tests {
     use super::*;
+
+    #[test]
+    fn kick_socials_become_links() {
+        let user = serde_json::json!({ "instagram": "@kickstreaming", "twitter": "https://x.com/kick", "discord": "abc123",
+            "youtube": "", "tiktok": "<script>", "facebook": null });
+        let s = kick_socials(&user);
+        assert_eq!(s.iter().map(|x| x.url.as_str()).collect::<Vec<_>>(),
+            ["https://instagram.com/kickstreaming", "https://x.com/kick", "https://discord.gg/abc123"]);
+    }
 
     // livestream shape as documented for /api/v1/channels and shared by the listing endpoints (channel embedded, space-separated timestamp, thumbnail as object)
     #[test]
