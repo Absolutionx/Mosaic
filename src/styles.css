@@ -10817,7 +10817,9 @@ body.fav-reordering, body.fav-reordering * { cursor: grabbing !important; user-s
 
 /* ---- About, under the player (channel-about.js): scroll down past the stream for the channel's bio, links
    and panels, as on twitch.tv. The column only scrolls while there's an About to scroll to ---- */
-#video-column.has-about { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+/* #app in front so this outranks body.ambient-glow #video-column { overflow: hidden }: with the ambient glow on,
+   the column couldn't scroll to About at all */
+#app #video-column.has-about { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
 /* with the column scrolling, the player and the info bar under it still fit the window together, as without
    About: the frame is capped at the column's height less the bar's (--about-bar-h, measured in channel-about.js) */
 #video-column.has-about > #video-frame { flex-shrink: 0; max-height: calc(100% - var(--about-bar-h, 0px)); }
