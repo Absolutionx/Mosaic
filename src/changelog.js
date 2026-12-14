@@ -4,6 +4,16 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.11.0",
+    items: [
+      { kind: "new", top: true, title: "About, under the stream", desc: "Scroll down past the player for the channel's About, as on twitch.tv: its bio, follower count, social links and panels. Kick channels show their bio and links." },
+      { kind: "new", title: "A welcome for new installs", desc: "Mosaic's first start now walks you through setting up playback, signing in and picking a look, then a short tour of the app. Replay it any time from Settings > App > Welcome tour." },
+      { kind: "improved", title: "Installing Streamlink and FFmpeg", desc: "The install now shows how far along it is, with download and install percentages. If Windows asks for permission and the prompt is missed or closed, it says so plainly." },
+      { kind: "fixed", title: "A half-removed Streamlink", desc: "When Streamlink had been partly uninstalled, installing it again failed with an error. Mosaic now repairs it instead." },
+      { kind: "improved", title: "Stream title on hover", desc: "The title over the video now runs wide like Twitch's, so a long one takes two lines instead of a tall column, and stays light on light themes." },
+    ],
+  },
+  {
     version: "1.10.0",
     items: [
       { kind: "new", top: true, title: "More streams in a category", desc: "A category used to show only its top streams. A Load more button at the bottom now brings in the rest, page by page, until you've seen every live channel in it." },
