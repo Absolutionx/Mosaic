@@ -35,10 +35,11 @@ export function themedSelect({ options, value, onChange, className = "", label =
     if (refocus) btn.focus();
   };
   const onOutside = (e) => { if (menu && !menu.contains(e.target) && !btn.contains(e.target)) close(); };
-  // scrolling the menu's own list keeps it open; any other scroll (the page, or the window itself, whose
-  // event target isn't a Node) or a resize closes it
+  // only a scroll that moves the button closes it: the page or a panel the button sits in, or the window
+  // itself (its event target isn't a Node). any other scroll leaves it open: the menu's own list, and the chat
+  // next door, which scrolls itself with every new message and used to shut this within a moment (12-13-26)
   const onAway = (e) => {
-    if (e && e.type === "scroll" && menu && e.target instanceof Node && menu.contains(e.target)) return;
+    if (e && e.type === "scroll" && e.target instanceof Node && !e.target.contains(btn)) return;
     close();
   };
   const pick = (v) => {

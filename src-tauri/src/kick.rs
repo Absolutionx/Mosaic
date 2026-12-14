@@ -854,6 +854,28 @@ pub async fn kick_streams_for_category(game_id: String) -> Result<String, String
     serde_json::to_string(&normalize_streams(&json)).map_err(|e| e.to_string())
 }
 
+// one page of a category's live streams, Kick-mode counterpart of get_streams_for_game_page (Browse's Load
+// more). Kick pages by number, so the "cursor" is the next page number as a string; none once a page comes
+// back short
+#[tauri::command]
+pub async fn kick_streams_for_category_page(game_id: String, cursor: Option<String>) -> Result<String, String> {
+    const LIMIT: usize = 32;
+    let slug = game_id.trim().to_lowercase();
+    if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err("invalid category slug".into());
+    }
+    let page: u32 = cursor.as_deref().and_then(|c| c.parse().ok()).filter(|p| (1..=200).contains(p)).unwrap_or(1);
+    let url = format!(
+        "https://kick.com/stream/livestreams/en?page={page}&limit={LIMIT}&subcategory={slug}&sort=desc"
+    );
+    let streams = match fetch_kick_json(&url).await? {
+        Some(json) => normalize_streams(&json),
+        None => Vec::new(),
+    };
+    let next = (streams.len() >= LIMIT).then(|| (page + 1).to_string());
+    serde_json::to_string(&serde_json::json!({ "streams": streams, "cursor": next })).map_err(|e| e.to_string())
+}
+
 // category-by-NAME lookup, Kick-mode counterpart of get_streams_for_game_names, which the frontend
 // uses for two things: the Browse pills (IRL / Music / Talk Shows & Podcasts) and the home feed's
 // hand-picked RPGs row. the pill names map onto Kick's own top-level category groups (the category=

@@ -114,6 +114,12 @@ pub async fn streams_for_game(game_id: &str, max: usize) -> Result<Vec<Value>, S
     Ok(streams_from(&q, json!({ "id": game_id }), &["game", "streams"], max, None).await?.0)
 }
 
+// one page of a category's streams and the cursor for the next (Browse's Load more)
+pub async fn streams_for_game_page(game_id: &str, cursor: Option<String>) -> Result<(Vec<Value>, Option<String>), String> {
+    let q = format!("query($id: ID!, $first: Int, $after: Cursor) {{ game(id: $id) {{ streams(first: $first, after: $after) {{ {STREAM_FIELDS} }} }} }}");
+    streams_from(&q, json!({ "id": game_id }), &["game", "streams"], 100, cursor).await
+}
+
 // Helix /games?name=...&name=... then their streams, most viewers first
 pub async fn streams_for_game_names(names: &[String], per_game: usize) -> Result<Vec<Value>, String> {
     let mut all = Vec::new();
