@@ -4,6 +4,13 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.11.1",
+    items: [
+      { kind: "fixed", top: true, title: "Scrolling to About", desc: "With the ambient glow on, the page under the stream wouldn't scroll, so the new About section couldn't be reached. It scrolls now." },
+      { kind: "improved", title: "Player width", desc: "The scrollbar beside the player is gone, and when the space is only slightly wider than the video, it now fills the whole width instead of leaving thin black bars at its sides." },
+    ],
+  },
+  {
     version: "1.11.0",
     items: [
       { kind: "new", top: true, title: "About, under the stream", desc: "Scroll down past the player for the channel's About, as on twitch.tv: its bio, follower count, social links and panels. Kick channels show their bio and links." },
