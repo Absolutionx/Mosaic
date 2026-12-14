@@ -83,6 +83,7 @@ import {
   startChannelInfoRefresh, ensureChannelInfoBarFor, showVodInInfoBar,
   currentChannelFollowState, toggleCurrentFollow,
 } from "./channel-info-bar.js";
+import { isNewInstall, openWelcome, configureWelcome } from "./welcome.js";
 
 const channelInput = document.getElementById("channel-input");
 const watchBtn = document.getElementById("watch-btn");
@@ -114,6 +115,9 @@ const appWindow = getCurrentWindow();
   requestAnimationFrame(() => requestAnimationFrame(revealWindow));
   setTimeout(revealWindow, 3000);
 }
+// a new install opens on the welcome (welcome.js), covering the app from the first frame. checked this early,
+// before anything at startup saves a setting, since "nothing saved yet" is how a new install is told apart
+if (isNewInstall()) openWelcome({ cover: true });
 const homeTab = document.getElementById("home-tab");
 const browseTab = document.getElementById("browse-tab");
 const backToStreamBtn = document.getElementById("back-to-stream-btn");
@@ -911,6 +915,7 @@ function paletteActions() {
     });
   }
   add("What's new", "App", () => openWhatsNew());
+  add("Welcome tour", "App", () => openWelcome({ replay: true }));
   return out;
 }
 initCommandPalette({
@@ -1182,6 +1187,7 @@ configureSettingsPanel({
   exportBackup, importBackup, checkForUpdatesNow,
   openWatchStats: () => showWatchStats(),
   openWhatsNew: () => openWhatsNew(),
+  openWelcome: () => openWelcome({ replay: true }),
   openChatFilter: () => openChatFilterModal(() => chat.reloadChatFilter()),
   openHiddenChannels: () => openHiddenChannelsModal(),
   openTwitchConnection: () => openPinAuthModal(() => { if (chat.roomId) chat._startPinPoll(chat.roomId); }),
@@ -2436,6 +2442,13 @@ onPlatformChange(() => {
 // Kick login is its own flow (kick_oauth.rs): a green button (Kick mode only), an OS-browser PKCE
 // round-trip, a result event with the username. state here is minimal, the chat pane owns whether
 // sending is enabled; this just tracks logged-in/out for the button and tells the pane
+
+// what the welcome's sign-in card needs (welcome.js): who's signed in, and the usual sign-in buttons' flows
+configureWelcome({
+  twitch: { loggedIn: () => (auth.login ? loginBtn.title || auth.login : null), login: () => auth.startLogin() },
+  kick: { available: () => kickOAuthConfigured, loggedIn: () => kickLogin, login: () => kickLoginBtn.click() },
+  depsChanged: () => checkStreamDeps(),
+});
 
 function setKickLoggedInUi(login) {
   kickLogin = login || null;
