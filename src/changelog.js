@@ -4,6 +4,17 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.10.0",
+    items: [
+      { kind: "new", top: true, title: "More streams in a category", desc: "A category used to show only its top streams. A Load more button at the bottom now brings in the rest, page by page, until you've seen every live channel in it." },
+      { kind: "new", title: "Sort a category", desc: "A Sort by menu at the top of a category orders its streams: Recommended, by viewers high to low or low to high, or Recently Started." },
+      { kind: "fixed", title: "Resizing the PiP window", desc: "Resizing the picture-in-picture window could leave black bars around the video or make it flicker. It now keeps the video's shape while you drag any edge or corner." },
+      { kind: "fixed", title: "Dropdowns closing on their own", desc: "Dropdown menus, like the Browse page's sort menu, closed almost as soon as they opened whenever chat was scrolling. They stay open now." },
+      { kind: "improved", title: "Collapsed sidebar", desc: "With the sidebar collapsed, a hype train's glow now rings the streamer's avatar, and hovering an avatar shows a soft circle instead of a square." },
+      { kind: "improved", title: "Security update", desc: "Updated the tool Mosaic is built with, following fixes for known problems." },
+    ],
+  },
+  {
     version: "1.9.1",
     items: [
       { kind: "fixed", top: true, title: "Sidebar button in theater mode", desc: "The sidebar's collapse button showed over the top-left corner of the video in theater mode and fullscreen. It's hidden there now, along with the sidebar." },
