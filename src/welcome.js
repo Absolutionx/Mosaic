@@ -6,6 +6,7 @@
 // setting or the usual sign-in, so skipping part way leaves nothing half done.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSetting, setSetting } from "./settings.js";
 import { THEME_PRESETS } from "./themes.js";
@@ -57,6 +58,13 @@ const LOGO = `<svg class="welcome-logo" viewBox="112 112 288 288" aria-hidden="t
 
 const ICON = {
   check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  // the Streamlink / FFmpeg rows: plain status marks, none of them looks like something to tick
+  status_ok: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  status_missing: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 10.5l5 5 5-5"/><path d="M5 20h14"/></svg>',
+  status_queued: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8" stroke-dasharray="2 4"/></svg>',
+  status_working: '<svg class="welcome-spin" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 4a8 8 0 1 1-7.4 5"/></svg>',
+  status_checking: '<svg class="welcome-spin" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 4a8 8 0 1 1-7.4 5"/></svg>',
+  status_failed: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
   twitch: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 3h16v11l-4 4h-4l-3 3H7v-3H4V3zm2 2v9h3v3l3-3h4l2-2V5H6zm5 2h2v5h-2V7zm5 0h2v5h-2V7z" fill="currentColor"/></svg>',
   kick: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 3h4.5v6.2L14.3 3H20l-6.2 8.1L20 21h-5.8l-4.7-7.4V21H5z" fill="currentColor"/></svg>',
   play: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
@@ -194,21 +202,48 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
   async function streamsStep(c) {
     heading(c, "Step 1 of 3", "Get streams playing",
       "Mosaic plays streams through two free tools, Streamlink and FFmpeg. Streamlink is also what keeps the ads out.");
+    const TOOLS = [["streamlink", "Streamlink"], ["ffmpeg", "FFmpeg"]];
     const box = el("div", "welcome-status");
     c.append(box);
-    let ok = null;
-    const render = (status) => {
-      box.replaceChildren();
-      for (const [key, label] of [["streamlink", "Streamlink"], ["ffmpeg", "FFmpeg"]]) {
-        const row = el("div", "welcome-status-row" + (status?.[key] ? " ok" : ""));
-        const dot = el("span", "welcome-status-icon");
-        if (status?.[key]) dot.innerHTML = ICON.check;
-        row.append(dot, el("span", "welcome-status-name", label),
-          el("span", "welcome-status-state", status == null ? "Checking…" : status[key] ? "Installed" : "Not installed"));
-        box.append(row);
+    // each row's icon says where the tool stands; it's a status, not something to click
+    const rows = {};
+    for (const [key, label] of TOOLS) {
+      const row = el("div", "welcome-status-row");
+      const icon = el("span", "welcome-status-icon");
+      icon.setAttribute("aria-hidden", "true");
+      const state = el("span", "welcome-status-state");
+      row.append(icon, el("span", "welcome-status-name", label), state);
+      box.append(row);
+      rows[key] = { row, icon, state, label };
+    }
+    const setRow = (key, kind, text) => {
+      const r = rows[key];
+      // the icon is redrawn only when the state changes: the progress updates four times a second, and
+      // redrawing the spinner each time restarted its turn, so it only ever got a quarter of the way round
+      if (r.row.dataset.state !== kind) {
+        r.row.dataset.state = kind;
+        r.row.classList.toggle("ok", kind === "ok");
+        r.icon.innerHTML = ICON[`status_${kind}`] || "";
       }
+      if (r.state.textContent !== text) r.state.textContent = text;
     };
-    render(null);
+
+    // the install's progress: which tool, how far its download is, and one bar for the whole job
+    const prog = el("div", "welcome-install");
+    prog.hidden = true;
+    const progHead = el("div", "welcome-install-head");
+    const progLabel = el("span", "welcome-install-label");
+    const progDetail = el("span", "welcome-install-detail");
+    progHead.append(progLabel, progDetail);
+    const bar = el("div", "welcome-install-bar");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    const fill = el("span");
+    bar.append(fill);
+    prog.append(progHead, bar);
+    c.append(prog);
+
     const note = el("p", "welcome-note");
     c.append(note);
     const primary = footer(c, "Continue", next, { back: false });
@@ -216,9 +251,20 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     primary.before(install);
     install.style.display = "none";
 
+    let ok = null;
     const check = async () => {
-      try { const s = await invoke("check_stream_deps"); ok = s.streamlink && s.ffmpeg; render(s); return s; }
-      catch { ok = null; render({ streamlink: false, ffmpeg: false }); note.textContent = "Couldn't check right now. Mosaic will offer to install them when you start a stream."; return null; }
+      TOOLS.forEach(([k]) => setRow(k, "checking", "Checking…"));
+      try {
+        const st = await invoke("check_stream_deps");
+        ok = st.streamlink && st.ffmpeg;
+        TOOLS.forEach(([k]) => setRow(k, st[k] ? "ok" : "missing", st[k] ? "Installed" : "Not installed"));
+        return st;
+      } catch {
+        ok = null;
+        TOOLS.forEach(([k]) => setRow(k, "missing", "Not installed"));
+        note.textContent = "Couldn't check right now. Mosaic will offer to install them when you start a stream.";
+        return null;
+      }
     };
     const s = await check();
     if (s && !ok) {
@@ -231,11 +277,131 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     } else if (ok) {
       note.textContent = "You're ready to watch.";
     }
+
     install.addEventListener("click", async () => {
+      const st = await check();
+      const todo = TOOLS.filter(([k]) => !st?.[k]).map(([k]) => k);
+      if (!todo.length) { install.style.display = "none"; return; }
       install.disabled = true;
       install.textContent = "Installing…";
       primary.disabled = true;
-      note.textContent = "Installing with winget. This can take a few minutes; Windows may ask for permission.";
+      note.textContent = "Windows may ask for permission while this runs.";
+      todo.forEach((k, n) => setRow(k, n ? "queued" : "working", n ? "Waiting" : "Starting…"));
+
+      // Progress, per tool and overall. The download shows winget's own percent when it prints one. Nothing
+      // reports an installer's progress, so the install (and a download without a percent) is estimated from
+      // the time it has taken against how long it usually takes, shown as "about", and never reaches 100
+      // before it's actually done. Each tool is an equal share of the bar: download 70%, install 30%
+      const USUAL_S = { streamlink: { download: 15, install: 20 }, ffmpeg: { download: 30, install: 10 } };
+      const st8 = {};
+      todo.forEach((k) => { st8[k] = { phase: "waiting", since: 0, real: null, sizes: "", rate: null, first: null }; });
+      const failed = new Set();
+      let current = todo[0];
+      const estimate = (secs, usual) => 95 * (1 - Math.exp(-secs / usual)); // ~63% at the usual time, then slows
+      const phasePct = (k) => {
+        const t = st8[k];
+        const secs = (Date.now() - t.since) / 1000;
+        const usual = USUAL_S[k] || { download: 20, install: 15 };
+        if (t.phase === "download") return t.real != null ? { pct: t.real, est: false } : { pct: estimate(secs, usual.download), est: true };
+        if (t.phase === "installing") return { pct: estimate(secs, usual.install), est: true };
+        return { pct: 0, est: true };
+      };
+      const toolShare = (k) => {
+        const t = st8[k];
+        if (t.phase === "done" || t.phase === "failed") return 1;
+        const { pct } = phasePct(k);
+        if (t.phase === "download") return 0.7 * pct / 100;
+        if (t.phase === "installing") return 0.7 + 0.3 * pct / 100;
+        return 0;
+      };
+      const secsLeft = (k) => {
+        const t = st8[k];
+        if (t.phase !== "download" || t.real == null || !t.first || t.real <= t.first.pct) return null;
+        const per = (Date.now() - t.first.at) / 1000 / (t.real - t.first.pct); // seconds per percent so far
+        const left = Math.round(per * (100 - t.real));
+        return left > 0 && left < 3600 ? left : null;
+      };
+      const tick = () => {
+        const k = current;
+        const t = k && st8[k];
+        const overall = Math.round(todo.reduce((sum, x) => sum + toolShare(x), 0) / todo.length * 100);
+        fill.style.width = `${Math.max(3, overall)}%`;
+        bar.setAttribute("aria-valuenow", String(overall));
+        if (!t || t.phase === "done" || t.phase === "failed") return;
+        const name = rows[k].label;
+        const step = todo.length > 1 ? ` (${todo.indexOf(k) + 1} of ${todo.length})` : "";
+        const { pct, est } = phasePct(k);
+        // an estimate only once there's something to say: "Downloading…" reads better than "about 0%"
+        const p = est && pct < 1 ? "…" : ` ${est ? "about " : ""}${Math.round(pct)}%`;
+        bar.classList.toggle("indeterminate", t.phase !== "download" || t.real == null);
+        if (t.phase === "download") {
+          setRow(k, "working", `Downloading${p}`);
+          progLabel.textContent = `Downloading ${name}${step}`;
+          const left = secsLeft(k);
+          progDetail.textContent = [t.sizes, left != null ? `about ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` : ""].filter(Boolean).join(" · ") || `${overall}% overall`;
+        } else if (t.phase === "installing") {
+          setRow(k, "working", `Installing${p}`);
+          progLabel.textContent = `Installing ${name}${step}`;
+          progDetail.textContent = `${overall}% overall`;
+        } else {
+          setRow(k, "working", t.phase === "retry" ? "Repairing…" : "Starting…");
+          progLabel.textContent = `${t.phase === "retry" ? "Repairing" : "Getting"} ${name}${step}`;
+          progDetail.textContent = `${overall}% overall`;
+        }
+      };
+      const setPhase = (k, phase) => {
+        const t = st8[k];
+        if (t.phase === phase) return;
+        Object.assign(t, { phase, since: Date.now(), real: null, sizes: "", first: null });
+      };
+      prog.hidden = false;
+      setPhase(todo[0], "start");
+      tick();
+      const ticker = setInterval(tick, 250);
+
+      const unlisten = await listen("deps-install-progress", ({ payload: e }) => {
+        const key = e?.tool;
+        if (!rows[key] || !st8[key]) return;
+        const pct = typeof e.percent === "number" ? e.percent : null;
+        switch (e.phase) {
+          case "start":
+          case "retry":
+            current = key;
+            setPhase(key, e.phase);
+            break;
+          case "download":
+            current = key;
+            setPhase(key, "download");
+            if (pct != null) {
+              const t = st8[key];
+              t.real = pct;
+              if (!t.first) t.first = { pct, at: Date.now() };
+              t.sizes = e.detail && e.detail !== `${Math.round(pct)}%` ? e.detail : "";
+            }
+            break;
+          case "installing":
+            current = key;
+            setPhase(key, "installing");
+            // the installer is what asks Windows for permission, and from a background program that prompt
+            // can wait in the taskbar instead of popping up
+            note.textContent = "Windows may ask for permission now. If nothing pops up, look for a flashing shield in the taskbar and choose Yes.";
+            break;
+          case "done":
+            setPhase(key, "done");
+            setRow(key, "ok", "Installed");
+            note.textContent = "Windows may ask for permission while this runs.";
+            { const nextKey = todo.find((k) => st8[k].phase === "waiting"); if (nextKey) { current = nextKey; setPhase(nextKey, "start"); } }
+            break;
+          case "failed":
+            failed.add(key);
+            setPhase(key, "failed");
+            setRow(key, "failed", "Didn't install");
+            { const nextKey = todo.find((k) => st8[k].phase === "waiting"); if (nextKey) { current = nextKey; setPhase(nextKey, "start"); } }
+            break;
+        }
+        tick();
+      }).catch(() => () => {});
+
       try {
         await invoke("install_stream_deps");
         const after = await check();
@@ -251,11 +417,17 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
         hooks.depsChanged?.();
       } catch (err) {
         install.textContent = "Try again";
+        // where each tool stands now (one can install while the other fails), keeping the failed ones marked
+        await check();
+        for (const k of failed) setRow(k, "failed", "Didn't install");
         note.textContent = `Couldn't install: ${err}`;
       }
+      unlisten();
+      clearInterval(ticker);
+      prog.hidden = true;
       install.disabled = false;
       primary.disabled = false;
-      primary.focus({ preventScroll: true });
+      (install.style.display === "none" ? primary : install).focus({ preventScroll: true });
     });
   }
 

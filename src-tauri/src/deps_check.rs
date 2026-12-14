@@ -45,19 +45,36 @@ pub async fn check_stream_deps() -> Result<DepsStatus, String> {
 // which is why this returns an informative error rather than attempting anything there
 #[cfg(windows)]
 #[tauri::command]
-pub async fn install_stream_deps() -> Result<String, String> {
+pub async fn install_stream_deps(app: tauri::AppHandle) -> Result<String, String> {
     let status = check_stream_deps().await?;
     let mut messages = Vec::new();
+    let mut errors = Vec::new();
 
+    // each tool on its own: Streamlink failing used to stop FFmpeg from even being tried
     if !status.streamlink {
-        messages.push(run_winget_install("Streamlink.Streamlink", "streamlink", "--version").await?);
+        let report = Reporter { app: &app, tool: "streamlink" };
+        match run_winget_install("Streamlink.Streamlink", "streamlink", "--version", &report).await {
+            Ok(m) => { report.send("done", Some(100.0), &m); messages.push(m) }
+            Err(e) => { report.send("failed", None, &e); errors.push(e) }
+        }
     }
     if !status.ffmpeg {
-        messages.push(run_winget_install("Gyan.FFmpeg", "ffmpeg", "-version").await?);
+        let report = Reporter { app: &app, tool: "ffmpeg" };
+        match run_winget_install("Gyan.FFmpeg", "ffmpeg", "-version", &report).await {
+            Ok(m) => { report.send("done", Some(100.0), &m); messages.push(m) }
+            Err(e) => { report.send("failed", None, &e); errors.push(e) }
+        }
     }
 
-    if messages.is_empty() {
+    if messages.is_empty() && errors.is_empty() {
         return Ok("Already installed.".to_string());
+    }
+    if !messages.is_empty() {
+        // whatever did install must be findable in this running copy, even if the other one failed
+        let _ = refresh_current_process_path().await;
+    }
+    if !errors.is_empty() {
+        return Err(errors.join(" / "));
     }
 
     // without this, the newly-installed tools stay invisible to this already-running process until restart, even though winget succeeded
@@ -83,23 +100,179 @@ const WINGET_ALREADY_INSTALLED: [i32; 2] = [
     0x8A150061u32 as i32, // APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED
 ];
 
-// one winget run, with its output folded into one line: (exit code, "stdout | stderr"). Err when winget itself
-// couldn't be started
+// what the welcome's install card shows while winget works (welcome.js listens for deps-install-progress):
+// { tool, phase, percent, detail }. phase: start, download (percent when winget prints one), installing,
+// retry, done, failed
 #[cfg(windows)]
-async fn winget(args: &[&str]) -> Result<(Option<i32>, String), std::io::Error> {
+struct Reporter<'a> {
+    app: &'a tauri::AppHandle,
+    tool: &'static str,
+}
+
+#[cfg(windows)]
+impl Reporter<'_> {
+    fn send(&self, phase: &str, percent: Option<f64>, detail: &str) {
+        use tauri::Emitter;
+        let _ = self.app.emit(
+            "deps-install-progress",
+            serde_json::json!({ "tool": self.tool, "phase": phase, "percent": percent, "detail": detail }),
+        );
+    }
+}
+
+// the installer's Windows permission prompt (UAC) was turned down, closed, or never answered: winget reports
+// the installer as cancelled by the user. Nothing else is wrong then, and uninstalling or retrying another way
+// can't help; it needs a Yes. (The prompt for a program in the background can wait as a flashing shield in the
+// taskbar instead of popping up, which is easy to miss)
+#[cfg(windows)]
+const WINGET_CANCELLED: i32 = 0x800704C7u32 as i32;
+
+#[cfg(windows)]
+fn permission_refused(display_name: &str) -> String {
+    let name = if display_name == "ffmpeg" { "FFmpeg" } else { "Streamlink" };
+    format!(
+        "Windows asked for permission to install {name}, and it wasn't given. Click Try again and choose Yes \
+         when Windows asks. If nothing pops up, look for a flashing shield in the taskbar."
+    )
+}
+
+// one winget run, read as it goes so its download progress reaches the card, with its output folded into one
+// line at the end: (exit code, "stdout | stderr"). Err when winget itself couldn't be started
+#[cfg(windows)]
+async fn winget(args: &[&str], report: &Reporter<'_>) -> Result<(Option<i32>, String), std::io::Error> {
+    use tokio::io::AsyncReadExt;
     let mut cmd = Command::new("winget");
-    cmd.args(args);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = cmd.output().await?;
-    let text = [
-        String::from_utf8_lossy(&out.stdout).trim().to_string(),
-        String::from_utf8_lossy(&out.stderr).trim().to_string(),
-    ]
-    .into_iter()
-    .filter(|s| !s.is_empty())
-    .collect::<Vec<_>>()
-    .join(" | ");
-    Ok((out.status.code(), text))
+    let mut child = cmd.spawn()?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let read_out = async {
+        let mut lines = WingetOutput::default();
+        if let Some(out) = stdout.as_mut() {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = out.read(&mut buf).await {
+                if n == 0 { break; }
+                for u in lines.feed(&buf[..n]) {
+                    report.send(u.phase, u.percent, &u.detail);
+                }
+            }
+        }
+        lines.finish()
+    };
+    let read_err = async {
+        let mut raw = Vec::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_end(&mut raw).await;
+        }
+        String::from_utf8_lossy(&raw).trim().to_string()
+    };
+    let (out_text, err_text) = tokio::join!(read_out, read_err);
+    let status = child.wait().await?;
+    let text = [out_text, err_text].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" | ");
+    Ok((status.code(), text))
+}
+
+// a change worth showing on the card
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, PartialEq)]
+struct WingetUpdate {
+    phase: &'static str,
+    percent: Option<f64>,
+    detail: String,
+}
+
+// winget's console output as it arrives. Its progress bar redraws one line with carriage returns
+// ("  ██████▒▒▒▒  12.0 MB / 29.6 MB"), between plain lines ("Downloading https://…", "Starting package
+// install..."). Bytes are kept until a line ends, so a character split across two reads isn't garbled
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Default)]
+struct WingetOutput {
+    pending: Vec<u8>,
+    kept: Vec<String>,
+    phase: &'static str,
+    percent: Option<i64>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl WingetOutput {
+    fn feed(&mut self, bytes: &[u8]) -> Vec<WingetUpdate> {
+        self.pending.extend_from_slice(bytes);
+        let mut updates = Vec::new();
+        while let Some(i) = self.pending.iter().position(|b| *b == b'\r' || *b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=i).collect();
+            let line = String::from_utf8_lossy(&line[..line.len() - 1]).trim().to_string();
+            if let Some(u) = self.line(&line) {
+                updates.push(u);
+            }
+        }
+        updates
+    }
+
+    fn line(&mut self, line: &str) -> Option<WingetUpdate> {
+        if line.is_empty() || line.chars().all(|c| "-\\|/ ".contains(c)) {
+            return None; // the spinner
+        }
+        if let Some((pct, detail)) = progress_of(line) {
+            // only whole-percent changes, so the card isn't flooded
+            let whole = pct.floor() as i64;
+            if self.percent == Some(whole) { return None; }
+            self.percent = Some(whole);
+            return Some(WingetUpdate { phase: "download", percent: Some(pct), detail });
+        }
+        self.kept.push(line.to_string());
+        let lower = line.to_ascii_lowercase();
+        let phase = if lower.starts_with("downloading") {
+            "download"
+        } else if lower.contains("verified installer hash") || lower.contains("starting package install") {
+            "installing"
+        } else {
+            return None;
+        };
+        if self.phase == phase { return None; }
+        self.phase = phase;
+        self.percent = None;
+        let detail = if phase == "installing" { "Installing…".to_string() } else { "Downloading…".to_string() };
+        Some(WingetUpdate { phase, percent: None, detail })
+    }
+
+    // everything but the progress bar, for an error message
+    fn finish(mut self) -> String {
+        if !self.pending.is_empty() {
+            let rest = std::mem::take(&mut self.pending);
+            let _ = self.feed(&rest);
+            let tail = String::from_utf8_lossy(&self.pending).trim().to_string();
+            if !tail.is_empty() { self.kept.push(tail); }
+        }
+        self.kept.join(" ")
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+// "12.0 MB / 29.6 MB" (or "45%") in a progress-bar line: the percent, and the sizes as written
+fn progress_of(line: &str) -> Option<(f64, String)> {
+    let unit = |u: &str| match u.to_ascii_uppercase().as_str() {
+        "B" => Some(1.0), "KB" => Some(1e3), "MB" => Some(1e6), "GB" => Some(1e9), _ => None,
+    };
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if let Some(i) = words.iter().position(|w| *w == "/") {
+        if i >= 2 && i + 2 < words.len() {
+            let done = words[i - 2].parse::<f64>().ok()? * unit(words[i - 1])?;
+            let total = words[i + 1].parse::<f64>().ok()? * unit(words[i + 2])?;
+            if total > 0.0 {
+                let pct = (done / total * 100.0).clamp(0.0, 100.0);
+                return Some((pct, format!("{} {} of {} {}", words[i - 2], words[i - 1], words[i + 1], words[i + 2])));
+            }
+        }
+    }
+    let w = words.iter().rev().find(|w| w.ends_with('%'))?;
+    let pct = w.trim_end_matches('%').parse::<f64>().ok()?;
+    // a bar line is mostly bar: don't read a percent out of an ordinary sentence
+    if !line.contains('█') && !line.contains('▒') { return None; }
+    Some((pct.clamp(0.0, 100.0), format!("{}%", pct.round())))
 }
 
 // installs one package. winget is asked to install it outright; when it says the package is already installed,
@@ -108,7 +281,8 @@ async fn winget(args: &[&str]) -> Result<(Option<i32>, String), std::io::Error> 
 // (this used to uninstall first every time: with two copies on the PC, the uninstall removed one and the
 // install then failed on the other)
 #[cfg(windows)]
-async fn run_winget_install(package_id: &str, display_name: &str, version_flag: &str) -> Result<String, String> {
+async fn run_winget_install(package_id: &str, display_name: &str, version_flag: &str, report: &Reporter<'_>) -> Result<String, String> {
+    report.send("start", None, "Starting…");
     // the winget source only: both packages live there, and on a new PC the Microsoft Store source is the one
     // that tends to fail (agreements, certificates, a Store that hasn't set itself up yet)
     let install_args = [
@@ -124,10 +298,13 @@ async fn run_winget_install(package_id: &str, display_name: &str, version_flag: 
              install {display_name} manually."
         )
     };
-    let (code, text) = winget(&install_args).await.map_err(not_started)?;
+    let (code, text) = winget(&install_args, report).await.map_err(not_started)?;
     println!("[deps_check] winget install {package_id} exit={code:?}");
     if code == Some(0) {
         return Ok(format!("Installed {display_name}."));
+    }
+    if code == Some(WINGET_CANCELLED) {
+        return Err(permission_refused(display_name));
     }
     let failed = |code: Option<i32>, text: &str, note: &str| {
         // winget often writes its actual reason to STDOUT, which is why both streams are in here; both empty
@@ -149,17 +326,36 @@ async fn run_winget_install(package_id: &str, display_name: &str, version_flag: 
     if is_on_path(display_name, version_flag).await {
         return Ok(format!("{display_name} was already installed."));
     }
-    // winget remembers it, but it isn't where it should be: reinstall it from scratch
-    let (ucode, utext) = winget(&["uninstall", "--id", package_id, "-e", "--source", "winget", "--silent", "--accept-source-agreements"])
+    // winget remembers it, but its files are gone (deleted by hand, or an uninstall that removed the files and
+    // left Windows' "installed apps" entry behind). First run the installer anyway (--force skips winget's
+    // "already installed" check): it puts the files back and fixes the entry, and needs no uninstaller, which
+    // is exactly what's missing in that state (winget's uninstall then fails with 0x800401f5, "Application
+    // not found")
+    report.send("retry", None, "Repairing a broken earlier install…");
+    let mut forced_args = install_args.to_vec();
+    forced_args.push("--force");
+    let (fcode, ftext) = winget(&forced_args, report).await.map_err(not_started)?;
+    println!("[deps_check] winget install --force {package_id} exit={fcode:?}");
+    if fcode == Some(0) {
+        return Ok(format!("Installed {display_name}."));
+    }
+    if fcode == Some(WINGET_CANCELLED) {
+        return Err(permission_refused(display_name));
+    }
+    // then the long way round: uninstall what winget remembers and install it from scratch
+    report.send("retry", None, "Reinstalling from scratch…");
+    let (ucode, utext) = winget(&["uninstall", "--id", package_id, "-e", "--source", "winget", "--silent", "--accept-source-agreements"], report)
         .await
         .map_err(not_started)?;
     println!("[deps_check] winget uninstall {package_id} exit={ucode:?}");
-    let (code, text) = winget(&install_args).await.map_err(not_started)?;
+    let (code, text) = winget(&install_args, report).await.map_err(not_started)?;
     println!("[deps_check] winget reinstall {package_id} exit={code:?}");
     if code == Some(0) {
         Ok(format!("Installed {display_name}."))
+    } else if code == Some(WINGET_CANCELLED) {
+        Err(permission_refused(display_name))
     } else {
-        Err(failed(code, &text, &format!(" [uninstall first: exit {ucode:?}: {utext}]")))
+        Err(failed(code, &text, &format!(" [forced reinstall: exit {fcode:?}: {ftext}] [uninstall first: exit {ucode:?}: {utext}]")))
     }
 }
 
@@ -525,6 +721,29 @@ pub async fn update_streamlink() -> Result<String, String> {
 
 #[cfg(test)]
 mod streamlink_update_tests {
+    #[test]
+    fn winget_progress_is_read_as_it_draws() {
+        let mut w = super::WingetOutput::default();
+        // a real-looking run: spinner, plain lines, then the bar redrawn with carriage returns, split mid-character
+        let run = "   - \r   \\ \rFound Streamlink [Streamlink.Streamlink] Version 7.1.3\r\nDownloading https://x/streamlink.exe\r\n  ██▒▒▒▒▒▒  6.00 MB / 30.0 MB\r  ████▒▒▒▒  15.0 MB / 30.0 MB\r  ████████  30.0 MB / 30.0 MB\r\nSuccessfully verified installer hash\r\nStarting package install...\r\nSuccessfully installed\r\n";
+        let bytes = run.as_bytes();
+        let cut = run.find('█').unwrap() + 1; // inside the 3-byte █
+        let mut ups = w.feed(&bytes[..cut]);
+        ups.extend(w.feed(&bytes[cut..]));
+        let phases: Vec<_> = ups.iter().map(|u| (u.phase, u.percent.map(|p| p.round() as i64))).collect();
+        assert_eq!(phases, [("download", None), ("download", Some(20)), ("download", Some(50)), ("download", Some(100)), ("installing", None)]);
+        assert_eq!(ups[1].detail, "6.00 MB of 30.0 MB");
+        let text = w.finish();
+        assert!(text.contains("Successfully installed") && !text.contains('█'), "{text}");
+    }
+
+    #[test]
+    fn a_percent_needs_a_bar() {
+        assert_eq!(super::progress_of("  ███▒▒▒  45%").map(|p| p.0), Some(45.0));
+        assert!(super::progress_of("100% of users agree").is_none());
+        assert!(super::progress_of("a / b").is_none());
+    }
+
     use super::*;
     use serde_json::json;
 
