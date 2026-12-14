@@ -630,8 +630,8 @@ header #login-btn.logged-in { border-radius: 7px; }
   top: 0;
   left: 0;
   right: 0;
-  height: 96px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.32) 45%, rgba(0, 0, 0, 0) 100%);
+  height: 112px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.32) 55%, rgba(0, 0, 0, 0) 100%);
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
@@ -1252,15 +1252,21 @@ header #login-btn.logged-in { border-radius: 7px; }
 }
 .stream-info-title {
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.35;
-  /* No line-clamp: show the full title however long it is.
-     max-width keeps it from spanning the whole video width. */
-  white-space: normal;
-  overflow-wrap: break-word;
-  max-width: 300px;
+  /* like twitch.tv: the title runs wide across the top of the video, so a long one takes two lines instead
+     of a tall narrow column. Three lines at most (a small player), then an ellipsis; the whole title is
+     in the info bar under the player */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   text-shadow: 0 1px 4px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.6);
 }
+/* emoji and icons in a title sit at text size, not taller than the line */
+.stream-info-title img, .stream-info-title .emoji { height: 1em; vertical-align: -0.12em; }
 .stream-info-meta {
   font-size: 12.5px;
   white-space: nowrap;
@@ -5784,7 +5790,7 @@ body.mobile .sidebar-collapse-btn,
   top: 12px;
   left: 16px;
   bottom: auto;
-  max-width: min(520px,70%);
+  max-width: min(980px, calc(100% - 140px));
   padding: 0;
   border-radius: 0;
   /* No box of its own — it sits on the full-width top-edge fade (#video-region::before), the way
@@ -5799,8 +5805,9 @@ body.mobile .sidebar-collapse-btn,
 }
 .stream-info-avatar { width: 38px; height: 38px; border-radius: 9px; }
 .stream-info-name { font-weight: 700; }
-.stream-info-title { color: var(--m-text); }
-.stream-info-meta { color: var(--m-muted); }
+/* always light: this sits on the video's dark top fade, whatever the app's theme (a light theme made it dark text) */
+.stream-info-title { color: rgba(255, 255, 255, .92); }
+.stream-info-meta { color: rgba(255, 255, 255, .68); }
 
 /* Clean in-video overlay: no glued-on panel. Uses the base .controls-bar gradient (transparent at
    top → subtle dark at the bottom edge) which keeps the controls legible over bright/busy footage
