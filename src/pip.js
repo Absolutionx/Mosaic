@@ -149,7 +149,11 @@ let videoAspect = 16 / 9;     // assumed until loadedmetadata reports the truth
 let lastSize = null;          // most recent onResized payload (physical px)
 let preDragSize = null;       // size when the current resize burst began
 let snapTimer = null;
-let suppressSnapUntil = 0;    // our own setSize fires onResized too, ignore it
+// our own setSize fires onResized too: that one echo (the size we asked for) is ignored, and nothing else.
+// this used to ignore EVERY resize for 300 ms after a snap, so a snap that fired mid-drag (a slow drag can
+// pause 150 ms between steps) swallowed the user's last steps, nothing re-armed the snap after they let go,
+// and the window kept its black bars (12-13-26)
+let snapEcho = null;          // { width, height, until }
 
 async function snapToAspect(keepAxis) {
   const size = lastSize || (await pipWin.innerSize().catch(() => null));
@@ -160,8 +164,7 @@ async function snapToAspect(keepAxis) {
   if (w < SNAP_MIN_WIDTH) { w = SNAP_MIN_WIDTH; h = Math.round(w / videoAspect); }
   // within a pixel already, not worth a nudge (and rounding mustn't become a snap loop)
   if (Math.abs(w - size.width) <= 1 && Math.abs(h - size.height) <= 1) return;
-  suppressSnapUntil = Date.now() + 300;
-  lastSize = { width: w, height: h };
+  snapEcho = { width: w, height: h, until: Date.now() + 1000 };
   try {
     // setSize anchors the top-left so growth goes down/right; if the snap grows past the screen
     // edge, shift it back on-screen
@@ -181,7 +184,12 @@ pipWin.onResized(({ payload }) => {
   try { localStorage.setItem("pipWinSize", JSON.stringify({ width: payload.width, height: payload.height })); } catch (_) {}
   const prev = lastSize;
   lastSize = { width: payload.width, height: payload.height };
-  if (Date.now() < suppressSnapUntil) return; // echo of our own corrective setSize
+  const echo = snapEcho;
+  snapEcho = null;
+  if (echo && Date.now() < echo.until
+      && Math.abs(payload.width - echo.width) <= 1 && Math.abs(payload.height - echo.height) <= 1) {
+    return; // the echo of our own corrective setSize
+  }
   if (!preDragSize) preDragSize = prev || lastSize;
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {
@@ -195,10 +203,16 @@ pipWin.onResized(({ payload }) => {
   }, 150);
 });
 
+// Windows: the window keeps the video's shape while it's being dragged (app_extras.rs set_pip_aspect), so the
+// snap above has nothing left to fix there. it stays for everywhere else, and as a backstop
+const lockAspect = () => invoke("set_pip_aspect", { aspect: videoAspect }).catch(() => {});
+lockAspect();
+
 videoEl.addEventListener("loadedmetadata", () => {
   if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     videoAspect = videoEl.videoWidth / videoEl.videoHeight;
   }
+  lockAspect();
   // square up whatever placeWindow restored (saved sizes can predate this), keep width, recompute height
   snapToAspect("width");
 });

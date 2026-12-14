@@ -374,6 +374,138 @@ mod win32 {
 
 // WebView2's memory saver: while Mosaic sits hidden (tray, minimized) with nothing playing, the frontend turns
 // it on and WebView2 gives back what it can (caches, decoded images, the graphics process's spare memory);
+// the picture-in-picture window keeps the video's shape WHILE it's being resized, the way video players do: the
+// window can't be dragged into a shape that shows black bars. pip.js's snap after the drag could lose: Windows
+// ignores an app resizing a window that's mid-drag, so holding still for a moment before letting go (the snap's
+// cue) left the bars in. a no-op off Windows, where pip.js's snap is all there is (12-13-26)
+#[tauri::command]
+pub fn set_pip_aspect(window: tauri::WebviewWindow, aspect: f64) {
+    #[cfg(all(windows, target_pointer_width = "64"))]
+    if aspect.is_finite() && (0.1..10.0).contains(&aspect) {
+        if let Ok(handle) = window.hwnd() {
+            pip_aspect::set(handle.0 as isize, aspect);
+        }
+    }
+    #[cfg(not(all(windows, target_pointer_width = "64")))]
+    let _ = (window, aspect);
+}
+
+#[cfg(all(windows, target_pointer_width = "64"))]
+mod pip_aspect {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+        fn CallWindowProcW(prev: isize, hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+        fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
+    }
+
+    type WndProc = unsafe extern "system" fn(isize, u32, usize, isize) -> isize;
+    const GWLP_WNDPROC: i32 = -4;
+    const WM_NCDESTROY: u32 = 0x0082;
+    const WM_SIZING: u32 = 0x0214;
+    // WM_SIZING's wparam: which edge or corner is being dragged
+    const WMSZ_LEFT: usize = 1;
+    const WMSZ_RIGHT: usize = 2;
+    const WMSZ_TOP: usize = 3;
+    const WMSZ_TOPLEFT: usize = 4;
+    const WMSZ_TOPRIGHT: usize = 5;
+    const WMSZ_BOTTOM: usize = 6;
+    const WMSZ_BOTTOMLEFT: usize = 7;
+    const MIN_WIDTH: i32 = 192; // matches the PiP window's minWidth and pip.js SNAP_MIN_WIDTH
+
+    // each PiP window's handle -> (its window procedure before ours, the video's width / height)
+    static WINDOWS: Mutex<Option<HashMap<isize, (isize, f64)>>> = Mutex::new(None);
+
+    pub fn set(hwnd: isize, aspect: f64) {
+        let Ok(mut guard) = WINDOWS.lock() else { return };
+        let map = guard.get_or_insert_with(HashMap::new);
+        if let Some(entry) = map.get_mut(&hwnd) {
+            entry.1 = aspect;
+            return;
+        }
+        // first time for this window: put our procedure in front of the existing one (tao's)
+        let prev = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wndproc as WndProc as usize as isize) };
+        if prev != 0 {
+            map.insert(hwnd, (prev, aspect));
+        }
+    }
+
+    unsafe extern "system" fn wndproc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize {
+        // copy what we need and let go of the lock before calling on: the next procedure can send messages
+        // that come back through here
+        let entry = WINDOWS.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&hwnd).copied()));
+        let Some((prev, aspect)) = entry else { return DefWindowProcW(hwnd, msg, wparam, lparam) };
+        if msg == WM_SIZING && lparam != 0 {
+            fit(hwnd, wparam, &mut *(lparam as *mut Rect), aspect);
+            CallWindowProcW(prev, hwnd, msg, wparam, lparam);
+            return 1; // TRUE: we changed the rect
+        }
+        let result = CallWindowProcW(prev, hwnd, msg, wparam, lparam);
+        if msg == WM_NCDESTROY {
+            if let Ok(mut g) = WINDOWS.lock() {
+                if let Some(m) = g.as_mut() {
+                    m.remove(&hwnd);
+                }
+            }
+        }
+        result
+    }
+
+    // r: the window rect Windows is about to give the window (frame included)
+    unsafe fn fit(hwnd: isize, edge: usize, r: &mut Rect, aspect: f64) {
+        let (mut wr, mut cr) = (Rect::default(), Rect::default());
+        if GetWindowRect(hwnd, &mut wr) == 0 || GetClientRect(hwnd, &mut cr) == 0 {
+            return;
+        }
+        // the frame around the video: nothing for an undecorated window, the borders and title bar otherwise
+        let frame = ((wr.right - wr.left) - (cr.right - cr.left), (wr.bottom - wr.top) - (cr.bottom - cr.top));
+        *r = fitted(edge, *r, aspect, frame);
+    }
+
+    // the rect r changed so the client area (the video) has the video's shape. only the side(s) being dragged
+    // move, so the opposite edge stays put. frame: the window's size minus its client area's
+    fn fitted(edge: usize, mut r: Rect, aspect: f64, frame: (i32, i32)) -> Rect {
+        let (fw, fh) = frame;
+        let w = (r.right - r.left - fw).max(MIN_WIDTH);
+        let h = (r.bottom - r.top - fh).max(1);
+        // which way to follow: an edge decides by itself. a corner goes by where the mouse is alone: pulled out
+        // wider than the video's shape, follow the width, else the height. it used to compare against the
+        // window's current size, which is the size this had just adjusted, so it flipped between the two every
+        // mouse move and the window flickered between two sizes (12-13-26)
+        let follow_width = match edge {
+            WMSZ_LEFT | WMSZ_RIGHT => true,
+            WMSZ_TOP | WMSZ_BOTTOM => false,
+            _ => w as f64 / h as f64 >= aspect,
+        };
+        let (nw, nh) = if follow_width {
+            (w, (w as f64 / aspect).round() as i32)
+        } else {
+            let nw = ((h as f64 * aspect).round() as i32).max(MIN_WIDTH);
+            (nw, (nw as f64 / aspect).round() as i32)
+        };
+        // move the dragged side; for an edge, the perpendicular side grows away from the window's top-left
+        let top_dragged = matches!(edge, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT);
+        let left_dragged = matches!(edge, WMSZ_LEFT | WMSZ_TOPLEFT | WMSZ_BOTTOMLEFT);
+        if top_dragged { r.top = r.bottom - nh - fh } else { r.bottom = r.top + nh + fh }
+        if left_dragged { r.left = r.right - nw - fw } else { r.right = r.left + nw + fw }
+        r
+    }
+}
+
 // back on screen it's turned off again. Microsoft's API for exactly this (ICoreWebView2_19 MemoryUsageTargetLevel).
 // a no-op elsewhere, or on a WebView2 runtime too old to have it
 #[tauri::command]

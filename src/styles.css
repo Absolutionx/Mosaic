@@ -2690,6 +2690,18 @@ body.kick-mode .sidebar-channel-name {
    "Show more" button, since the next page now loads automatically
    as the user scrolls near the bottom (_handleScroll() in
    browse.js), matching twitch.tv's own directory. */
+/* a category's page (browse.js _renderCategory): Sort by at the right of the Back row, Load more at the end */
+.browse-category-sort { margin-left: auto; }
+.browse-category-footer { flex-direction: column; gap: 6px; margin: 20px 0 8px; }
+.browse-load-more-btn {
+  min-width: 180px; padding: 8px 18px; border-radius: 8px; cursor: pointer;
+  background: var(--m-surface-2, #1c222c); color: var(--m-text, #e7ebf2);
+  border: 1px solid var(--m-border, #29313d); font-size: 13px; font-weight: 600;
+  transition: background .12s, border-color .12s;
+}
+.browse-load-more-btn:hover { background: var(--m-raised, #242b36); border-color: var(--m-faint, #3a4352); }
+.browse-load-more-btn:focus-visible { outline: none; border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
+.browse-category-note { font-size: 12px; color: var(--m-muted, #9aa5b4); }
 .browse-pagination-footer {
   display: flex;
   align-items: center;
@@ -5631,6 +5643,15 @@ body.mobile .sidebar-collapse-btn,
 #app.sidebar-collapsed .sidebar-channel:has(.sidebar-channel-avatar.offline),
 #app.sidebar-collapsed .sidebar-channel-row:has(.sidebar-channel-avatar.offline) { display: none; }
 #app.sidebar-collapsed .sidebar-channel { justify-content: center; padding: 6px 0; min-height: 44px; gap: 0; }
+/* hover and keyboard focus: a circle behind the picture, not the row's box (the row is narrow and tall here) */
+#app.sidebar-collapsed .sidebar-channel:hover,
+#app.sidebar-collapsed .sidebar-channel:focus-visible { background: transparent; }
+#app.sidebar-collapsed .sidebar-channel-avatar { border-radius: 50%; transition: box-shadow .12s ease; }
+#app.sidebar-collapsed .sidebar-channel:hover .sidebar-channel-avatar { box-shadow: 0 0 0 5px var(--m-surface-2); }
+/* inside a hype-train ring there's only 3px between the picture and the ring: a thinner circle keeps the ring whole */
+#app.sidebar-collapsed .sidebar-channel.hype-active:hover .sidebar-channel-avatar { box-shadow: 0 0 0 2px var(--m-surface-2); }
+#app.sidebar-collapsed .sidebar-channel:focus-visible { outline: none; }
+#app.sidebar-collapsed .sidebar-channel:focus-visible .sidebar-channel-avatar { box-shadow: 0 0 0 3px rgba(255, 255, 255, .55); }
 #app.sidebar-collapsed .sidebar-channel-row { display: block; }
 #app.sidebar-collapsed .sidebar-section-divider { margin: 8px 6px 10px; }
 #app.sidebar-collapsed .sidebar-channel-avatar { width: 34px; height: 34px; }
@@ -6839,6 +6860,18 @@ body:not(.rich-glow) .channel-launcher.playing::before { animation: none; box-sh
 .sidebar-channel.hype-active::after  { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-accent) 55%, transparent), 0 0 16px color-mix(in srgb, var(--m-accent) 38%, transparent); }
 .sidebar-channel.hype-active.hype-golden::before { box-shadow: inset 0 0 0 1px rgba(245, 179, 1, 0.45), 0 0 8px rgba(245, 179, 1, 0.22); }
 .sidebar-channel.hype-active.hype-golden::after  { box-shadow: inset 0 0 0 1px rgba(245, 179, 1, 0.60), 0 0 18px rgba(245, 179, 1, 0.42); }
+/* collapsed sidebar: the row is a narrow tall box there, so the glow becomes a ring around the avatar
+   instead of an outline around the row (same colors, same pulse) */
+#app.sidebar-collapsed .sidebar-channel.hype-active,
+#app.sidebar-collapsed .sidebar-channel.hype-active:hover { background: transparent; }
+#app.sidebar-collapsed .sidebar-channel.hype-active::before,
+#app.sidebar-collapsed .sidebar-channel.hype-active::after {
+  inset: auto; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
+}
+#app.sidebar-collapsed .sidebar-channel.hype-active::before { box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-accent) 70%, transparent), 0 0 8px color-mix(in srgb, var(--m-accent) 30%, transparent); }
+#app.sidebar-collapsed .sidebar-channel.hype-active::after  { box-shadow: 0 0 0 2px var(--m-accent), 0 0 14px color-mix(in srgb, var(--m-accent) 50%, transparent); }
+#app.sidebar-collapsed .sidebar-channel.hype-active.hype-golden::before { box-shadow: 0 0 0 2px rgba(245, 179, 1, 0.7), 0 0 8px rgba(245, 179, 1, 0.3); }
+#app.sidebar-collapsed .sidebar-channel.hype-active.hype-golden::after  { box-shadow: 0 0 0 2px rgb(245, 179, 1), 0 0 14px rgba(245, 179, 1, 0.5); }
 .home-carousel-card.hype-active::before,
 .home-grid-card.hype-active::before { box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-accent) 50%, transparent), 0 0 10px color-mix(in srgb, var(--m-accent) 28%, transparent); }
 .home-carousel-card.hype-active::after,
@@ -10938,6 +10971,10 @@ body.mobile .browse-tabs-row { margin: 0 0 8px; padding: 0 16px; }
 body.mobile .browse-controls-row { justify-content: flex-start !important; padding: 0 16px; gap: 8px; flex-wrap: wrap; }
 body.mobile .browse-controls-row > div:empty { display: none; }
 body.mobile .browse-sort-row { padding: 0 !important; margin: 0; justify-content: flex-start; }
+/* a category page: Back, the name and its Sort by share one row inside the page gutter; the menu says what it sorts */
+body.mobile .browse-back-row { padding: 0 16px; }
+body.mobile .browse-category-sort { margin-left: auto; }
+body.mobile .browse-category-sort > span { display: none; }
 body.mobile .browse-search-wrap { width: 100%; max-width: none; }
 body.mobile #browse-page .home-section-title { padding-left: 16px; padding-right: 16px; }
 body.mobile #browse-page .home-grid-card {

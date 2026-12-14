@@ -37,6 +37,7 @@ const KICK_FEED_COMMANDS = {
   get_live_streams_page: "kick_live_streams_page",
   get_top_games: "kick_top_games",
   get_streams_for_game_id: "kick_streams_for_category",
+  get_streams_for_game_page: "kick_streams_for_category_page",
   get_streams_for_game_names: "kick_streams_for_game_names",
   search_categories: "kick_search_categories",
   get_category_viewer_counts: "kick_category_viewer_counts",

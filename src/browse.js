@@ -56,6 +56,18 @@ const PILL_DEFS_KICK = [
 // how long Browse stays drawn after you leave it (hide): long enough for a quick look elsewhere and back
 const RELEASE_AFTER_MS = 90_000;
 
+// streams added to a list, skipping channels already in it: pages can repeat one when viewer counts shift
+function dedupeStreams(have, more) {
+  const seen = new Set(have.map((s) => s.user_id));
+  const out = have.slice();
+  for (const s of more) {
+    if (!s || seen.has(s.user_id)) continue;
+    seen.add(s.user_id);
+    out.push(s);
+  }
+  return out;
+}
+
 export class BrowsePage {
   constructor({ containerEl, onChannelSelect }) {
     this.containerEl = containerEl;
@@ -70,6 +82,9 @@ export class BrowsePage {
     this.activeTab = "categories";
     // "recommended" (get_top_games' own order) | "viewers" (re-sorted by count)
     this.sortMode = "recommended";
+    // a category page: { game, pill, streams, cursor, loading } (see openGame) and its Sort by, kept between categories
+    this.cat = null;
+    this.categorySort = "recommended";
     this.searchQuery = "";
     this._searchDebounceTimer = null;
     this.searchResults = null;
@@ -340,89 +355,178 @@ export class BrowsePage {
     this.render();
   }
 
+  // ---- a category's page (a card or a pill): streams page by page with Load more, and a Sort by ----
+  // the API hands out 100 at a time (Kick: 32); it used to stop at the first page. Twitch's API can't sort a
+  // category for us, so the sorts other than Recommended order the streams loaded so far (the footer says so
+  // while there are more to load)
+
   async openGame(game) {
     this.activeGame = game;
-    this.containerEl.scrollTop = 0;
-    this.containerEl.innerHTML = "";
-    this.containerEl.appendChild(this.buildBackRow(game.name));
-    const loading = document.createElement("div");
-    loading.className = "home-section-title";
-    loading.textContent = "Loading streams…";
-    this.containerEl.appendChild(loading);
-
-    let streams = [];
+    this._showCategoryLoading(game.name, false);
+    let first = { streams: [], cursor: null };
     try {
-      streams = JSON.parse(await feedInvoke("get_streams_for_game_id", { gameId: game.id }));
+      first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null }));
     } catch (err) {
       console.error("Failed to load streams for game:", err);
     }
     // went Back, or opened another category, while this one loaded: leave the page alone
     if (this.activeGame !== game) return;
-    await this.hydrateAvatars(streams);
-    if (this.activeGame !== game) return;
-
-    this.containerEl.innerHTML = "";
-    this.containerEl.appendChild(this.buildBackRow(game.name));
-
-    if (streams.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "home-section-title";
-      empty.textContent = "No live channels right now.";
-      this.containerEl.appendChild(empty);
-      return;
-    }
-
-    const grid = document.createElement("div");
-    grid.className = "home-grid";
-    for (const s of filterHidden(streams)) {
-      grid.appendChild(this.buildStreamCard(s));
-    }
-    this.containerEl.appendChild(grid);
+    await this._startCategory(game, first.streams || [], first.cursor || null, false);
   }
 
-  // like openGame() but resolves by exact NAME via get_streams_for_game_names, since pills aren't backed by a card
+  // like openGame() but resolves by exact NAME via get_streams_for_game_names, since pills aren't backed by a card.
+  // on Twitch the streams carry the category's id, so its pages load like a card's after that
   async openPillCategory(pillKey) {
     const categoryName = PILL_CATEGORIES[pillKey];
     this.activePill = pillKey;
     const game = (this.activeGame = { id: null, name: categoryName, isPill: true });
-    this.containerEl.innerHTML = "";
-    this.containerEl.appendChild(this.buildPillsRow());
-    this.containerEl.appendChild(this.buildBackRow(categoryName));
-    const loading = document.createElement("div");
-    loading.className = "home-section-title";
-    loading.textContent = "Loading streams…";
-    this.containerEl.appendChild(loading);
-
+    this._showCategoryLoading(categoryName, true);
     let streams = [];
+    let cursor = null;
     try {
-      streams = JSON.parse(
-        await feedInvoke("get_streams_for_game_names", { gameNames: [categoryName] })
-      );
+      streams = JSON.parse(await feedInvoke("get_streams_for_game_names", { gameNames: [categoryName] }));
+      const id = !isKick() && streams[0] && /^\d+$/.test(String(streams[0].game_id || "")) ? String(streams[0].game_id) : null;
+      if (id && this.activeGame === game) {
+        game.id = id;
+        const first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: id, cursor: null }));
+        if ((first.streams || []).length) {
+          streams = first.streams;
+          cursor = first.cursor || null;
+        }
+      }
     } catch (err) {
       console.error(`Failed to load streams for ${categoryName}:`, err);
     }
     if (this.activeGame !== game) return;
+    await this._startCategory(game, streams, cursor, true);
+  }
+
+  _showCategoryLoading(name, pill) {
+    this.containerEl.scrollTop = 0;
+    this.containerEl.innerHTML = "";
+    if (pill) this.containerEl.appendChild(this.buildPillsRow());
+    this.containerEl.appendChild(this.buildBackRow(name));
+    const loading = document.createElement("div");
+    loading.className = "home-section-title";
+    loading.textContent = "Loading streams…";
+    this.containerEl.appendChild(loading);
+  }
+
+  async _startCategory(game, streams, cursor, pill) {
     await this.hydrateAvatars(streams);
     if (this.activeGame !== game) return;
+    this.cat = { game, pill, streams: dedupeStreams([], streams), cursor, loading: false };
+    this._renderCategory();
+  }
 
+  async loadMoreCategoryStreams() {
+    const cat = this.cat;
+    if (!cat || cat.loading || !cat.cursor || this.activeGame !== cat.game) return;
+    cat.loading = true;
+    this._renderCategoryFooter();
+    try {
+      const page = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: cat.game.id, cursor: cat.cursor }));
+      await this.hydrateAvatars(page.streams || []);
+      if (this.cat !== cat || this.activeGame !== cat.game) return;
+      const before = cat.streams.length;
+      cat.streams = dedupeStreams(cat.streams, page.streams || []);
+      cat.cursor = page.cursor || null;
+      cat.loading = false;
+      if (this.categorySort === "recommended") {
+        // same order as before plus the new ones at the end: just add their cards
+        const grid = this.containerEl.querySelector(".browse-category-grid");
+        for (const s of filterHidden(cat.streams.slice(before))) grid?.appendChild(this.buildStreamCard(s));
+        this._renderCategoryFooter();
+      } else {
+        this._renderCategory(true); // the sort places them among the others
+      }
+    } catch (err) {
+      console.error("Failed to load more streams:", err);
+      if (this.cat === cat) { cat.loading = false; this._renderCategoryFooter(true); }
+    }
+  }
+
+  _sortedCategoryStreams() {
+    const list = filterHidden(this.cat.streams);
+    const v = (s) => s.viewer_count || 0;
+    switch (this.categorySort) {
+      case "viewers-desc": return [...list].sort((a, b) => v(b) - v(a));
+      case "viewers-asc": return [...list].sort((a, b) => v(a) - v(b));
+      case "recent": return [...list].sort((a, b) => (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0));
+      default: return list;
+    }
+  }
+
+  _renderCategory(keepScroll = false) {
+    const cat = this.cat;
+    const scroll = this.containerEl.scrollTop;
     this.containerEl.innerHTML = "";
-    this.containerEl.appendChild(this.buildPillsRow());
-    this.containerEl.appendChild(this.buildBackRow(categoryName));
-
-    if (streams.length === 0) {
+    if (cat.pill) this.containerEl.appendChild(this.buildPillsRow());
+    const back = this.buildBackRow(cat.game.name);
+    this.containerEl.appendChild(back);
+    if (cat.streams.length === 0) {
       const empty = document.createElement("div");
       empty.className = "home-section-title";
       empty.textContent = "No live channels right now.";
       this.containerEl.appendChild(empty);
       return;
     }
+    // Sort by, at the right of the Back row
+    const sortRow = document.createElement("div");
+    sortRow.className = "browse-sort-row browse-category-sort";
+    const label = document.createElement("span");
+    label.textContent = "Sort by";
+    sortRow.appendChild(label);
+    sortRow.appendChild(themedSelect({
+      className: "browse-sort-select",
+      label: "Sort by",
+      options: [
+        { value: "recommended", label: "Recommended" },
+        { value: "viewers-desc", label: "Viewers (High to Low)" },
+        { value: "viewers-asc", label: "Viewers (Low to High)" },
+        { value: "recent", label: "Recently Started" },
+      ],
+      value: this.categorySort,
+      onChange: (val) => { this.categorySort = val; this._renderCategory(); },
+    }));
+    back.appendChild(sortRow);
 
     const grid = document.createElement("div");
-    grid.className = "home-grid";
-    for (const s of filterHidden(streams)) {
-      grid.appendChild(this.buildStreamCard(s));
-    }
+    grid.className = "home-grid browse-category-grid";
+    for (const s of this._sortedCategoryStreams()) grid.appendChild(this.buildStreamCard(s));
     this.containerEl.appendChild(grid);
+    this.containerEl.appendChild(document.createElement("div")).className = "browse-category-footer-slot";
+    this._renderCategoryFooter();
+    if (keepScroll) this.containerEl.scrollTop = scroll;
+  }
+
+  // Load more while there's more; a spinner while it loads; a closing line at the end
+  _renderCategoryFooter(failed = false) {
+    const slot = this.containerEl.querySelector(".browse-category-footer-slot");
+    const cat = this.cat;
+    if (!slot || !cat) return;
+    slot.replaceChildren();
+    const footer = document.createElement("div");
+    footer.className = "browse-pagination-footer browse-category-footer";
+    if (cat.loading) {
+      footer.innerHTML = '<span class="browse-pagination-spinner"></span> Loading more…';
+    } else if (cat.cursor) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "browse-load-more-btn";
+      btn.textContent = failed ? "Couldn't load more. Try again" : "Load more";
+      btn.addEventListener("click", () => this.loadMoreCategoryStreams());
+      footer.appendChild(btn);
+      if (this.categorySort !== "recommended") {
+        const note = document.createElement("div");
+        note.className = "browse-category-note";
+        note.textContent = `Sorted among the ${cat.streams.length} streams loaded so far`;
+        footer.appendChild(note);
+      }
+    } else if (cat.streams.length > 24) {
+      footer.textContent = `That's every live channel in ${cat.game.name} (${cat.streams.length}).`;
+    }
+    slot.appendChild(footer);
   }
 
   buildBackRow(gameName) {

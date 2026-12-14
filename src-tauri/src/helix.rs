@@ -916,6 +916,45 @@ pub async fn get_streams_for_game_id(
     serde_json::to_string(&data).map_err(|e| e.to_string())
 }
 
+// one page of a category's live streams plus the cursor for the next, {"streams": [...], "cursor": ...} like
+// get_live_streams_page: Browse's category page and its Load more button (it used to stop at the first 100).
+// get_streams_for_game_id stays a flat first page for home.js
+#[tauri::command]
+pub async fn get_streams_for_game_page(
+    state: State<'_, ChatState>,
+    game_id: String,
+    cursor: Option<String>,
+) -> Result<String, String> {
+    if game_id.is_empty() || !game_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("invalid category".into());
+    }
+    let cursor = cursor.filter(|c| !c.is_empty());
+    let token = state
+        .auth
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        .map(|a| a.access_token.clone());
+    if token.is_none() {
+        let (rows, next) = crate::anon_feed::streams_for_game_page(&game_id, cursor).await?;
+        return serde_json::to_string(&serde_json::json!({ "streams": rows, "cursor": next })).map_err(|e| e.to_string());
+    }
+    let url = match &cursor {
+        Some(c) => format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100&after={}", urlencoding_encode(c)),
+        None => format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100"),
+    };
+    let body = helix_get(&url, token).await?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("Bad JSON from Helix: {e}"))?;
+    let streams = parsed.get("data").cloned().unwrap_or_else(|| serde_json::Value::Array(vec![]));
+    // Helix can hand back a cursor with an empty last page: no rows, no more
+    let next = parsed["pagination"]["cursor"]
+        .as_str()
+        .filter(|c| !c.is_empty() && streams.as_array().is_some_and(|a| !a.is_empty()))
+        .map(str::to_owned);
+    serde_json::to_string(&serde_json::json!({ "streams": streams, "cursor": next })).map_err(|e| e.to_string())
+}
+
 // minimal percent-encoding for game names in query params (spaces, etc.), avoids pulling in a full urlencoding/url crate for this one narrow use
 pub(crate) fn urlencoding_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
