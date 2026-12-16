@@ -475,6 +475,9 @@ export class MultiView {
       .addEventListener("click", (e) => {
         if (e.target.closest(".multiview-tile-actions")) return; // let buttons act
         if (this._justDragged) return; // ignore the click that ends a drag
+        // already the focused tile: nothing to move. (focusing gives it sound, so a click on its picture
+        // would otherwise undo the mute button)
+        if (this.focusedChannel === channel) return;
         this.focus(channel);
       });
     tileEl.querySelector(".multiview-tile-remove")
@@ -482,8 +485,11 @@ export class MultiView {
     tileEl.querySelector(".multiview-tile-mute")
       .addEventListener("click", (e) => {
         e.stopPropagation();
-        if (this._multiAudio) this.toggleTileMute(channel);
-        else this.focus(channel); // single-focus: move audio here
+        // multi-audio, or the stream that has the sound (single-focus): mute/unmute it. another tile in
+        // single-focus: move the sound there. (it used to always do the latter, and focusing makes a tile
+        // audible, so on the playing stream the button did nothing: GitHub issue #4)
+        if (this._multiAudio || this.focusedChannel === channel) this.toggleTileMute(channel);
+        else this.focus(channel);
       });
     tileEl.querySelector(".multiview-tile-volume")
       .addEventListener("input", (e) => { e.stopPropagation(); this.setTileVolume(channel, parseFloat(e.target.value)); });
@@ -736,7 +742,11 @@ export class MultiView {
       rec.tileEl.classList.toggle("multiview-tile-focused", focused);
       if (!this._multiAudio && !keepAudio) {
         // single-focus: only the focused tile is audible, at its saved level
-        if (focused) {
+        if (focused && rec.userMuted) {
+          // you muted this one with its button: it stays muted when it's selected again (issue #4), until
+          // its button or slider gives it sound
+          rec.videoEl.muted = true;
+        } else if (focused) {
           if (rec.volumeLevel == null || rec.volumeLevel === 0) rec.volumeLevel = 1;
           rec.videoEl.muted = false;
           rec.videoEl.volume = rec.volumeLevel;
@@ -792,6 +802,7 @@ export class MultiView {
 
     rec.volumeLevel = vol;
     rec.videoEl.volume = vol;
+    if (vol > 0) rec.userMuted = false; // turning it up is unmuting it
     if (vol > 0 && rec.videoEl.muted) {
       rec.videoEl.muted = false;
     }
@@ -805,6 +816,7 @@ export class MultiView {
     if (!rec) return;
     const nowMuted = !rec.videoEl.muted;
     rec.videoEl.muted = nowMuted;
+    rec.userMuted = nowMuted; // remembered, so selecting this stream again doesn't bring the sound back
     if (!nowMuted) {
       // if the slider was at 0, bump to a sensible default on unmute
       if (!rec.volumeLevel || rec.volumeLevel === 0) rec.volumeLevel = 0.5;

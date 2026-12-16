@@ -104,8 +104,78 @@ async fn streams_from(query: &str, vars: Value, path: &[&str], max: usize, curso
 
 // Helix /streams?first=100 (top live, most viewers first), with its cursor
 pub async fn top_streams(cursor: Option<String>, max: usize) -> Result<(Vec<Value>, Option<String>), String> {
-    let q = format!("query($first: Int, $after: Cursor) {{ streams(first: $first, after: $after) {{ {STREAM_FIELDS} }} }}");
-    streams_from(&q, json!({}), &["streams"], max, cursor).await
+    top_streams_in(cursor, max, &[]).await
+}
+
+// Browse's Language filter (logged out). GQL's stream lists take an options.broadcasterLanguages filter on
+// twitch.tv; it's sent with each code in both cases ("de", "DE") so either spelling matches. If GQL refuses
+// it (an error), the list is asked for again without it. Either way only streams in `langs` are kept here,
+// so a filter GQL ignores still shows the right languages, just fewer per page (Browse loads more to fill)
+static GQL_LANG_FILTER_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn lang_vars(langs: &[String]) -> Value {
+    let mut all: Vec<String> = Vec::new();
+    for l in langs {
+        all.push(l.to_lowercase());
+        all.push(l.to_uppercase());
+    }
+    json!(all)
+}
+
+fn keep_langs(rows: Vec<Value>, langs: &[String]) -> Vec<Value> {
+    if langs.is_empty() {
+        return rows;
+    }
+    rows.into_iter()
+        .filter(|r| {
+            let l = r["language"].as_str().unwrap_or_default();
+            langs.iter().any(|x| x.eq_ignore_ascii_case(l))
+        })
+        .collect()
+}
+
+// a stream list (`conn` is the GQL field with its own arguments in {args}), filtered to `langs` when given
+async fn streams_in(conn_template: &str, var_decls: &str, vars: Value, path: &[&str], max: usize, cursor: Option<String>, langs: &[String]) -> Result<(Vec<Value>, Option<String>), String> {
+    use std::sync::atomic::Ordering;
+    let plain = format!("query($first: Int, $after: Cursor{var_decls}) {{ {} }}", conn_template.replace("{args}", "first: $first, after: $after").replace("{fields}", STREAM_FIELDS));
+    if langs.is_empty() {
+        return streams_from(&plain, vars, path, max, cursor).await;
+    }
+    if !GQL_LANG_FILTER_REFUSED.load(Ordering::Relaxed) {
+        let filtered = format!(
+            "query($first: Int, $after: Cursor, $langs: [String!]{var_decls}) {{ {} }}",
+            conn_template
+                .replace("{args}", "first: $first, after: $after, options: { broadcasterLanguages: $langs }")
+                .replace("{fields}", STREAM_FIELDS)
+        );
+        let mut v = vars.clone();
+        v["langs"] = lang_vars(langs);
+        match streams_from(&filtered, v, path, max, cursor.clone()).await {
+            // an empty first page could also mean GQL took the filter but matched nothing (a spelling it
+            // doesn't use): fall through to the unfiltered list, and keep the filter only if that's empty too
+            Ok((rows, next)) if !(rows.is_empty() && next.is_none() && cursor.is_none()) => return Ok((keep_langs(rows, langs), next)),
+            Ok(_) => {
+                let (rows, next) = streams_from(&plain, vars, path, max, None).await?;
+                let kept = keep_langs(rows, langs);
+                if !kept.is_empty() {
+                    eprintln!("[anon_feed] language filter matched nothing that exists; filtering here instead");
+                    GQL_LANG_FILTER_REFUSED.store(true, Ordering::Relaxed);
+                }
+                return Ok((kept, next));
+            }
+            Err(e) => {
+                eprintln!("[anon_feed] language filter refused ({e}); filtering here instead");
+                GQL_LANG_FILTER_REFUSED.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    let (rows, next) = streams_from(&plain, vars, path, max, cursor).await?;
+    Ok((keep_langs(rows, langs), next))
+}
+
+// top_streams, only in `langs` (none = every language)
+pub async fn top_streams_in(cursor: Option<String>, max: usize, langs: &[String]) -> Result<(Vec<Value>, Option<String>), String> {
+    streams_in("streams({args}) { {fields} }", "", json!({}), &["streams"], max, cursor, langs).await
 }
 
 // Helix /streams?game_id=...
@@ -114,10 +184,9 @@ pub async fn streams_for_game(game_id: &str, max: usize) -> Result<Vec<Value>, S
     Ok(streams_from(&q, json!({ "id": game_id }), &["game", "streams"], max, None).await?.0)
 }
 
-// one page of a category's streams and the cursor for the next (Browse's Load more)
-pub async fn streams_for_game_page(game_id: &str, cursor: Option<String>) -> Result<(Vec<Value>, Option<String>), String> {
-    let q = format!("query($id: ID!, $first: Int, $after: Cursor) {{ game(id: $id) {{ streams(first: $first, after: $after) {{ {STREAM_FIELDS} }} }} }}");
-    streams_from(&q, json!({ "id": game_id }), &["game", "streams"], 100, cursor).await
+// one page of a category's streams and the cursor for the next (Browse's Load more), only in `langs` when given
+pub async fn streams_for_game_page(game_id: &str, cursor: Option<String>, langs: &[String]) -> Result<(Vec<Value>, Option<String>), String> {
+    streams_in("game(id: $id) { streams({args}) { {fields} } }", ", $id: ID!", json!({ "id": game_id }), &["game", "streams"], 100, cursor, langs).await
 }
 
 // Helix /games?name=...&name=... then their streams, most viewers first
@@ -260,6 +329,15 @@ fn about_json(info: Option<&Value>, panels: Option<&Value>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_filter_keeps_only_chosen() {
+        let rows = vec![json!({ "language": "en" }), json!({ "language": "de" }), json!({ "language": "" }), json!({ "language": "fr" })];
+        let kept = keep_langs(rows.clone(), &["DE".into(), "fr".into()]);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(keep_langs(rows, &[]).len(), 4); // no filter: everything
+        assert_eq!(lang_vars(&["de".into()]), json!(["de", "DE"]));
+    }
 
     #[test]
     fn stream_rows_match_helix() {

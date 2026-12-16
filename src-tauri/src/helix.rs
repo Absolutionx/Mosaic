@@ -697,7 +697,9 @@ pub async fn get_top_live_streams(state: State<'_, ChatState>) -> Result<String,
 pub async fn get_live_streams_page(
     state: State<'_, ChatState>,
     cursor: Option<String>,
+    languages: Option<Vec<String>>,
 ) -> Result<String, String> {
+    let langs = clean_languages(languages);
     let token = state
         .auth
         .lock()
@@ -705,13 +707,14 @@ pub async fn get_live_streams_page(
         .as_ref()
         .map(|a| a.access_token.clone());
     if token.is_none() {
-        let (rows, next) = crate::anon_feed::top_streams(cursor, 100).await?;
+        let (rows, next) = crate::anon_feed::top_streams_in(cursor, 100, &langs).await?;
         return serde_json::to_string(&serde_json::json!({ "streams": rows, "cursor": next })).map_err(|e| e.to_string());
     }
 
+    let lq = language_query(&langs);
     let url = match &cursor {
-        Some(c) => format!("https://api.twitch.tv/helix/streams?first=100&after={c}"),
-        None => "https://api.twitch.tv/helix/streams?first=100".to_string(),
+        Some(c) => format!("https://api.twitch.tv/helix/streams?first=100{lq}&after={c}"),
+        None => format!("https://api.twitch.tv/helix/streams?first=100{lq}"),
     };
     let body = helix_get(&url, token).await?;
     let parsed: serde_json::Value =
@@ -935,7 +938,9 @@ pub async fn get_streams_for_game_page(
     state: State<'_, ChatState>,
     game_id: String,
     cursor: Option<String>,
+    languages: Option<Vec<String>>,
 ) -> Result<String, String> {
+    let langs = clean_languages(languages);
     if game_id.is_empty() || !game_id.chars().all(|c| c.is_ascii_digit()) {
         return Err("invalid category".into());
     }
@@ -947,12 +952,12 @@ pub async fn get_streams_for_game_page(
         .as_ref()
         .map(|a| a.access_token.clone());
     if token.is_none() {
-        let (rows, next) = crate::anon_feed::streams_for_game_page(&game_id, cursor).await?;
+        let (rows, next) = crate::anon_feed::streams_for_game_page(&game_id, cursor, &langs).await?;
         return serde_json::to_string(&serde_json::json!({ "streams": rows, "cursor": next })).map_err(|e| e.to_string());
     }
     let url = match &cursor {
-        Some(c) => format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100&after={}", urlencoding_encode(c)),
-        None => format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100"),
+        Some(c) => format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100{}&after={}", language_query(&langs), urlencoding_encode(c)),
+        None => format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100{}", language_query(&langs)),
     };
     let body = helix_get(&url, token).await?;
     let parsed: serde_json::Value =
@@ -964,6 +969,28 @@ pub async fn get_streams_for_game_page(
         .filter(|c| !c.is_empty() && streams.as_array().is_some_and(|a| !a.is_empty()))
         .map(str::to_owned);
     serde_json::to_string(&serde_json::json!({ "streams": streams, "cursor": next })).map_err(|e| e.to_string())
+}
+
+// Browse's Language filter: the language codes to keep, checked (Helix wants ISO 639-1 like "en", plus its
+// "other" and "asl"), at most 20 (Helix takes up to 100)
+pub(crate) fn clean_languages(languages: Option<Vec<String>>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in languages.unwrap_or_default() {
+        let l = l.trim().to_ascii_lowercase();
+        let ok = (2..=5).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+        if ok && !out.contains(&l) {
+            out.push(l);
+        }
+        if out.len() >= 20 {
+            break;
+        }
+    }
+    out
+}
+
+// "&language=en&language=de" for a Helix /streams URL ("" for every language)
+fn language_query(langs: &[String]) -> String {
+    langs.iter().map(|l| format!("&language={}", urlencoding_encode(l))).collect()
 }
 
 // minimal percent-encoding for game names in query params (spaces, etc.), avoids pulling in a full urlencoding/url crate for this one narrow use
@@ -2592,6 +2619,15 @@ fn pick_streak_rescue(missed: &[String], channel_id: &str, user: &serde_json::Va
 #[cfg(test)]
 mod streak_rescue_tests {
     use super::*;
+
+    #[test]
+    fn browse_languages_are_checked() {
+        let l = clean_languages(Some(vec!["EN".into(), " de ".into(), "en".into(), "x".into(), "e&n".into(), "other".into()]));
+        assert_eq!(l, vec!["en", "de", "other"]);
+        assert_eq!(language_query(&l), "&language=en&language=de&language=other");
+        assert!(clean_languages(None).is_empty());
+        assert_eq!(clean_languages(Some((0..40).map(|i| format!("a{}", (b'a' + (i % 26) as u8) as char).repeat(1)).collect())).len(), 20.min(26));
+    }
     use serde_json::json;
     #[test]
     fn picks_like_twitch() {
