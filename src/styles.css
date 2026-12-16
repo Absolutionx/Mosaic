@@ -5659,6 +5659,9 @@ body.mobile .sidebar-collapse-btn,
 #app.sidebar-collapsed .sidebar-channel:focus-visible { outline: none; }
 #app.sidebar-collapsed .sidebar-channel:focus-visible .sidebar-channel-avatar { box-shadow: 0 0 0 3px rgba(255, 255, 255, .55); }
 #app.sidebar-collapsed .sidebar-channel-row { display: block; }
+/* the row holds the channel and its (hidden) bell: the channel takes the whole width, so its avatar centers like
+   the other sections' instead of sitting at the left */
+#app.sidebar-collapsed .sidebar-channel-row > .sidebar-channel { width: 100%; box-sizing: border-box; }
 #app.sidebar-collapsed .sidebar-section-divider { margin: 8px 6px 10px; }
 #app.sidebar-collapsed .sidebar-channel-avatar { width: 34px; height: 34px; }
 .sidebar-section-title {
