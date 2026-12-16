@@ -55,6 +55,7 @@ export const DEFAULTS = {
   autoPipOnBlur: false,
   lurkMode: "off",           // "off" | "audio" | "muted": minimized / in the tray, keep the stream as audio only (lurk-mode.js)
   autoTheater: true,
+  rememberLayout: false,     // chat collapse, F11 full screen and theater, as you left them (layout.js)
   playWhenLive: true,        // sitting on an offline channel (reading its chat): start the stream when it goes live
   vodHeatmap: true,
   vodTopClips: true,

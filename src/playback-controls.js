@@ -1,3 +1,4 @@
+import { sleepMode, setSleepTimer, sleepLabel, onSleepChange, sleepTimerNewSession } from "./sleep-timer.js";
 import { getSetting, setSetting, onSettingChange } from "./settings.js";
 // VOD playback speeds offered (menu, < / > keys, command palette)
 const VOD_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -316,6 +317,7 @@ export class PlaybackControls {
   // kickVod is a Kick recording off a proxied master playlist. seeks are identical, but Twitch-only
   // side fetches (quality probe, chapters, storyboard) must not fire; quality uses the hls.js level menu
   start(channel, url, quality = "best", vodTotalSeconds = 0, startPositionSecs = 0, opts = {}) {
+    sleepTimerNewSession(String(channel).startsWith("vod:"));
     this._applyChannelVolume(channel);
     const kickVod = Boolean(opts.kickVod);
     // macOS native-HLS live path: live m3u8 via hls.js instead of the MSE relay, but all of start()'s control/UI setup is identical, which is why this must go THROUGH start() (going around it left PiP, the overlay, and cursor auto-hide uninitialized)
@@ -431,6 +433,7 @@ export class PlaybackControls {
   // startKick starts a Kick HLS feed (the failover path): start()'s bookkeeping minus attachStream,
   // since Kick is a plain live playlist through hls.js (attachHlsDvr at -1 = live edge)
   startKick(channel, url) {
+    sleepTimerNewSession(false); // Kick here is always live
     this.active = true;
     this._applyChannelVolume(channel);
     this._resetCatchUp();
@@ -1041,12 +1044,14 @@ export class PlaybackControls {
     } catch (err) {
       console.error("Failed to load qualities:", err);
       this.qualityMenu.innerHTML = '<div class="quality-menu-empty">Failed to load</div>';
+      this._appendSleepRow(); // the sleep timer doesn't need the quality list
       return;
     }
     qualities = this._stripAudioOnly(qualities);
 
     if (!qualities || qualities.length === 0) {
       this.qualityMenu.innerHTML = '<div class="quality-menu-empty">No qualities found</div>';
+      this._appendSleepRow(); // the sleep timer doesn't need the quality list
       return;
     }
 
@@ -1060,6 +1065,7 @@ export class PlaybackControls {
       // native-HLS fallback path (attachHlsVod returned null): the <video> element owns rendition choice, nothing to offer
       this.qualityMenu.innerHTML =
         '<div class="quality-menu-empty">Quality selection unavailable</div>';
+      this._appendSleepRow(); // the sleep timer doesn't need the quality list
       return;
     }
     if (!Array.isArray(hls.levels) || hls.levels.length === 0) {
@@ -1137,6 +1143,7 @@ export class PlaybackControls {
     }
 
     this.qualityMenu.appendChild(pillsRow);
+    this._appendSleepRow();
   }
 
   // -1 = auto, else an index into _hlsVod.levels. currentLevel (not nextLevel) so the switch is immediate, hls.js flushes the forward buffer and fetches the new rendition from the current position
@@ -1335,6 +1342,56 @@ export class PlaybackControls {
       });
       this.qualityMenu.appendChild(t2);
     }
+    this._appendSleepRow();
+  }
+
+  // "Sleep timer  [Off | 15 | 30 | 60 | 90 | End]", with the time left beside the name while it runs. the
+  // timer itself lives in sleep-timer.js; this is only its control. "End" (stop when this VOD ends) is for VODs
+  _appendSleepRow() {
+    this._sleepUnsub?.();
+    const divider = document.createElement("div");
+    divider.className = "quality-menu-divider";
+    const row = document.createElement("div");
+    row.className = "qm-muted-row qm-sleep-row";
+    row.title = "Stop playback after a while. Off every time Mosaic starts";
+    const label = document.createElement("span");
+    label.className = "qm-muted-label";
+    const name = document.createElement("span");
+    name.textContent = "Sleep timer";
+    const left = document.createElement("span");
+    left.className = "qm-sleep-left";
+    label.append(name, left);
+    const seg = document.createElement("div");
+    seg.className = "qm-seg";
+    const choices = [["off", "Off"], [15, "15"], [30, "30"], [60, "60"], [90, "90"]];
+    if (this.isVod) choices.push(["end", "End"]);
+    const btns = [];
+    for (const [value, text] of choices) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "qm-seg-btn";
+      btn.textContent = text;
+      btn.title = value === "off" ? "No sleep timer" : value === "end" ? "Stop when this VOD ends" : `Stop in ${value} minutes`;
+      btn.addEventListener("click", (e) => { e.stopPropagation(); setSleepTimer(value); });
+      btns.push([value, btn]);
+      seg.appendChild(btn);
+    }
+    const sync = () => {
+      const m = sleepMode();
+      for (const [value, btn] of btns) btn.classList.toggle("active", value === (m ?? "off"));
+      const text = sleepLabel();
+      left.textContent = text ? ` · ${text}` : "";
+    };
+    sync();
+    // keep the time left counting while the menu is open; stop listening once the menu is rebuilt or closed
+    const unsub = onSleepChange(() => {
+      if (!row.isConnected || !this.qualityMenu.classList.contains("open")) { unsub(); if (this._sleepUnsub === unsub) this._sleepUnsub = null; return; }
+      sync();
+    });
+    this._sleepUnsub = unsub;
+    row.addEventListener("click", (e) => e.stopPropagation());
+    row.append(label, seg);
+    this.qualityMenu.append(divider, row);
   }
 
   // step-down on stalls, step-up on sustained good network, the two directions use different signals (see the constructor)

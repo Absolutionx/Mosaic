@@ -51,6 +51,9 @@ memory, with no ads SDK and no browser chrome.
 - **Chat overlay** (optional) in theater mode and fullscreen: chat drawn over the
   video picture, movable and resizable, with the regular chat box available for
   typing.
+- **Sleep timer** in the player's settings menu: stop after 15, 30, 60 or 90
+  minutes, or when the VOD ends, turning the volume down gently first. Off
+  every time the app starts.
 - **Audio normalization** (optional) that evens out loud and quiet moments, in
   three strengths.
 - **Stats for nerds** from the player's right-click menu: resolution, frame rate,
@@ -58,7 +61,9 @@ memory, with no ads SDK and no browser chrome.
 - **Raid banner.** When the channel you're watching raids out, follow
   automatically after a countdown, get asked, or ignore it.
 - **Theater mode, header/chat collapse, fullscreen, and keyboard shortcuts**
-  (see [Keyboard shortcuts](#keyboard-shortcuts)). The window opens maximized.
+  (see [Keyboard shortcuts](#keyboard-shortcuts); press `?` in the app for the
+  list). The window opens maximized. Optionally, **Remember my layout** keeps the
+  chat panel, full screen and theater mode as you left them.
 - **Session restore**, an app reload/restart resumes what you were watching.
 
 ### Chat
@@ -174,12 +179,14 @@ in-app the first time you use them).
 | `←` / `→` | Seek back / forward (step set in Settings) |
 | `<` / `>` | VOD playback speed down / up |
 | `T` | Theater mode |
-| `F` | Fullscreen |
+| `F` | Fullscreen (the player) |
+| `F11` | Full screen window, keeping the stream, chat and sidebar (like a browser) |
 | `M` | Mute |
 | `B` | Bookmark the current moment (VODs) |
 | `Alt+X` | Create a clip (live) |
 | `Ctrl+K` | Command palette |
 | `Ctrl+,` | Settings |
+| `?` | Keyboard shortcuts (this list, in the app) |
 | `Esc` | Close the top panel, or leave theater mode / fullscreen |
 
 Shortcuts are ignored while typing in a text field.
@@ -347,6 +354,8 @@ src/                    Frontend (vanilla JS, no framework)
   channel-you.js        Subscribe button panel: your sub, follow age, stats
   sub-expiry.js         Reminders before a subscription runs out
   layout.js             Page switching, theater/fullscreen, chrome
+  shortcuts.js          Keyboard shortcuts sheet (?)
+  sleep-timer.js        Sleep timer
   titlebar.js           Custom window controls
   raid-banner.js        Raid countdown banner
   clips.js              Clip creation panel + progress card

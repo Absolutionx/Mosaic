@@ -73,8 +73,8 @@ import { openHiddenChannelsModal } from "./hidden-channels.js";
 import { initMiniPlayer, activateMiniPlayer, deactivateMiniPlayer, resetMiniPlayerDismissal } from "./mini-player.js";
 import {
   initLayout, switchPage, updateBackToStreamBtn, setTheaterMode,
-  toggleTheaterModeAndResync, toggleChatCollapse, toggleFullscreen,
-  isAppFullscreen, fixFullscreenSurface,
+  toggleTheaterModeAndResync, toggleChatCollapse, toggleFullscreen, toggleWindowFullscreen,
+  isAppFullscreen, fixFullscreenSurface, restoreLayout, theaterOnWatch,
 } from "./layout.js";
 import {
   initChannelInfoBar, channelInfoKickAliasBtn,
@@ -84,6 +84,8 @@ import {
   currentChannelFollowState, toggleCurrentFollow,
 } from "./channel-info-bar.js";
 import { isNewInstall, openWelcome, configureWelcome } from "./welcome.js";
+import { openShortcuts, initShortcuts } from "./shortcuts.js";
+import { configureSleepTimer, setSleepTimer, cancelSleepTimer, sleepMode, sleepLabel, onSleepChange } from "./sleep-timer.js";
 
 const channelInput = document.getElementById("channel-input");
 const watchBtn = document.getElementById("watch-btn");
@@ -118,6 +120,7 @@ const appWindow = getCurrentWindow();
 // a new install opens on the welcome (welcome.js), covering the app from the first frame. checked this early,
 // before anything at startup saves a setting, since "nothing saved yet" is how a new install is told apart
 if (isNewInstall()) openWelcome({ cover: true });
+initShortcuts();
 const homeTab = document.getElementById("home-tab");
 const browseTab = document.getElementById("browse-tab");
 const backToStreamBtn = document.getElementById("back-to-stream-btn");
@@ -411,6 +414,23 @@ const playbackControls = new PlaybackControls({
   },
   lowLatency: session.lowLatency,
 });
+// the sleep timer (sleep-timer.js, set from the player's settings menu): when it runs out, stop as the Stop
+// button does. the settings button wears a small dot meanwhile, with the time left in its tooltip
+configureSleepTimer({
+  onFire: () => stopPlayback(),
+  getVideo: () => playbackControls.videoEl,
+  isVod: () => !!playbackControls.isVod,
+});
+{
+  const gear = document.getElementById("settings-btn");
+  const baseTitle = gear?.title || "Quality settings";
+  onSleepChange((mode) => {
+    if (!gear) return;
+    gear.classList.toggle("sleep-on", mode != null);
+    gear.title = mode != null ? `${baseTitle} · Sleep timer: ${sleepLabel()}` : baseTitle;
+  });
+}
+
 // Track ID button: identifies the music playing off the same <video> the controls drive
 const trackId = new TrackId(playbackControls.videoEl, {
   // recorded with each identified song in Track ID's history: the channel (or the VOD's channel)
@@ -818,6 +838,7 @@ initLayout({
   miniPlayerOn: () => { if (getSetting("miniPlayer")) activateMiniPlayer(); }, // Settings > Player > Mini player
   miniPlayerOff: () => deactivateMiniPlayer(),
 });
+restoreLayout(); // Settings > Player > Remember my layout (off by default)
 // ---- recently watched channels (command palette "Recent") ----
 // a Twitch login or Kick slug: what Recent keeps (an older version saved whatever was typed, links included)
 const RECENT_LOGIN_RE = /^[a-z0-9_-]{1,25}$/;
@@ -855,6 +876,9 @@ function paletteActions() {
     add("Toggle theater mode", "Current stream", () => toggleTheaterModeAndResync(), { keys: ["T"], suggested: true });
     add("Fullscreen", "Current stream", () => toggleFullscreen(), { keys: ["F"] });
     add("Mute / unmute", "Current stream", () => playbackControls.toggleMute(), { keys: ["M"] });
+    if (sleepMode() != null) add(`Turn off the sleep timer (${sleepLabel()})`, "Sleep timer", () => setSleepTimer("off"), { suggested: true });
+    for (const m of [15, 30, 60, 90]) add(`Sleep timer: stop in ${m} minutes`, "Sleep timer", () => setSleepTimer(m));
+    if (isVod) add("Sleep timer: stop when this VOD ends", "Sleep timer", () => setSleepTimer("end"));
     add("Pop out player", "Current stream", () => playbackControls.togglePip());
     if (!kick) {
       if (playbackControls.currentQuality === "audio_only") add("Back to video (Auto)", "Quality", () => playbackControls.selectQuality("auto"), { suggested: true });
@@ -915,6 +939,8 @@ function paletteActions() {
     });
   }
   add("What's new", "App", () => openWhatsNew());
+  add("Full screen window", "App", () => toggleWindowFullscreen(), { keys: ["F11"] });
+  add("Keyboard shortcuts", "App", () => openShortcuts(), { keys: ["?"] });
   add("Welcome tour", "App", () => openWelcome({ replay: true }));
   return out;
 }
@@ -1188,6 +1214,7 @@ configureSettingsPanel({
   openWatchStats: () => showWatchStats(),
   openWhatsNew: () => openWhatsNew(),
   openWelcome: () => openWelcome({ replay: true }),
+  openShortcuts: () => openShortcuts(),
   openChatFilter: () => openChatFilterModal(() => chat.reloadChatFilter()),
   openHiddenChannels: () => openHiddenChannelsModal(),
   openTwitchConnection: () => openPinAuthModal(() => { if (chat.roomId) chat._startPinPoll(chat.roomId); }),
@@ -1262,7 +1289,7 @@ function returnToFullStream() {
   vodsPage.hide();
   session.pageVisible = false;
   // restore theater mode (switchPage turned it off on the way out) now the video is back and the sidebar collapse is worth it again
-  if (getSetting("autoTheater")) setTheaterMode(true); // Settings > Player > Auto theater mode
+  theaterOnWatch(); // Auto theater mode, or theater as you last had it (Remember my layout)
   updateBackToStreamBtn();
   resyncChannelInfoBarVisibility();
 }
@@ -1380,6 +1407,16 @@ window.addEventListener("keydown", (e) => {
     // collapsed the sidebar behind MultiView and left it that way after closing
     if (document.body.classList.contains("multiview-active")) return;
     toggleTheaterModeAndResync();
+    return;
+  }
+
+  // F11: the whole window full screen with the app's layout kept, as in a browser (layout.js,
+  // toggleWindowFullscreen). It types nothing, so it works with the cursor in chat too; Ctrl/Alt/Shift+F11
+  // stay free for anything else
+  if (e.key === "F11") {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
+    e.preventDefault();
+    toggleWindowFullscreen();
     return;
   }
 
@@ -1861,7 +1898,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
       // set up live-session state, then hand off to the shared Kick attach. the Twitch chat connected above is swapped for Kick chat, brief churn accepted so the fast path doesn't wait on a Kick lookup
       session.playing = true;
       syncWatchBtn();
-      if (getSetting("autoTheater")) setTheaterMode(true); // Settings > Player > Auto theater mode
+      theaterOnWatch(); // Auto theater mode, or theater as you last had it (Remember my layout)
       videoPlaceholder.style.display = "none";
       await attachKickStream(
         kickSlug,
@@ -1885,7 +1922,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
   }
 
   // theater mode: collapse the channels sidebar so the video gets the extra width, same as clicking "Theater Mode" on the official site
-  if (getSetting("autoTheater")) setTheaterMode(true); // Settings > Player > Auto theater mode
+  theaterOnWatch(); // Auto theater mode, or theater as you last had it (Remember my layout)
   // Settings > Player > Default quality; still lurking (a raid or drops autopilot moved you while you were away),
   // the new channel starts as audio only too, and lurk-mode.js brings your quality back when you return
   session.currentQuality = lurkActive() ? "audio_only" : getSetting("defaultQuality");
@@ -2094,7 +2131,7 @@ async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", start
   videoPlaceholder.textContent = "Resolving VOD…";
   videoPlaceholder.style.display = "flex";
 
-  if (getSetting("autoTheater")) setTheaterMode(true); // Settings > Player > Auto theater mode
+  theaterOnWatch(); // Auto theater mode, or theater as you last had it (Remember my layout)
   session.currentQuality = getSetting("defaultQuality"); // Settings > Player > Default quality
 
   try {
@@ -2211,7 +2248,7 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
   videoPlaceholder.textContent = "Resolving Kick VOD…";
   videoPlaceholder.style.display = "flex";
 
-  if (getSetting("autoTheater")) setTheaterMode(true); // Settings > Player > Auto theater mode
+  theaterOnWatch(); // Auto theater mode, or theater as you last had it (Remember my layout)
   session.currentQuality = "best";
 
   try {
@@ -2349,7 +2386,7 @@ async function watchKickChannel(channel) {
   session.playing = true;
   rememberSession({ kind: "kickLive", id: channel });
   syncWatchBtn();
-  if (getSetting("autoTheater")) setTheaterMode(true); // Settings > Player > Auto theater mode
+  theaterOnWatch(); // Auto theater mode, or theater as you last had it (Remember my layout)
   session.liveDvrInfo = null; // stale session state; attachKickStream re-arms Kick DVR via resolveKickDvr
   session.liveDvrM3u8Cache = null;
   videoPlaceholder.style.display = "none";
@@ -2598,6 +2635,7 @@ function watchFromInput() {
 // Full stop of playback + relay teardown, shared by the Stop button and by hiding to tray (so a
 // tray-minimized app is quiet and lightweight rather than streaming in the background).
 function stopPlayback({ returnToPage = true, goHome = false } = {}) {
+  cancelSleepTimer(); // stopped by hand (or by the timer itself): nothing left to count down to
   syncPreload(3000); // what you were watching can be preloaded again
   watchSeq++; // a VOD still looking up where you left off doesn't start after this
   // a stream still loading counts too: playing is only set once start_stream answers, and clearing
