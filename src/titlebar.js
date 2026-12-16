@@ -3,8 +3,18 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
+import { isWindowFullscreen, toggleWindowFullscreen } from "./layout.js";
 
 const win = getCurrentWindow();
+
+// in F11's full screen the title bar is still showing, but the window must not be maximized/restored or dragged
+// from it: Windows would restore or move a window Tauri still treats as full screen, leaving it small with its
+// window buttons gone (a user's "can't get the minimize and X buttons back", 12-16-26). maximize/restore there
+// leaves full screen instead, as a browser does
+function maximizeOrLeaveFullscreen() {
+  if (isWindowFullscreen()) { toggleWindowFullscreen(); return; }
+  win.toggleMaximize().catch(() => {});
+}
 
 // The app uses a frameless Tauri window. Keep the whole empty header surface
 // draggable while allowing buttons, inputs, links, and the window controls
@@ -41,6 +51,7 @@ for (const el of dragEls) {
       return;
     }
     if (isVideoColumnBody(target, e.currentTarget)) return;
+    if (isWindowFullscreen()) return; // a full-screen window isn't moved
     win.startDragging().catch(() => {});
   });
 
@@ -53,12 +64,12 @@ for (const el of dragEls) {
     if (isVideoColumnBody(target, e.currentTarget)) return;
     e.preventDefault();
     e.stopPropagation();
-    win.toggleMaximize().catch(() => {});
+    maximizeOrLeaveFullscreen();
   });
 }
 
 document.getElementById("titlebar-min")?.addEventListener("click", () => win.minimize());
-document.getElementById("titlebar-max")?.addEventListener("click", () => win.toggleMaximize());
+document.getElementById("titlebar-max")?.addEventListener("click", () => maximizeOrLeaveFullscreen());
 document.getElementById("titlebar-close")?.addEventListener("click", () => win.close());
 
 // swap the maximize icon between "restore" and "maximize" to match window state

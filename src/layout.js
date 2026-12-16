@@ -2,7 +2,7 @@
 // toggles a class on #app and syncs a button. page objects are injected, not imported, to
 // dodge a cycle with main.js
 
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, currentMonitor } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { session } from "./session.js";
 import { resyncChannelInfoBarVisibility } from "./channel-info-bar.js";
@@ -294,7 +294,15 @@ export async function fixFullscreenSurface() {
     const inner = await appWindow.innerSize();
     const offW = Math.abs(inner.width - Math.round(window.innerWidth * dpr));
     const offH = Math.abs(inner.height - Math.round(window.innerHeight * dpr));
-    if (offW <= 4 && offH <= 4) return false;
+    // or Windows put the window back at its maximized size while it's meant to be full screen (a screen or
+    // taskbar change, a restore after Win+D): full screen covers the whole monitor, so a window smaller than
+    // its monitor isn't full screen any more, whatever Tauri reports
+    let short = false;
+    try {
+      const mon = await currentMonitor();
+      if (mon) short = mon.size.width - inner.width > 4 || mon.size.height - inner.height > 4;
+    } catch { /* no monitor info: the content check alone */ }
+    if (offW <= 4 && offH <= 4 && !short) return false;
     console.log(`[fullscreen] content ${Math.round(window.innerWidth * dpr)}x${Math.round(window.innerHeight * dpr)} vs window ${inner.width}x${inner.height}; re-applying fullscreen`);
     // the off/on pair resizes the window: keep onResized from reading the "off" half as an exit
     _fsBusy = true;
@@ -317,12 +325,23 @@ export async function fixFullscreenSurface() {
 // toggleFullscreen() (an OS shortcut). onResized reliably fires on those transitions.
 // a toggle of our own also resizes the window: those are skipped, and so is a
 // check that was already waiting on the window state when a toggle started, since its answer is stale
+let _fsSettleTimer = null;
+let _fsLastRepair = 0;
 appWindow.onResized(async () => {
   if (_fsBusy) return;
   const gen = _fsGen;
   try {
     const actual = await appWindow.isFullscreen();
     if (_fsBusy || gen !== _fsGen) return;
+    // still full screen as far as Tauri says, but maybe no longer covering the monitor (see fixFullscreenSurface):
+    // checked once things settle, and at most every few seconds
+    if (actual && (isFullscreen || windowFs)) {
+      clearTimeout(_fsSettleTimer);
+      _fsSettleTimer = setTimeout(() => {
+        if (Date.now() - _fsLastRepair < 4000) return;
+        fixFullscreenSurface().then((fixed) => { if (fixed) _fsLastRepair = Date.now(); });
+      }, 600);
+    }
     if (!actual && (isFullscreen || windowFs)) {
       // left full screen some other way (an OS shortcut): both fullscreens end with it
       _remaximizeOnExit = false;

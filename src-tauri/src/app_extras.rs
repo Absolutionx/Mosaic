@@ -164,10 +164,11 @@ fn enter_fullscreen(window: &tauri::WebviewWindow) -> Result<bool, String> {
         return Ok(false);
     }
     if let (Some(hwnd), Some(rect)) = (hwnd, maximized_rect) {
-        // no taskbar on this monitor: the clamp changed nothing, the bit can stay
-        if win32::client_fills_window(hwnd)
-            || (win32::clear_maximized_style(hwnd) && win32::client_fills_window(hwnd))
-        {
+        // always clear the maximized bit. (it used to stay when the client already filled the window, the case
+        // on a monitor without a taskbar. since tao 0.37.2 a fullscreen window's client always fills it, so the
+        // bit stayed everywhere, and Windows re-maximized the "full screen" window on screen or taskbar changes
+        // and on restore: the stuck, buttonless window a user reported on 1.12.0, 12-16-26)
+        if win32::clear_maximized_style(hwnd) && win32::client_fills_window(hwnd) {
             win32::remember_maximized(hwnd, rect);
             return Ok(false);
         }

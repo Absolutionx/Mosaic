@@ -74,7 +74,7 @@ import { initMiniPlayer, activateMiniPlayer, deactivateMiniPlayer, resetMiniPlay
 import {
   initLayout, switchPage, updateBackToStreamBtn, setTheaterMode,
   toggleTheaterModeAndResync, toggleChatCollapse, toggleFullscreen, toggleWindowFullscreen,
-  isAppFullscreen, fixFullscreenSurface, restoreLayout, theaterOnWatch,
+  isAppFullscreen, isWindowFullscreen, fixFullscreenSurface, restoreLayout, theaterOnWatch,
 } from "./layout.js";
 import {
   initChannelInfoBar, channelInfoKickAliasBtn,
@@ -2734,19 +2734,27 @@ document.addEventListener("mosaic:lurk", (e) => syncPreload(e.detail?.on ? 0 : 3
 // normal alt-tab is a no-op; only a real mismatch nudges the window a pixel and back to force a surface recompute
 {
   let _recovering = false;
+  // at most once every few seconds: in a state the nudge can't heal, every focus would otherwise un-maximize
+  // and re-maximize the window again (the flashing a user filmed, 12-16-26)
+  let _lastRecovery = 0;
   const recoverIfDesynced = async () => {
-    if (_recovering) return;
+    if (_recovering || Date.now() - _lastRecovery < 4000) return;
     _recovering = true;
     try {
       const factor = window.devicePixelRatio || 1;
       const webviewPhysW = Math.round(window.innerWidth * factor);
       const webviewPhysH = Math.round(window.innerHeight * factor);
       const inner = await appWindow.innerSize(); // physical px from Tauri
-      // fullscreen can't be nudged by size or maximize: re-apply it instead (layout.js)
-      if (isAppFullscreen()) { await fixFullscreenSurface(); return; }
+      // fullscreen (F's or F11's) can't be nudged by size or maximize: re-apply it instead (layout.js), which
+      // checks for itself whether anything is off. never un-maximize a full-screen window
+      if (isAppFullscreen() || isWindowFullscreen()) {
+        if (await fixFullscreenSurface()) _lastRecovery = Date.now();
+        return;
+      }
       // allow a couple px of rounding slack; a real desync is tens-to-hundreds of px off (the whole black-margin
       // gap). both axes: a missed HEIGHT change leaves a strip at the bottom with the bare window showing
       if (Math.abs(inner.width - webviewPhysW) > 4 || Math.abs(inner.height - webviewPhysH) > 4) {
+        _lastRecovery = Date.now();
         console.log(
           `[resize-recovery] desync detected (webview ${webviewPhysW}px vs window ${inner.width}px); nudging`,
         );
