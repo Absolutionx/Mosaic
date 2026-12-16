@@ -8,6 +8,7 @@ import { feedInvoke, isKick } from "./platform.js";
 import { streamHasDropsEnabled } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { attachLivePreview } from "./live-preview.js";
+import { browseLanguages, inBrowseLanguages, languageFilterButton } from "./language-filter.js";
 
 // every category is shown now (see get_top_games pagination in main.rs)
 const CATEGORIES_COLLAPSED_COUNT = 18;
@@ -52,6 +53,34 @@ const PILL_DEFS_KICK = [
   { key: "gambling", label: "Slots & Casino" },
   { key: "creative", label: "Creative" },
 ];
+
+// with a Language filter on, a page can come back with few streams in your languages (or none, when the
+// logged-out list can't filter on Twitch's side): load further pages on our own until there are this many
+// to show, at most AUTO_FILL_PAGES pages in a row
+const AUTO_FILL_MIN = 24;
+const AUTO_FILL_PAGES = 6;
+
+// the Language filter for a request: Twitch only (Kick's lists don't carry a language), none = every language
+function langArgs() {
+  if (isKick()) return {};
+  const languages = browseLanguages();
+  return languages.length ? { languages } : {};
+}
+function langFiltered(streams) {
+  return isKick() ? streams : inBrowseLanguages(streams);
+}
+
+// Sort's icon (Language has a globe): the two boxes read as a pair without a "Sort by" label beside them
+const SORT_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+function withIcon(btn, svg, title) {
+  const icon = document.createElement("span");
+  icon.className = "browse-ctl-icon";
+  icon.innerHTML = svg;
+  btn.prepend(icon);
+  btn.classList.add("browse-ctl");
+  if (title) btn.title = title;
+  return btn;
+}
 
 // how long Browse stays drawn after you leave it (hide): long enough for a quick look elsewhere and back
 const RELEASE_AFTER_MS = 90_000;
@@ -244,7 +273,7 @@ export class BrowsePage {
     this._updateMore("live", before0);
     try {
       const { streams, cursor } = JSON.parse(
-        await feedInvoke("get_live_streams_page", { cursor: this.nextLiveCursor })
+        await feedInvoke("get_live_streams_page", { cursor: this.nextLiveCursor, ...langArgs() })
       );
       await this.hydrateAvatars(streams);
       this.topLiveStreams = this.topLiveStreams.concat(streams);
@@ -255,6 +284,7 @@ export class BrowsePage {
     }
     this.loadingMoreLive = false;
     this._updateMore("live", before0);
+    this._autoFillLive();
   }
 
   // a page of results loading or arriving: add just the new cards and swap the footer, instead of
@@ -270,7 +300,7 @@ export class BrowsePage {
     if (!simple || !grid || !footer) { this.render(); return; }
     const all = live ? this.topLiveStreams : this.games;
     if (all.length > prevCount) {
-      const added = live ? filterHidden(all.slice(prevCount)) : all.slice(prevCount);
+      const added = live ? langFiltered(filterHidden(all.slice(prevCount))) : all.slice(prevCount);
       const frag = document.createDocumentFragment();
       for (const item of added) frag.appendChild(live ? this.buildStreamCard(item) : this.buildGameCard(item));
       grid.appendChild(frag);
@@ -318,7 +348,7 @@ export class BrowsePage {
     let streams = [];
     try {
       const { streams: page, cursor } = JSON.parse(
-        await feedInvoke("get_live_streams_page", { cursor: null })
+        await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() })
       );
       streams = page;
       this.nextLiveCursor = cursor;
@@ -329,7 +359,9 @@ export class BrowsePage {
     this._initialLoadInProgress = false;
     await this.hydrateAvatars(streams);
     this.topLiveStreams = streams;
+    this._liveAutoPages = 0;
     this.render();
+    this._autoFillLive();
   }
 
   // ---- a category's page (a card or a pill): streams page by page with Load more, and a Sort by ----
@@ -342,7 +374,7 @@ export class BrowsePage {
     this._showCategoryLoading(game.name, false);
     let first = { streams: [], cursor: null };
     try {
-      first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null }));
+      first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null, ...langArgs() }));
     } catch (err) {
       console.error("Failed to load streams for game:", err);
     }
@@ -365,7 +397,7 @@ export class BrowsePage {
       const id = !isKick() && streams[0] && /^\d+$/.test(String(streams[0].game_id || "")) ? String(streams[0].game_id) : null;
       if (id && this.activeGame === game) {
         game.id = id;
-        const first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: id, cursor: null }));
+        const first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: id, cursor: null, ...langArgs() }));
         if ((first.streams || []).length) {
           streams = first.streams;
           cursor = first.cursor || null;
@@ -378,11 +410,34 @@ export class BrowsePage {
     await this._startCategory(game, streams, cursor, true);
   }
 
+  // Back, the category's name, then Language and Sort at the right: one row of controls of one size
+  _buildCategoryHeader(name) {
+    const back = this.buildBackRow(name);
+    const controls = document.createElement("div");
+    controls.className = "browse-sort-row browse-category-sort";
+    if (!isKick()) controls.appendChild(languageFilterButton(() => this._languagesChanged()));
+    controls.appendChild(withIcon(themedSelect({
+      className: "browse-sort-select",
+      label: "Sort by",
+      options: [
+        { value: "recommended", label: "Recommended" },
+        { value: "viewers-desc", label: "Most viewers" },
+        { value: "viewers-asc", label: "Fewest viewers" },
+        { value: "recent", label: "Recently started" },
+      ],
+      value: this.categorySort,
+      onChange: (val) => { this.categorySort = val; if (this.cat) this._renderCategory(false, true); },
+    }), SORT_ICON, "Sort by"));
+    back.appendChild(controls);
+    return back;
+  }
+
   _showCategoryLoading(name, pill) {
     this.containerEl.scrollTop = 0;
     this.containerEl.innerHTML = "";
     if (pill) this.containerEl.appendChild(this.buildPillsRow());
-    this.containerEl.appendChild(this.buildBackRow(name));
+    this._catHeader = this._buildCategoryHeader(name);
+    this.containerEl.appendChild(this._catHeader);
     const loading = document.createElement("div");
     loading.className = "home-section-title";
     loading.textContent = "Loading streams…";
@@ -392,8 +447,80 @@ export class BrowsePage {
   async _startCategory(game, streams, cursor, pill) {
     await this.hydrateAvatars(streams);
     if (this.activeGame !== game) return;
-    this.cat = { game, pill, streams: dedupeStreams([], streams), cursor, loading: false };
+    this.cat = { game, pill, streams: dedupeStreams([], streams), cursor, loading: false, autoPages: 0 };
     this._renderCategory();
+    this._autoFillCategory();
+  }
+
+  // a Language filter left this category with few streams to show: fetch the next page by ourselves (bounded)
+  _autoFillCategory() {
+    const cat = this.cat;
+    if (!cat || !cat.cursor || cat.loading || !langArgs().languages) return;
+    if (this._sortedCategoryStreams().length >= AUTO_FILL_MIN || cat.autoPages >= AUTO_FILL_PAGES) return;
+    cat.autoPages += 1;
+    this.loadMoreCategoryStreams();
+  }
+
+  // the Language filter changed: load what's showing again with the new languages
+  // only the streams are loaded and drawn again: the header with the Language list stays as it is (the list
+  // may still be open, with more languages to tick). a newer change overtakes one still loading
+  async _languagesChanged() {
+    const gen = (this._langGen = (this._langGen || 0) + 1);
+    const showLoading = (after) => {
+      while (after.nextSibling) after.nextSibling.remove();
+      const loading = document.createElement("div");
+      loading.className = "home-section-title";
+      loading.textContent = "Loading streams…";
+      this.containerEl.appendChild(loading);
+    };
+    if (this.activeGame) {
+      const game = this.activeGame;
+      // a pill whose category id isn't known (its first load failed): load it the long way
+      if (!game.id || !this.cat || !this._catHeader?.isConnected) {
+        if (game.isPill) this.openPillCategory(this.activePill); else this.openGame(game);
+        return;
+      }
+      showLoading(this._catHeader);
+      let first = { streams: [], cursor: null };
+      try {
+        first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null, ...langArgs() }));
+      } catch (err) {
+        console.error("Failed to load streams for game:", err);
+      }
+      await this.hydrateAvatars(first.streams || []);
+      if (gen !== this._langGen || this.activeGame !== game) return;
+      this.cat = { game, pill: this.cat.pill, streams: dedupeStreams([], first.streams || []), cursor: first.cursor || null, loading: false, autoPages: 0 };
+      this._renderCategory(false, true);
+      this._autoFillCategory();
+      return;
+    }
+    if (this.activeTab === "live") {
+      const controls = this.containerEl.querySelector(":scope > .browse-controls-row");
+      if (!controls) { this.loadTopLiveStreams(); return; }
+      showLoading(controls);
+      let page = { streams: [], cursor: null };
+      try {
+        page = JSON.parse(await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() }));
+      } catch (err) {
+        console.error("Failed to load top live streams:", err);
+      }
+      await this.hydrateAvatars(page.streams || []);
+      if (gen !== this._langGen || this.activeGame || this.activeTab !== "live") return;
+      this.topLiveStreams = page.streams || [];
+      this.nextLiveCursor = page.cursor || null;
+      this.hasMoreLive = Boolean(page.cursor);
+      this._liveAutoPages = 0;
+      while (controls.nextSibling) controls.nextSibling.remove();
+      this.renderLiveChannelsGrid();
+      this._autoFillLive();
+    }
+  }
+
+  _autoFillLive() {
+    if (!langArgs().languages || !this.hasMoreLive || this.loadingMoreLive || this.activeTab !== "live" || this.activeGame) return;
+    if (langFiltered(filterHidden(this.topLiveStreams)).length >= AUTO_FILL_MIN || (this._liveAutoPages || 0) >= AUTO_FILL_PAGES) return;
+    this._liveAutoPages = (this._liveAutoPages || 0) + 1;
+    this.loadMoreLiveStreams();
   }
 
   async loadMoreCategoryStreams() {
@@ -402,7 +529,7 @@ export class BrowsePage {
     cat.loading = true;
     this._renderCategoryFooter();
     try {
-      const page = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: cat.game.id, cursor: cat.cursor }));
+      const page = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: cat.game.id, cursor: cat.cursor, ...langArgs() }));
       await this.hydrateAvatars(page.streams || []);
       if (this.cat !== cat || this.activeGame !== cat.game) return;
       const before = cat.streams.length;
@@ -412,11 +539,12 @@ export class BrowsePage {
       if (this.categorySort === "recommended") {
         // same order as before plus the new ones at the end: just add their cards
         const grid = this.containerEl.querySelector(".browse-category-grid");
-        for (const s of filterHidden(cat.streams.slice(before))) grid?.appendChild(this.buildStreamCard(s));
+        for (const s of langFiltered(filterHidden(cat.streams.slice(before)))) grid?.appendChild(this.buildStreamCard(s));
         this._renderCategoryFooter();
       } else {
-        this._renderCategory(true); // the sort places them among the others
+        this._renderCategory(true, true); // the sort places them among the others
       }
+      this._autoFillCategory();
     } catch (err) {
       console.error("Failed to load more streams:", err);
       if (this.cat === cat) { cat.loading = false; this._renderCategoryFooter(true); }
@@ -424,7 +552,7 @@ export class BrowsePage {
   }
 
   _sortedCategoryStreams() {
-    const list = filterHidden(this.cat.streams);
+    const list = langFiltered(filterHidden(this.cat.streams));
     const v = (s) => s.viewer_count || 0;
     switch (this.categorySort) {
       case "viewers-desc": return [...list].sort((a, b) => v(b) - v(a));
@@ -434,43 +562,31 @@ export class BrowsePage {
     }
   }
 
-  _renderCategory(keepScroll = false) {
+  // the header (pills, Back, the title, Language and Sort) is kept when keepHeader and it's on screen: only the
+  // streams under it are drawn again, so a Language list left open while you tick stays open, on its button
+  _renderCategory(keepScroll = false, keepHeader = false) {
     const cat = this.cat;
     const scroll = this.containerEl.scrollTop;
-    this.containerEl.innerHTML = "";
-    if (cat.pill) this.containerEl.appendChild(this.buildPillsRow());
-    const back = this.buildBackRow(cat.game.name);
-    this.containerEl.appendChild(back);
-    if (cat.streams.length === 0) {
+    if (keepHeader && this._catHeader?.isConnected) {
+      while (this._catHeader.nextSibling) this._catHeader.nextSibling.remove();
+    } else {
+      this.containerEl.innerHTML = "";
+      if (cat.pill) this.containerEl.appendChild(this.buildPillsRow());
+      this._catHeader = this._buildCategoryHeader(cat.game.name);
+      this.containerEl.appendChild(this._catHeader);
+    }
+    const visible = this._sortedCategoryStreams();
+    if (visible.length === 0 && !cat.cursor && !cat.loading) {
       const empty = document.createElement("div");
       empty.className = "home-section-title";
-      empty.textContent = "No live channels right now.";
+      empty.textContent = cat.streams.length && langArgs().languages ? "No live channels in your languages right now." : "No live channels right now.";
       this.containerEl.appendChild(empty);
       return;
     }
-    // Sort by, at the right of the Back row
-    const sortRow = document.createElement("div");
-    sortRow.className = "browse-sort-row browse-category-sort";
-    const label = document.createElement("span");
-    label.textContent = "Sort by";
-    sortRow.appendChild(label);
-    sortRow.appendChild(themedSelect({
-      className: "browse-sort-select",
-      label: "Sort by",
-      options: [
-        { value: "recommended", label: "Recommended" },
-        { value: "viewers-desc", label: "Viewers (High to Low)" },
-        { value: "viewers-asc", label: "Viewers (Low to High)" },
-        { value: "recent", label: "Recently Started" },
-      ],
-      value: this.categorySort,
-      onChange: (val) => { this.categorySort = val; this._renderCategory(); },
-    }));
-    back.appendChild(sortRow);
 
     const grid = document.createElement("div");
     grid.className = "home-grid browse-category-grid";
-    for (const s of this._sortedCategoryStreams()) grid.appendChild(this.buildStreamCard(s));
+    for (const s of visible) grid.appendChild(this.buildStreamCard(s));
     this.containerEl.appendChild(grid);
     this.containerEl.appendChild(document.createElement("div")).className = "browse-category-footer-slot";
     this._renderCategoryFooter();
@@ -492,7 +608,7 @@ export class BrowsePage {
       btn.type = "button";
       btn.className = "browse-load-more-btn";
       btn.textContent = failed ? "Couldn't load more. Try again" : "Load more";
-      btn.addEventListener("click", () => this.loadMoreCategoryStreams());
+      btn.addEventListener("click", () => { cat.autoPages = 0; this.loadMoreCategoryStreams(); });
       footer.appendChild(btn);
       if (this.categorySort !== "recommended") {
         const note = document.createElement("div");
@@ -653,9 +769,8 @@ export class BrowsePage {
     // re-sorts by real/approximated numbers
     const sortRow = document.createElement("div");
     sortRow.className = "browse-sort-row";
-    const sortLabel = document.createElement("span");
-    sortLabel.textContent = "Sort by";
-    sortRow.appendChild(sortLabel);
+    // Language: the Live tab's streams only (categories themselves have no language)
+    if (this.activeTab === "live" && !isKick()) sortRow.appendChild(languageFilterButton(() => this._languagesChanged()));
 
     // a themed dropdown, not a native <select>: its open list is drawn by Windows and can't match the theme
     const select = themedSelect({
@@ -665,7 +780,7 @@ export class BrowsePage {
       value: this.sortMode,
       onChange: (v) => { this.sortMode = v; this.render(); },
     });
-    sortRow.appendChild(select);
+    sortRow.appendChild(withIcon(select, SORT_ICON, "Sort by"));
     row.appendChild(sortRow);
 
     return row;
@@ -713,16 +828,16 @@ export class BrowsePage {
     if (this.sortMode === "viewers") {
       streams = [...streams].sort((a, b) => (b.viewer_count || 0) - (a.viewer_count || 0));
     }
-    if (streams.length === 0) {
+    if (langFiltered(streams).length === 0 && !this.loadingMoreLive) {
       const empty = document.createElement("div");
       empty.className = "home-section-title";
-      empty.textContent = "No live channels right now.";
+      empty.textContent = langArgs().languages ? "No live channels in your languages right now." : "No live channels right now.";
       this.containerEl.appendChild(empty);
       return;
     }
     const grid = document.createElement("div");
     grid.className = "home-grid";
-    for (const s of filterHidden(streams)) {
+    for (const s of langFiltered(filterHidden(streams))) {
       grid.appendChild(this.buildStreamCard(s));
     }
     this.containerEl.appendChild(grid);

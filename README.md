@@ -125,7 +125,7 @@ in-app the first time you use them).
 
 - **Home feed**, a carousel plus recommended and per-category rows.
 - **Browse / directory**, category pills, a Categories/Live switcher, search,
-  and sort.
+  sort, and a **Language** filter (pick one or more stream languages; Twitch).
 - **Followed channels sidebar**, live and offline, plus a public Live Channels
   rail that needs no login.
 - **Go-live notifications**, opt in per channel and get a system notification

@@ -10912,3 +10912,26 @@ body.fav-reordering, body.fav-reordering * { cursor: grabbing !important; user-s
   content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%;
   background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); pointer-events: none;
 }
+
+/* Browse's Language filter (language-filter.js) and Sort, and a category page's header row: Back, the name, and
+   the two controls, all 36px tall in the same box style; each control leads with its icon (globe, sort) in place
+   of a "Sort by" label. Language is a little brighter while it filters */
+.browse-back-row { gap: 14px; margin-bottom: 18px; min-height: 36px; }
+.browse-back-btn {
+  height: 36px; box-sizing: border-box; padding: 0 14px 0 9px; gap: 6px;
+  background: var(--m-surface-2, #1c222c); border: 1px solid var(--m-border, #29313d); border-radius: 9px;
+  font-family: inherit; font-size: 13px; font-weight: 700; color: var(--m-text, #e7ebf2);
+  transition: border-color .12s, background-color .12s;
+}
+.browse-back-btn:hover { background: var(--m-raised, #232b36); border-color: var(--m-muted, #9aa5b4); }
+.browse-back-btn:focus-visible { outline: none; border-color: color-mix(in srgb, var(--m-text) 55%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-text) 8%, transparent); }
+.browse-back-btn svg { color: var(--m-muted, #9aa5b4); }
+.browse-category-title { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-category-sort { gap: 8px; }
+.browse-ctl { height: 36px; box-sizing: border-box; gap: 7px; padding-left: 11px; }
+.browse-ctl-icon { display: inline-flex; flex: 0 0 auto; color: var(--m-muted, #9aa5b4); }
+.browse-lang-btn { max-width: 240px; }
+.browse-lang-btn .tsel-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse-lang-btn.is-filtered { border-color: color-mix(in srgb, var(--m-text) 35%, var(--m-border, #29313d)); }
+.browse-lang-btn.is-filtered .browse-ctl-icon { color: var(--m-text, #e7ebf2); }
+.browse-lang-sep { height: 1px; margin: 4px 6px; background: var(--m-border-soft, #212832); }
