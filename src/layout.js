@@ -6,6 +6,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { session } from "./session.js";
 import { resyncChannelInfoBarVisibility } from "./channel-info-bar.js";
+import { showAppToast } from "./app-toast.js";
+import { getSetting, onSettingChange } from "./settings.js";
 
 const appWindow = getCurrentWindow();
 
@@ -34,6 +36,48 @@ export function initLayout(deps) {
   getCurrentChannel = deps.getCurrentChannel;
   if (deps.miniPlayerOn) miniPlayerOn = deps.miniPlayerOn;
   if (deps.miniPlayerOff) miniPlayerOff = deps.miniPlayerOff;
+}
+
+// ---- Remember my layout (Settings > Player, off by default) ----
+// with it on, the chat panel stays collapsed or open as you left it, full screen (F11) comes
+// back on launch, and theater mode is whatever you last chose while watching (in place of Auto theater
+// mode). stored as one small object; switching the setting off forgets it
+const LAYOUT_KEY = "rememberedLayout";
+const remembering = () => getSetting("rememberLayout") === true;
+function readLayout() {
+  try { const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+function saveLayout(patch) {
+  if (!remembering()) return;
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify({ ...readLayout(), ...patch })); } catch { /* storage off */ }
+}
+function snapshotLayout() {
+  saveLayout({
+    chat: appEl.classList.contains("chat-collapsed"),
+    windowFs,
+  });
+}
+onSettingChange((id, on) => {
+  if (id !== "rememberLayout") return;
+  if (on) snapshotLayout();
+  else { try { localStorage.removeItem(LAYOUT_KEY); } catch { /* storage off */ } }
+});
+
+// once at startup (main.js), after the window is up
+export function restoreLayout() {
+  if (!remembering()) return;
+  const l = readLayout();
+  if (l.chat === true) appEl.classList.add("chat-collapsed");
+  if (l.windowFs === true && !windowFs) setTimeout(() => { toggleWindowFullscreen(); }, 400);
+}
+
+// a stream or VOD started: theater as you last had it while watching, else Auto theater mode
+export function theaterOnWatch() {
+  if (remembering()) {
+    const t = readLayout().theater;
+    if (typeof t === "boolean") { setTheaterMode(t); return; }
+  }
+  if (getSetting("autoTheater")) setTheaterMode(true);
 }
 
 // true OS fullscreen (no title bar), distinct from theater mode which only collapses the
@@ -112,7 +156,9 @@ export function setTheaterMode(on) {
 }
 
 export function toggleTheaterModeAndResync() {
-  setTheaterMode(!appEl.classList.contains("theater-mode"));
+  const on = !appEl.classList.contains("theater-mode");
+  setTheaterMode(on);
+  if (session.playing) saveLayout({ theater: on }); // your choice while watching, for the next stream
 }
 
 // header collapse, theater, and chat collapse are three separate grid dimensions that
@@ -128,6 +174,7 @@ export function toggleHeaderCollapse() {
 export function toggleChatCollapse() {
   const collapsed = !appEl.classList.contains("chat-collapsed");
   appEl.classList.toggle("chat-collapsed", collapsed);
+  saveLayout({ chat: collapsed });
 }
 
 // tracked with a local boolean since isFullscreen() is unreliable right after a
@@ -157,6 +204,13 @@ function applyFullscreenUi(on) {
 
 export async function toggleFullscreen() {
   if (_fsBusy) return;
+  // under F11's window fullscreen the window is already full screen: the player's fullscreen is only a
+  // layout change on top of it, and leaving it goes back to F11's layout, still full screen
+  if (windowFs) {
+    isFullscreen = !isFullscreen;
+    applyFullscreenUi(isFullscreen);
+    return;
+  }
   _fsBusy = true;
   _fsGen++;
   const on = !isFullscreen;
@@ -182,12 +236,59 @@ export async function toggleFullscreen() {
   if (isFullscreen) setTimeout(() => { fixFullscreenSurface(); }, 350);
 }
 
+// F11: the whole window full screen, like a browser's F11. Unlike F (the player's fullscreen) the app keeps
+// its layout: header, sidebar, stream and chat, only without the taskbar and window frame. With theater mode
+// on that's the stream and chat filling the screen. F11 again leaves it; Esc doesn't, as in a browser
+// (it still leaves the player's fullscreen), so a toast says how out.
+// From the player's fullscreen, F11 swaps to this one in place: the window stays full screen
+let windowFs = false;
+
+export function isWindowFullscreen() {
+  return windowFs;
+}
+
+export async function toggleWindowFullscreen() {
+  if (_fsBusy) return;
+  if (isFullscreen) {
+    isFullscreen = false;
+    applyFullscreenUi(false);
+    windowFs = true;
+    appEl.classList.add("window-fullscreen");
+    saveLayout({ windowFs: true });
+    showAppToast("Press F11 to exit full screen", { ms: 3000 });
+    return;
+  }
+  const on = !windowFs;
+  _fsBusy = true;
+  _fsGen++;
+  try {
+    if (on) {
+      _remaximizeOnExit = (await invoke("set_app_fullscreen", { on: true, remaximize: false })) === true;
+    } else {
+      await invoke("set_app_fullscreen", { on: false, remaximize: _remaximizeOnExit });
+      _remaximizeOnExit = false;
+    }
+    windowFs = on;
+    appEl.classList.toggle("window-fullscreen", on);
+    saveLayout({ windowFs: on });
+  } catch (err) {
+    console.error("Failed to toggle window fullscreen:", err);
+    return;
+  } finally {
+    _fsBusy = false;
+  }
+  if (on) {
+    showAppToast("Press F11 to exit full screen", { ms: 3000 });
+    setTimeout(() => { fixFullscreenSurface(); }, 350);
+  }
+}
+
 // the web content must cover the whole fullscreen window. if WebView2 missed the resize (content shorter or
 // narrower than the window), toggling fullscreen off and on forces it to recompute. a no-op when they match.
 // the off/on pair goes through the same Rust command as a normal toggle: "off" can land on a maximized
 // window, and going fullscreen from one needs that command's handling
 export async function fixFullscreenSurface() {
-  if (!isFullscreen || _fsBusy) return false;
+  if ((!isFullscreen && !windowFs) || _fsBusy) return false;
   try {
     const dpr = window.devicePixelRatio || 1;
     const inner = await appWindow.innerSize();
@@ -222,10 +323,14 @@ appWindow.onResized(async () => {
   try {
     const actual = await appWindow.isFullscreen();
     if (_fsBusy || gen !== _fsGen) return;
-    if (actual !== isFullscreen) {
-      isFullscreen = actual;
-      if (!actual) _remaximizeOnExit = false;
-      applyFullscreenUi(actual);
+    if (!actual && (isFullscreen || windowFs)) {
+      // left full screen some other way (an OS shortcut): both fullscreens end with it
+      _remaximizeOnExit = false;
+      if (windowFs) { windowFs = false; appEl.classList.remove("window-fullscreen"); saveLayout({ windowFs: false }); }
+      if (isFullscreen) { isFullscreen = false; applyFullscreenUi(false); }
+    } else if (actual && !isFullscreen && !windowFs) {
+      isFullscreen = true;
+      applyFullscreenUi(true);
     }
   } catch (err) {
     console.error("Failed to check fullscreen state:", err);

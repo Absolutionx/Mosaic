@@ -9,16 +9,16 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/plugin-notification": "^2.0.0",
-    "@tauri-apps/plugin-opener": "^2.0.0",
-    "@tauri-apps/plugin-os": "^2.0.0",
-    "@tauri-apps/plugin-process": "^2.0.0",
-    "@tauri-apps/plugin-updater": "^2.0.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-os": "^2.4.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "hls.js": "^1.6.16"
   },
   "devDependencies": {
-    "@tauri-apps/api": "^2.1.0",
-    "@tauri-apps/cli": "^2.1.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "vite": "^6.4.6"
   }
 }

@@ -104,6 +104,7 @@ const SECTIONS = [
     { kind: "toggle", id: "catchUpToLive", title: "Catch up to live", desc: "Play slightly faster (up to 1.2x) when you fall a few seconds behind." },
     { kind: "toggle", id: "playWhenLive", title: "Play when the channel goes live", desc: "On an offline channel's page, start the stream when it goes live. Checked every 30 seconds." },
     { kind: "toggle", id: "autoTheater", title: "Auto theater mode", desc: "Collapse the sidebar when a stream starts, for a wider video." },
+    { kind: "toggle", id: "rememberLayout", title: "Remember my layout", desc: "Keep the chat panel as you left it, come back in full screen (F11) if you closed in it, and use theater mode as you last had it while watching." },
     { kind: "toggle", id: "miniPlayer", title: "Mini player", desc: "Keep the stream in a small corner player when you go to Home or Browse." },
     { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
     { kind: "segmented", id: "lurkMode", title: "Lurk mode", desc: "While Mosaic is minimized or closed to the tray, keep a Twitch stream going as audio only, so channel points, drops and watch streaks keep counting with far less work for your computer. Muted turns the sound off too. The picture and sound come back when you open Mosaic.",
@@ -213,6 +214,8 @@ const SECTIONS = [
     { kind: "toggle", id: "showWhatsNew", title: "Show what's new after updates", desc: "A list of what changed, the first time Mosaic starts after an update." },
     { kind: "action", title: "What's new", desc: "What changed in this version and the ones before it.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWhatsNew?.(); } },
+    { kind: "action", title: "Keyboard shortcuts", desc: "Every key Mosaic answers to. Press ? anywhere to see them.", button: "Show",
+      run: () => { closeSettingsPanel(); actions.openShortcuts?.(); } },
     { kind: "action", title: "Welcome tour", desc: "The setup and the tour of the app you saw when you installed Mosaic.", button: "Replay",
       run: () => { closeSettingsPanel(); actions.openWelcome?.(); } },
     { kind: "action", title: "Watch stats", desc: "How much you've watched, your top channels and your streak.", button: "Open",
@@ -235,7 +238,7 @@ const SECTIONS = [
 // On Android, rows for things a phone doesn't have (a tray, starting with the computer, the desktop updater,
 // developer tools, pop-out windows, MultiView) are left out
 if (isAndroid) {
-  const desktopOnly = new Set(["autostart", "startMinimized", "closeToTray", "autoUpdateCheck", "devTools", "videoContextMenu",
+  const desktopOnly = new Set(["autostart", "rememberLayout", "startMinimized", "closeToTray", "autoUpdateCheck", "devTools", "videoContextMenu",
     "autoPipOnBlur", "lurkMode", "autoTheater", "miniPlayer", "streamInfoOverlay",
     // a phone has no arrow keys or mouse to hover with
     "seekStep", "pauseOnHover",
@@ -243,7 +246,7 @@ if (isAndroid) {
     "lowLatency"]);
   // Customize parts works by pointing at parts of the desktop layout (the sidebar, Home, MultiView…), and the chat
   // overlay's handle is the desktop's; the phone draws its own versions of these
-  const desktopTitles = new Set(["Check for updates", "MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Welcome tour"]);
+  const desktopTitles = new Set(["Check for updates", "MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Welcome tour", "Keyboard shortcuts"]);
   // a phone's wording: tap rather than click or hover, and no keys or right-clicking
   const phoneDesc = {
     vodSpeed: "Speed VODs play at, remembered between VODs.",

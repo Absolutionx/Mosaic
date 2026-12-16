@@ -7385,6 +7385,8 @@ header {
 .rg-nw { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
 .rg-se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
 .rg-sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+/* full screen (F11's window or the player's) has no edges to drag: no grips while it lasts */
+body:has(#app.window-fullscreen, #app.app-fullscreen) .resize-grip { display: none; }
 
 
 
@@ -11817,3 +11819,37 @@ body.mobile .m-timeline-live .m-ov-time:last-child { min-width: 52px; }
    it, so it stays off there (and the column doesn't turn into a scroller) */
 body.mobile #channel-about { display: none !important; }
 body.mobile #video-column.has-about { overflow: hidden; }
+
+/* ---- the keyboard shortcuts sheet (shortcuts.js) ---- */
+.shortcuts-panel {
+  width: min(760px, 100%); max-height: min(640px, 100%); display: flex; flex-direction: column;
+  background: var(--m-surface, #161b22); border: 1px solid var(--m-border, #29313d); border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); color: var(--m-text, #e7ebf2); overflow: hidden;
+  animation: settings-rise .18s cubic-bezier(.2, .8, .2, 1);
+}
+@media (prefers-reduced-motion: reduce) { .shortcuts-panel { animation: none; } }
+.shortcuts-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 12px 24px; border-bottom: 1px solid var(--m-border-soft, #212832); }
+.shortcuts-title { margin: 0; font-size: 18px; font-weight: 850; }
+.shortcuts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px 32px; padding: 20px 24px; overflow-y: auto; scrollbar-width: thin; }
+.shortcuts-group-title { margin: 0 0 8px; font-size: 11.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--m-faint, #697386); }
+.shortcuts-list { margin: 0; display: flex; flex-direction: column; }
+.shortcuts-row { display: flex; align-items: center; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--m-border-soft, #212832); }
+.shortcuts-row:last-child { border-bottom: none; }
+.shortcuts-what { margin: 0; flex: 1; min-width: 0; font-size: 13.5px; color: var(--m-text, #e7ebf2); }
+.shortcuts-keys { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.shortcuts-key {
+  min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  font-family: inherit; font-size: 12px; font-weight: 700; color: var(--m-text, #e7ebf2);
+  background: var(--m-surface-2, #1c222c); border: 1px solid var(--m-border, #29313d); border-bottom-width: 2px; border-radius: 6px;
+}
+.shortcuts-sep { font-size: 11px; color: var(--m-faint, #697386); }
+.shortcuts-foot { margin: 0; padding: 12px 24px 16px; font-size: 12.5px; color: var(--m-muted, #9aa5b4); border-top: 1px solid var(--m-border-soft, #212832); }
+
+/* sleep timer (sleep-timer.js): the time left beside its name in the settings menu, and a small dot on the
+   settings button while it runs */
+.qm-sleep-left { color: var(--m-muted, #9aa5b4); font-variant-numeric: tabular-nums; }
+#settings-btn { position: relative; }
+#settings-btn.sleep-on::after {
+  content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); pointer-events: none;
+}
