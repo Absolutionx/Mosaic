@@ -4,6 +4,16 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.12.0",
+    items: [
+      { kind: "new", top: true, title: "Full screen with F11", desc: "F11 now fills the screen with the whole app, like a browser: the stream, chat and sidebar together. F still makes just the player fullscreen. Press F11 again to leave." },
+      { kind: "new", title: "Sleep timer", desc: "In the player's settings menu, stop playback after 15, 30, 60 or 90 minutes, or when the VOD ends. The volume fades out gently first. It's off every time Mosaic starts." },
+      { kind: "new", title: "Keyboard shortcuts list", desc: "Press ? to see every keyboard shortcut. It's also in the command palette (Ctrl+K) and Settings > App." },
+      { kind: "new", title: "Remember my layout", desc: "A new option in Settings > Player keeps the chat panel, full screen and theater mode as you left them. It's off unless you turn it on." },
+      { kind: "improved", title: "Updated foundations", desc: "Mosaic is now built on the latest version of Tauri, the framework behind the app, which also clears a security advisory in one of its parts." },
+    ],
+  },
+  {
     version: "1.11.1",
     items: [
       { kind: "fixed", top: true, title: "Scrolling to About", desc: "With the ambient glow on, the page under the stream wouldn't scroll, so the new About section couldn't be reached. It scrolls now." },
