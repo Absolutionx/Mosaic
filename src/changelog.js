@@ -4,6 +4,16 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.13.0",
+    items: [
+      { kind: "new", top: true, title: "Filter Browse by language", desc: "A new Language button in Browse shows only streams in the languages you pick. Choose one or several, and \"All languages\" clears it. Mosaic remembers your choice. (Twitch)" },
+      { kind: "improved", title: "Tidier category header", desc: "The Back button, category name, Language and Sort now line up in one matching row." },
+      { kind: "fixed", title: "MultiView mute button", desc: "Muting the stream that has the sound now works, and a stream you muted stays muted when you click back to it." },
+      { kind: "fixed", title: "Full screen and the window buttons", desc: "Maximizing during F11 full screen, or restoring Mosaic after minimizing it, could leave the window stuck without its minimize and close buttons, or flashing. Fixed." },
+      { kind: "fixed", title: "Collapsed sidebar", desc: "Every channel picture in the collapsed sidebar now lines up in one column." },
+    ],
+  },
+  {
     version: "1.12.0",
     items: [
       { kind: "new", top: true, title: "Full screen with F11", desc: "F11 now fills the screen with the whole app, like a browser: the stream, chat and sidebar together. F still makes just the player fullscreen. Press F11 again to leave." },
