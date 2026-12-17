@@ -102,6 +102,10 @@ codegen-units = 1
 strip = true
 
 # login tokens go to Windows Credential Manager (secret_store.rs). Windows only: other platforms keep files
+# macOS: login tokens in the Keychain (secret_store.rs), as Credential Manager on Windows
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 # WebView2's memory saver (app_extras::set_memory_saver). the same versions Tauri's webview already uses

@@ -649,6 +649,29 @@ async fn download_verified(build: &WindowsBuild) -> Result<std::path::PathBuf, S
     Ok(dest)
 }
 
+// opens the downloaded installer read-only, sharing it only with readers: while the returned handle is open,
+// no program can write, rename or delete the file (Windows refuses with a sharing violation), but it can still
+// be read and run (starting a program opens its file with read sharing). the hash is checked again through
+// this handle, so what was verified is exactly what runs
+#[cfg(windows)]
+fn lock_and_verify(path: &std::path::Path, want_sha256: &str) -> Result<std::fs::File, String> {
+    use sha2::{Digest, Sha256};
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 0x1;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+        .map_err(|e| format!("Couldn't open the downloaded installer: {e}"))?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).map_err(|e| format!("Couldn't read the downloaded installer: {e}"))?;
+    let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != want_sha256 {
+        return Err("The downloaded installer didn't match its published checksum, so it wasn't run".into());
+    }
+    Ok(file)
+}
+
 // runs the installer silently into the same place as the copy Mosaic uses. Start-Process (ShellExecute) rather
 // than spawning it directly: the installer asks for the highest rights the user has, which a plain spawn can't
 // grant. a system-wide (/AllUsers) update shows the Windows permission prompt; declining it is reported as such
@@ -698,7 +721,25 @@ pub async fn update_streamlink() -> Result<String, String> {
         }
     }
     let installer = download_verified(&build).await?;
+    // locked against changes from here until the installer is done, and checked again under that lock: the
+    // file sits in the temp folder, where any program running as this user could otherwise swap it between the
+    // check and the (possibly elevated) run
+    let locked = {
+        let (path, want) = (installer.clone(), build.sha256.clone());
+        tokio::task::spawn_blocking(move || lock_and_verify(&path, &want))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r)
+    };
+    let lock = match locked {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&installer).await;
+            return Err(e);
+        }
+    };
     let ran = run_installer(&installer, scope).await;
+    drop(lock);
     let _ = tokio::fs::remove_file(&installer).await;
     ran?;
     let after = streamlink_installed_version().await;

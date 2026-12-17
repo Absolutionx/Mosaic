@@ -139,8 +139,9 @@ pub async fn twitch_device_poll(
     expires_in: u64,
 ) -> Result<bool, String> {
     let client = crate::http::client();
-    let deadline = now_secs() + expires_in as i64;
-    let mut wait = interval.max(1);
+    // both come from the page: kept to what Twitch actually sends (a code lasts minutes, polls are seconds apart)
+    let deadline = now_secs() + expires_in.min(3600) as i64;
+    let mut wait = interval.clamp(1, 30);
     loop {
         if now_secs() >= deadline {
             return Err("Authorization timed out. Please try again.".into());
@@ -182,7 +183,7 @@ pub async fn twitch_device_poll(
         if err.contains("authorization_pending") {
             continue; // not authorized yet
         } else if err.contains("slow_down") {
-            wait += 2; // back off as Twitch asks
+            wait = (wait + 2).min(60); // back off as Twitch asks
             continue;
         } else if err.contains("expired_token") {
             return Err("Authorization code expired. Please try again.".into());

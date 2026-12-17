@@ -1,5 +1,6 @@
 // Where login tokens live: Windows Credential Manager on Windows (the same place browsers and Git keep
-// theirs, encrypted for your Windows account), a file in the app's local data folder elsewhere.
+// theirs, encrypted for your Windows account), the Keychain on macOS, and elsewhere a file in the app's local
+// data folder that only your user account can read (permissions 0600).
 //
 // Each token keeps the file name it always had ("oauth_token.json", ...) as its key. A token still in its
 // old file from an earlier version is moved into Credential Manager the first time it's read, and the file
@@ -33,6 +34,46 @@ pub fn delete(app: &AppHandle, name: &str) {
 // with DPAPI_MAGIC; a file without it is a plain one from an earlier version and is read as before
 #[cfg(windows)]
 const DPAPI_MAGIC: &[u8] = b"MOSAIC-DPAPI1\n";
+
+// other private files (whisper history) are kept the same way: encrypted for your Windows account on Windows,
+// readable only by your user elsewhere. seal() what goes to disk, unseal() what comes back; unseal() also
+// reads a plain file written before this existed
+pub fn seal(data: &[u8]) -> Vec<u8> {
+    #[cfg(windows)]
+    {
+        if let Some(enc) = dpapi::protect(data) {
+            let mut bytes = DPAPI_MAGIC.to_vec();
+            bytes.extend_from_slice(&enc);
+            return bytes;
+        }
+    }
+    data.to_vec()
+}
+
+pub fn unseal(bytes: &[u8]) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        if let Some(enc) = bytes.strip_prefix(DPAPI_MAGIC) {
+            return dpapi::unprotect(enc);
+        }
+    }
+    Some(bytes.to_vec())
+}
+
+// writes a file only this user can read: created with permissions 0600 on macOS/Linux (and tightened if it
+// already existed with wider ones). on Windows the app data folder already belongs to the user alone
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        return f.write_all(bytes);
+    }
+    #[cfg(not(unix))]
+    std::fs::write(path, bytes)
+}
 
 #[cfg(windows)]
 mod dpapi {
@@ -77,15 +118,21 @@ fn write_file(dir: Option<&Path>, name: &str, data: &str) -> Result<(), String> 
         if let Some(enc) = dpapi::protect(data.as_bytes()) {
             let mut bytes = DPAPI_MAGIC.to_vec();
             bytes.extend_from_slice(&enc);
-            return std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string());
+            return write_private(&dir.join(name), &bytes).map_err(|e| e.to_string());
         }
         eprintln!("[secret_store] couldn't encrypt {name}; saving it unencrypted");
     }
-    std::fs::write(dir.join(name), data).map_err(|e| e.to_string())
+    write_private(&dir.join(name), data.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn read_file(dir: Option<&Path>, name: &str) -> Option<String> {
     let bytes = std::fs::read(dir?.join(name)).ok()?;
+    // a file written by an earlier version got the default permissions (often readable by other users)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir?.join(name), std::fs::Permissions::from_mode(0o600));
+    }
     #[cfg(windows)]
     {
         if let Some(enc) = bytes.strip_prefix(DPAPI_MAGIC) {
@@ -102,7 +149,7 @@ fn remove_file(dir: Option<&Path>, name: &str) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn entry(service: &str, name: &str) -> Option<keyring::Entry> {
     keyring::Entry::new(service, name).ok()
 }
@@ -110,7 +157,7 @@ fn entry(service: &str, name: &str) -> Option<keyring::Entry> {
 // save (replacing any earlier value)
 #[allow(unused_variables)]
 fn save_in(dir: Option<&Path>, service: &str, name: &str, data: &str) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         if let Some(e) = entry(service, name) {
             match e.set_password(data) {
@@ -119,7 +166,7 @@ fn save_in(dir: Option<&Path>, service: &str, name: &str, data: &str) -> Result<
                     return Ok(());
                 }
                 Err(err) => {
-                    eprintln!("[secret_store] Credential Manager refused {name} ({err}); using a file");
+                    eprintln!("[secret_store] the system store refused {name} ({err}); using a file");
                     // an earlier value stored there would be read before the file (load_in looks there first),
                     // handing back the old token forever: take it out
                     let _ = e.delete_credential();
@@ -133,19 +180,25 @@ fn save_in(dir: Option<&Path>, service: &str, name: &str, data: &str) -> Result<
 // load, moving an old file into Credential Manager on the way
 #[allow(unused_variables)]
 fn load_in(dir: Option<&Path>, service: &str, name: &str) -> Option<String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         if let Some(e) = entry(service, name) {
             match e.get_password() {
                 Ok(v) => return Some(v),
                 Err(keyring::Error::NoEntry) => {}
-                Err(err) => eprintln!("[secret_store] couldn't read {name} from Credential Manager ({err})"),
+                Err(err) => eprintln!("[secret_store] couldn't read {name} from the system store ({err})"),
             }
             let from_file = read_file(dir, name)?;
             if e.set_password(&from_file).is_ok() {
                 remove_file(dir, name);
-            } else if std::fs::read(dir?.join(name)).map(|b| !b.starts_with(DPAPI_MAGIC)).unwrap_or(false) {
+            } else if cfg!(windows) {
                 // still refused: at least encrypt a plain file left by an earlier version
+                #[cfg(windows)]
+                if std::fs::read(dir?.join(name)).map(|b| !b.starts_with(DPAPI_MAGIC)).unwrap_or(false) {
+                    let _ = write_file(dir, name, &from_file);
+                }
+            } else {
+                // still refused: at least make sure only this user can read the file
                 let _ = write_file(dir, name, &from_file);
             }
             return Some(from_file);
@@ -157,7 +210,7 @@ fn load_in(dir: Option<&Path>, service: &str, name: &str) -> Option<String> {
 // forget it everywhere it could be
 #[allow(unused_variables)]
 fn delete_in(dir: Option<&Path>, service: &str, name: &str) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         if let Some(e) = entry(service, name) {
             let _ = e.delete_credential();
@@ -169,6 +222,29 @@ fn delete_in(dir: Option<&Path>, service: &str, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::{delete_in, load_in, save_in};
+
+    #[test]
+    fn seal_round_trips_and_reads_old_plain_data() {
+        let sealed = super::seal(b"{\"a\":1}");
+        assert_eq!(super::unseal(&sealed).as_deref(), Some(&b"{\"a\":1}"[..]));
+        // a plain file from before encryption still reads
+        assert_eq!(super::unseal(b"{\"old\":true}").as_deref(), Some(&b"{\"old\":true}"[..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp();
+        let p = d.join("w.json");
+        std::fs::write(&p, "old").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        super::write_private(&p, b"new").unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(&p).unwrap(), b"new");
+        save_in(Some(&d), &svc(), "tok.json", "x").unwrap();
+        assert_eq!(std::fs::metadata(d.join("tok.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 
     fn tmp() -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("mosaic-secret-test-{}", uuid::Uuid::new_v4().simple()));
