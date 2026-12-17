@@ -44,13 +44,19 @@ export async function importBackup(text) {
   try { b = JSON.parse(text); } catch { throw new Error("That file isn't a Mosaic backup (not valid JSON)."); }
   if (!b || b.app !== "Mosaic" || b.kind !== "settings-backup") throw new Error("That file isn't a Mosaic backup.");
   // a backup file can come from someone else, like a theme code: its custom CSS may not load anything from
-  // other servers (theme-share.js), and it can't switch on the developer tools (the way into "paste this in
+  // other servers (theme-share.js), nor may its saved looks, and it can't switch on the developer tools (the way into "paste this in
   // Inspect" scams), which stay as you have them
   if (b.local && typeof b.local.mosaicSettings === "string") {
     try {
       const s = JSON.parse(b.local.mosaicSettings);
       if (s && typeof s === "object") {
         if (typeof s.customCss === "string") s.customCss = stripOutsideLinks(s.customCss).css;
+        // the saved looks too: using one applies its CSS, so it gets the same check as a theme code
+        if (Array.isArray(s.savedLooks)) {
+          s.savedLooks = s.savedLooks
+            .filter((l) => l && typeof l === "object" && typeof l.name === "string" && l.look && typeof l.look === "object")
+            .map((l) => ({ ...l, look: { ...l.look, css: typeof l.look.css === "string" ? stripOutsideLinks(l.look.css).css : "" } }));
+        } else delete s.savedLooks;
         s.devTools = !!getSetting("devTools");
         b.local.mosaicSettings = JSON.stringify(s);
       } else delete b.local.mosaicSettings;

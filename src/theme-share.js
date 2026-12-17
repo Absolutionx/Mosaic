@@ -50,7 +50,7 @@ export function importThemeCode(text) {
 // A shared theme's CSS could load an image (or font, or another stylesheet) from someone else's server, which
 // would tell that server your IP address, and when you open Mosaic. Imported codes keep only what's inside the
 // code itself (data: URLs); every link elsewhere becomes "none". Your own CSS (typed in Settings, saved looks)
-// is never touched. The CSS is first read by the browser and written back out, which spells every url() the
+// is never touched, except the saved looks inside a restored backup file, which may be someone else's. The CSS is first read by the browser and written back out, which spells every url() the
 // same plain way (no escapes or comments to hide one in); without that (tests), the text is checked as is.
 export function stripOutsideLinks(css) {
   let text = String(css || "");
@@ -59,8 +59,11 @@ export function stripOutsideLinks(css) {
     sheet.replaceSync(text); // @import is ignored here, so it never survives
     text = [...sheet.cssRules].map((r) => r.cssText).join("\n");
   } catch { /* no CSSStyleSheet: check the raw text */ }
-  // escapes left in custom properties (\75 rl( is url( in disguise): drop hex escapes, unescape the rest
-  text = text.replace(/\\[0-9a-f]{1,6}\s?/gi, "").replace(/\\(.)/g, "$1");
+  // comments could hide where a string starts (only the no-CSSStyleSheet path still has them)
+  text = text.replace(/\/\*[\s\S]*?\*\//g, "");
+  // escapes left in custom properties (\75 rl( is url( in disguise): drop hex escapes, unescape the rest, then
+  // drop any backslash left over (from \\), so the text checked below is the text the browser reads
+  text = text.replace(/\\[0-9a-f]{1,6}\s?/gi, "").replace(/\\(.)/g, "$1").replace(/\\/g, "");
   let removed = 0;
   text = text.replace(/@import\b[^;]*;?/gi, () => { removed++; return ""; });
   text = text.replace(/url\(\s*(["']?)([\s\S]*?)\1\s*\)/gi, (m, q, u) => {
@@ -68,8 +71,16 @@ export function stripOutsideLinks(css) {
     removed++;
     return "none";
   });
-  // image-set("https://...") and the like name an address as a plain string
-  text = text.replace(/(["'])\s*(?:[a-z][a-z0-9+.-]*:)?\/\/[^"']*\1/gi, () => { removed++; return '""'; });
+  // image-set("https://...") and the like name an address as a plain string. any string the browser could read
+  // as another server's address goes: one that starts with a scheme ("https:host/x" works without the //, and
+  // the URL parser ignores tabs and line breaks in it) or with // or \\. data: stays, like url(data:...).
+  // strings end at their own quote or a line break, as CSS reads them
+  text = text.replace(/"[^"\n]*"|'[^'\n]*'/g, (m) => {
+    const s = m.slice(1, -1).replace(/[\t\r\n]/g, "").replace(/^[\x00-\x20]+/, "");
+    if (/^data:/i.test(s)) return m;
+    if (/^[a-z][a-z0-9+.-]*:\S/i.test(s) || /^[\\/]{2}/.test(s)) { removed++; return '""'; }
+    return m;
+  });
   return { css: text, removed };
 }
 

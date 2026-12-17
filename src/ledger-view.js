@@ -48,7 +48,7 @@ function hue(login) {
 function describe(e) {
   switch (e.k) {
     case "watch": return ["▶", "watch", `Watched ${esc(e.c)}`, `${clock(e.t)} – ${Date.now() - e.e < 3 * 60_000 ? "now" : clock(e.e)}, ${dur(e.m)}`];
-    case "chest": return ["◈", "chest", `${e.n || 1} bonus chest${(e.n || 1) === 1 ? "" : "s"}`, "auto-claimed"];
+    case "chest": return ["◈", "chest", `${num(e.n || 1)} bonus chest${(e.n || 1) === 1 ? "" : "s"}`, "auto-claimed"];
     case "spend": return ["✦", "spent", esc(e.n2 || "Redeemed a reward"), ""];
     case "bet": return ["◆", "spent", esc(e.n2 || "Prediction"), "your bet"];
     case "predwin": return ["★", "other", "Won prediction", esc(e.n2 || "")];
@@ -228,7 +228,7 @@ export function renderLedger(body, opts) {
       const cat = CATEGORY[e.k] || "other";
       if (cat === "spent") b.spent += e.a; else b[cat] += e.a;
       if (e.k === "watch") b.min += e.m || 0;
-      if (e.k === "chest") b.chests += e.n || 1;
+      if (e.k === "chest") b.chests += Number(e.n) || 1;
       if (cat === "other" || cat === "spent") b.notes.push(e);
     }
     const W = Math.max(280, el.clientWidth || 560), H = 180, top = 10, bottom = 22, left = 34;
