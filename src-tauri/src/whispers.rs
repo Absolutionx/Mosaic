@@ -15,6 +15,9 @@ pub async fn send_whisper(
     message: String,
 ) -> Result<(), String> {
     let (token, from_user_id) = crate::helix::require_auth(&state)?;
+    if !crate::helix::twitch_id_ok(&to_user_id) {
+        return Err("That user couldn't be found.".into());
+    }
     if to_user_id == from_user_id {
         return Err("You can't whisper yourself.".into());
     }

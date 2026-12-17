@@ -12,6 +12,17 @@ use tokio_tungstenite::tungstenite::Message;
 
 const EVENTSUB_WS: &str = "wss://eventsub.wss.twitch.tv/ws";
 
+// a session_reconnect address Mosaic will follow: wss://, no user or port, on twitch.tv (Twitch sends
+// wss://eventsub.wss.twitch.tv/ws?... today)
+fn reconnect_url_ok(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("wss://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.contains(['@', ':', '\\'])
+        && (host == "twitch.tv" || host.ends_with(".twitch.tv"))
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+
 #[derive(Deserialize)]
 struct Envelope {
     metadata: Metadata,
@@ -177,12 +188,14 @@ async fn run_inner(
                                 }
                                 "session_reconnect" => {
                                     // connect to the new URL BEFORE closing this socket to avoid a gap in event delivery
-                                    if let Some(url) = env.payload
+                                    // only a wss:// address on Twitch's EventSub host: this decides where the app
+                                    // connects next, so an odd value falls back to the usual address
+                                    connect_url = env.payload
                                         .get("session").and_then(|s| s.get("reconnect_url"))
                                         .and_then(|v| v.as_str())
-                                    {
-                                        connect_url = url.to_string();
-                                    }
+                                        .filter(|u| reconnect_url_ok(u))
+                                        .map(str::to_string)
+                                        .unwrap_or_else(|| EVENTSUB_WS.to_string());
                                     let _ = write.send(Message::Close(None)).await;
                                     continue 'reconnect;
                                 }
@@ -521,5 +534,21 @@ fn dispatch_notification(app: &AppHandle, payload: &Value) {
             }));
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod reconnect_url_tests {
+    use super::reconnect_url_ok;
+    #[test]
+    fn accepts_twitch_eventsub_only() {
+        assert!(reconnect_url_ok("wss://eventsub.wss.twitch.tv/ws?challenge=abc"));
+        assert!(!reconnect_url_ok("ws://eventsub.wss.twitch.tv/ws"));
+        assert!(!reconnect_url_ok("wss://evil.example/ws"));
+        assert!(!reconnect_url_ok("wss://twitch.tv.evil.example/ws"));
+        assert!(!reconnect_url_ok("wss://eviltwitch.tv/ws"));
+        assert!(!reconnect_url_ok("wss://user@eventsub.wss.twitch.tv/ws"));
+        assert!(!reconnect_url_ok("wss://eventsub.wss.twitch.tv:8443/ws"));
+        assert!(!reconnect_url_ok("wss://evil.example\\@eventsub.wss.twitch.tv/"));
     }
 }

@@ -143,6 +143,9 @@ pub async fn fetch_cheermotes(
     let token = state
         .auth.lock().map_err(|e| e.to_string())?
         .as_ref().map(|a| a.access_token.clone());
+    if !crate::helix::twitch_id_ok(&broadcaster_id) {
+        return Err("invalid channel".into());
+    }
     let url = format!(
         "https://api.twitch.tv/helix/bits/cheermotes?broadcaster_id={broadcaster_id}"
     );
@@ -548,6 +551,9 @@ pub async fn fetch_channel_badges(
         .map_err(|e| e.to_string())?
         .as_ref()
         .map(|a| a.access_token.clone());
+    if !crate::helix::twitch_id_ok(&broadcaster_id) {
+        return Err("invalid channel".into());
+    }
     let url = format!(
         "https://api.twitch.tv/helix/chat/badges?broadcaster_id={broadcaster_id}"
     );
@@ -566,6 +572,9 @@ pub async fn get_chatters(
     state: State<'_, ChatState>,
 ) -> Result<String, String> {
     let (token, moderator_id) = require_auth(&state)?;
+    if !crate::helix::twitch_id_ok(&broadcaster_id) {
+        return Err("invalid channel".into());
+    }
     const MAX_CHATTERS: usize = 3000;
 
     let mut all = Vec::new();
@@ -574,7 +583,7 @@ pub async fn get_chatters(
     loop {
         let url = match &cursor {
             Some(c) => format!(
-                "https://api.twitch.tv/helix/chat/chatters?broadcaster_id={broadcaster_id}&moderator_id={moderator_id}&first=1000&after={c}"
+                "https://api.twitch.tv/helix/chat/chatters?broadcaster_id={broadcaster_id}&moderator_id={moderator_id}&first=1000&after={}", urlencoding_encode(c)
             ),
             None => format!(
                 "https://api.twitch.tv/helix/chat/chatters?broadcaster_id={broadcaster_id}&moderator_id={moderator_id}&first=1000"

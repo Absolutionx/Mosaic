@@ -42,7 +42,7 @@ pub async fn get_followed_channels(state: State<'_, ChatState>) -> Result<String
     loop {
         let url = match &cursor {
             Some(c) => format!(
-                "https://api.twitch.tv/helix/channels/followed?user_id={user_id}&first=100&after={c}"
+                "https://api.twitch.tv/helix/channels/followed?user_id={user_id}&first=100&after={}", urlencoding_encode(c)
             ),
             None => format!(
                 "https://api.twitch.tv/helix/channels/followed?user_id={user_id}&first=100"
@@ -78,6 +78,7 @@ pub async fn get_streams_for_users(
     broadcaster_ids: Vec<String>,
 ) -> Result<String, String> {
     let (token, _) = require_auth(&state)?;
+    let broadcaster_ids: Vec<String> = broadcaster_ids.into_iter().filter(|i| twitch_id_ok(i)).collect();
 
     let fetches = broadcaster_ids
         .chunks(100)
@@ -169,6 +170,7 @@ pub async fn get_users_info(
     let Ok((token, _)) = require_auth(&state) else {
         return serde_json::to_string(&crate::anon_feed::users(&user_ids).await?).map_err(|e| e.to_string());
     };
+    let user_ids: Vec<String> = user_ids.into_iter().filter(|i| twitch_id_ok(i)).collect();
 
     let fetches = user_ids
         .chunks(100)
@@ -254,6 +256,9 @@ pub async fn get_vod_muted_segments(
     video_id: String,
 ) -> Result<String, String> {
     let (token, _) = require_auth(&state)?;
+    if !twitch_id_ok(&video_id) {
+        return Err("invalid video".into());
+    }
 
     let url = format!("https://api.twitch.tv/helix/videos?id={}", video_id);
     let body = helix_get(&url, Some(token)).await?;
@@ -453,7 +458,7 @@ pub async fn get_vod_top_clips(
             "https://api.twitch.tv/helix/clips?broadcaster_id={user_id}&started_at={started_at}&ended_at={ended_at}&first=100"
         );
         if !cursor.is_empty() {
-            url.push_str(&format!("&after={cursor}"));
+            url.push_str(&format!("&after={}", urlencoding_encode(&cursor)));
         }
         let page_body = helix_get(&url, Some(token.clone())).await?;
         let page: serde_json::Value = serde_json::from_str(&page_body).map_err(|e| e.to_string())?;
@@ -625,7 +630,7 @@ pub async fn get_category_viewer_counts(state: State<'_, ChatState>) -> Result<S
 
     while fetched < CATEGORY_VIEWER_SAMPLE_SIZE {
         let url = match &cursor {
-            Some(c) => format!("https://api.twitch.tv/helix/streams?first=100&after={c}"),
+            Some(c) => format!("https://api.twitch.tv/helix/streams?first=100&after={}", urlencoding_encode(c)),
             None => "https://api.twitch.tv/helix/streams?first=100".to_string(),
         };
         let body = helix_get(&url, token.clone()).await?;
@@ -713,7 +718,7 @@ pub async fn get_live_streams_page(
 
     let lq = language_query(&langs);
     let url = match &cursor {
-        Some(c) => format!("https://api.twitch.tv/helix/streams?first=100{lq}&after={c}"),
+        Some(c) => format!("https://api.twitch.tv/helix/streams?first=100{lq}&after={}", urlencoding_encode(c)),
         None => format!("https://api.twitch.tv/helix/streams?first=100{lq}"),
     };
     let body = helix_get(&url, token).await?;
@@ -865,7 +870,7 @@ pub async fn get_top_games(
     }
 
     let url = match &cursor {
-        Some(c) => format!("https://api.twitch.tv/helix/games/top?first={GAMES_PAGE_SIZE}&after={c}"),
+        Some(c) => format!("https://api.twitch.tv/helix/games/top?first={GAMES_PAGE_SIZE}&after={}", urlencoding_encode(c)),
         None => format!("https://api.twitch.tv/helix/games/top?first={GAMES_PAGE_SIZE}"),
     };
     let body = helix_get(&url, token).await?;
@@ -902,10 +907,10 @@ pub async fn get_streams_for_game_id(
         .map_err(|e| e.to_string())?
         .as_ref()
         .map(|a| a.access_token.clone());
+    if !twitch_id_ok(&game_id) {
+        return Err("invalid category".into());
+    }
     if token.is_none() {
-        if game_id.is_empty() || !game_id.chars().all(|c| c.is_ascii_digit()) {
-            return Err("invalid category".into());
-        }
         return serde_json::to_string(&crate::anon_feed::streams_for_game(&game_id, 100).await?).map_err(|e| e.to_string());
     }
     let url = format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100");
@@ -991,6 +996,12 @@ pub(crate) fn clean_languages(languages: Option<Vec<String>>) -> Vec<String> {
 // "&language=en&language=de" for a Helix /streams URL ("" for every language)
 fn language_query(langs: &[String]) -> String {
     langs.iter().map(|l| format!("&language={}", urlencoding_encode(l))).collect()
+}
+
+// a Twitch user/channel/game/video id: digits only (Twitch's are numeric). checked before an id goes into a
+// Helix URL, so a value from the webview can't add query parameters to an authenticated request
+pub(crate) fn twitch_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 // minimal percent-encoding for game names in query params (spaces, etc.), avoids pulling in a full urlencoding/url crate for this one narrow use
@@ -1507,7 +1518,7 @@ pub async fn get_channel_clips(
         ));
     }
     if !cursor.is_empty() {
-        url.push_str(&format!("&after={cursor}"));
+        url.push_str(&format!("&after={}", urlencoding_encode(&cursor)));
     }
     let page: serde_json::Value = serde_json::from_str(&helix_get(&url, Some(token)).await?).map_err(|e| e.to_string())?;
     let clips: Vec<serde_json::Value> = page["data"].as_array().cloned().unwrap_or_default().into_iter().map(|c| serde_json::json!({
@@ -2156,7 +2167,7 @@ async fn drop_scan_step(app: &tauri::AppHandle, scan: &mut DropScan) -> Result<V
         let mut cursor: Option<String> = None;
         for _ in 0..TOP_GAME_PAGES {
             let url = match &cursor {
-                Some(c) => format!("https://api.twitch.tv/helix/games/top?first=100&after={c}"),
+                Some(c) => format!("https://api.twitch.tv/helix/games/top?first=100&after={}", urlencoding_encode(c)),
                 None => "https://api.twitch.tv/helix/games/top?first=100".to_string(),
             };
             let Ok(body) = helix_get(&url, token.clone()).await else { break };
@@ -2436,7 +2447,12 @@ fn watch_streak_headers(token: &str) -> reqwest::header::HeaderMap {
     let mut h = reqwest::header::HeaderMap::new();
     h.insert("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko".parse().unwrap());
     h.insert(reqwest::header::ACCEPT, "*/*".parse().unwrap());
-    h.insert("Authorization", format!("OAuth {token}").parse().unwrap());
+    // a stored token with a character a header can't hold would panic here; without the header the request
+    // just fails like any signed-out one
+    if let Ok(mut v) = reqwest::header::HeaderValue::from_str(&format!("OAuth {token}")) {
+        v.set_sensitive(true);
+        h.insert("Authorization", v);
+    }
     h.insert("X-Device-Id", id.parse().unwrap());
     h.insert("Client-Session-Id", id.parse().unwrap());
     h

@@ -1359,7 +1359,7 @@ async fn handle_hls_proxy(
         .map(|p| pct_decode(&p[4..]))
         .unwrap_or_default();
 
-    if raw_url.is_empty() || !raw_url.starts_with("http") {
+    if raw_url.is_empty() || !upstream_allowed(&raw_url) {
         // every error response below includes the CORS header, even this one, a 400 with no Access-Control-Allow-Origin would surface in the browser as a CORS violation, masking what's actually a 400, the same confusing symptom this function's error paths had for every other status before this
         let resp = b"HTTP/1.1 400 Bad Request\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\n\r\n";
         socket.write_all(resp).await?;
@@ -1465,7 +1465,7 @@ async fn handle_hls_proxy(
     let body_bytes = match response.bytes().await {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("[hls-proxy] body error: {e}");
+            eprintln!("[hls-proxy] body error: {}", e.without_url());
             let resp = b"HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\n\r\n";
             socket.write_all(resp).await?;
             return Ok(());
@@ -1513,7 +1513,7 @@ async fn stream_segment(
         match chunk {
             Ok(bytes) => socket.write_all(&bytes).await?,
             Err(e) => {
-                eprintln!("[hls-proxy] segment body error: {e}");
+                eprintln!("[hls-proxy] segment body error: {}", e.without_url());
                 break; // closing the socket ends the response; with Content-Length the player sees it short
             }
         }
@@ -1525,7 +1525,7 @@ async fn stream_segment(
 // segments), clips can be tens of MB: this passes the body through as it arrives (no total timeout) and
 // forwards the player's Range header, so playback starts right away and seeking works. It also sends the
 // Twitch-player Origin/Referer the clip CDN expects (the webview's own origin can be refused), and serving
-// from 127.0.0.1 keeps it within the CSP's media-src. Only Twitch CDN hosts are fetched (not an open proxy)
+// from 127.0.0.1 keeps it within the CSP's media-src. Only https Twitch CDN hosts at public addresses are fetched
 async fn handle_clip_proxy(
     socket: &mut tokio::net::TcpStream,
     path: &str,
@@ -1536,7 +1536,7 @@ async fn handle_clip_proxy(
         .and_then(|q| q.split('&').find(|p| p.starts_with("url=")))
         .map(|p| pct_decode(&p[4..]))
         .unwrap_or_default();
-    let host_ok = reqwest::Url::parse(&raw_url).ok()
+    let host_ok = upstream_allowed(&raw_url) && reqwest::Url::parse(&raw_url).ok()
         .filter(|u| u.scheme() == "https")
         .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
         .map(|h| ["twitchcdn.net", "twitch.tv", "ttvnw.net", "cloudfront.net"]
@@ -1570,7 +1570,7 @@ async fn handle_clip_proxy(
     let resp = match req.send().await {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("[clip-proxy] fetch failed: {e}");
+            eprintln!("[clip-proxy] fetch failed: {}", e.without_url());
             socket.write_all(b"HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\n\r\n").await?;
             return Ok(());
         }
@@ -1601,7 +1601,7 @@ async fn handle_clip_proxy(
                 }
             }
             Err(e) => {
-                eprintln!("[clip-proxy] body error: {e}");
+                eprintln!("[clip-proxy] body error: {}", e.without_url());
                 break;
             }
         }
@@ -2503,10 +2503,8 @@ fn hls_client() -> Result<reqwest::Client, reqwest::Error> {
     if let Some(c) = HLS_CLIENT.get() {
         return Ok(c.clone());
     }
-    let c = reqwest::Client::builder()
+    let c = media_client_builder()
         .timeout(std::time::Duration::from_secs(HLS_PROXY_TIMEOUT_SECS))
-        .no_gzip()
-        .no_brotli()
         .build()?;
     let _ = HLS_CLIENT.set(c.clone());
     Ok(c)
@@ -2516,13 +2514,33 @@ fn clip_client() -> Result<reqwest::Client, reqwest::Error> {
     if let Some(c) = CLIP_CLIENT.get() {
         return Ok(c.clone());
     }
-    let c = reqwest::Client::builder()
+    let c = media_client_builder()
         .connect_timeout(std::time::Duration::from_secs(10))
-        .no_gzip()
-        .no_brotli()
         .build()?;
     let _ = CLIP_CLIENT.set(c.clone());
     Ok(c)
+}
+
+// what both media clients share. the proxies fetch addresses that came from playlists and the webview, so
+// like link previews they only ever reach public addresses: the DNS step drops local/private ones (a public
+// name pointed at 127.0.0.1 or the LAN fails), every redirect is checked the same way, and no proxy from
+// the environment is used (it would look names up itself, past that check). CDN names resolve to public
+// addresses, so playback is unaffected
+fn media_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .no_gzip()
+        .no_brotli()
+        .dns_resolver(std::sync::Arc::new(crate::link_preview::PublicOnlyResolver))
+        .redirect(crate::link_preview::public_redirects(10))
+        .no_proxy()
+}
+
+// an upstream address the proxies may fetch: http(s), and not a literal local address or local-only name
+// (names that resolve locally are caught by the resolver). checked before any request is made
+fn upstream_allowed(raw: &str) -> bool {
+    reqwest::Url::parse(raw)
+        .map(|u| matches!(u.scheme(), "http" | "https") && !crate::link_preview::is_local_target(&u))
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -2783,5 +2801,24 @@ mod locate_tool_tests {
         // other names aren't looked for anywhere but PATH
         assert_eq!(locate_tool("python", None, Some(&lad_s), &pfs), None);
         let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod upstream_tests {
+    use super::upstream_allowed;
+    #[test]
+    fn proxies_refuse_local_and_odd_addresses() {
+        assert!(upstream_allowed("https://video-weaver.sea02.hls.ttvnw.net/v1/playlist/x.m3u8"));
+        assert!(upstream_allowed("https://d2nvs31859zcd8.cloudfront.net/abc/chunked/index-dvr.m3u8"));
+        assert!(upstream_allowed("http://example-cdn.example.com/seg.ts"));
+        for bad in [
+            "http://127.0.0.1:8080/", "http://localhost/x", "http://192.168.1.1/", "http://10.0.0.5/a",
+            "http://[::1]/", "http://169.254.169.254/latest/meta-data/", "http://router/", "http://nas.local/",
+            "file:///C:/Windows/win.ini", "ftp://example.com/", "httpx://example.com/", "", "not a url",
+            "http://0.0.0.0/", "http://[::ffff:127.0.0.1]/",
+        ] {
+            assert!(!upstream_allowed(bad), "{bad} should be refused");
+        }
     }
 }

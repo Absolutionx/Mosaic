@@ -809,3 +809,39 @@ pub fn open_devtools(webview: tauri::Webview) {
         webview.open_devtools();
     }
 }
+
+// the addresses Mosaic's own pages load from: tauri://localhost (macOS/Linux), http(s)://tauri.localhost
+// (Windows), the dev server in debug builds, and about:blank. everything else is a navigation away from the app
+pub fn is_app_url(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" | "https" => {
+            let host = url.host_str().unwrap_or("");
+            (host == "tauri.localhost" && url.port().is_none())
+                || (cfg!(debug_assertions) && host == "localhost" && url.port() == Some(1420))
+        }
+        "about" => url.path() == "blank",
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod app_url_tests {
+    use super::is_app_url;
+    fn ok(s: &str) -> bool { is_app_url(&s.parse().unwrap()) }
+    #[test]
+    fn only_the_apps_own_pages() {
+        assert!(ok("http://tauri.localhost/"));
+        assert!(ok("http://tauri.localhost/pip.html?login=x"));
+        assert!(ok("https://tauri.localhost/index.html"));
+        assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("about:blank"));
+        assert!(!ok("https://evil.example/"));
+        assert!(!ok("http://tauri.localhost.evil.example/"));
+        assert!(!ok("http://tauri.localhost:8080/"));
+        assert!(!ok("file:///C:/Windows/"));
+        assert!(!ok("javascript:alert(1)"));
+        assert!(!ok("data:text/html,hi"));
+        assert!(!ok("https://www.twitch.tv/"));
+    }
+}

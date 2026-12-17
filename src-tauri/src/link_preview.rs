@@ -104,22 +104,32 @@ fn preview_client() -> Result<reqwest::Client, String> {
     let c = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(6))
         .dns_resolver(std::sync::Arc::new(PublicOnlyResolver))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if is_local_target(attempt.url()) {
-                attempt.stop() // the redirect itself becomes the (non-success) answer
-            } else {
-                attempt.follow()
-            }
-        }))
+        .redirect(public_redirects(5))
+        // a proxy from the environment (HTTPS_PROXY and the like) would look the name up itself, past
+        // PublicOnlyResolver, so these requests never go through one
+        .no_proxy()
         .build()
         .map_err(|e| e.to_string())?;
     Ok(CLIENT.get_or_init(|| c).clone())
 }
 
+// follows up to `max` redirects, each to an http(s) address that isn't this computer or the local network;
+// any other redirect becomes the (non-success) answer. shared with the stream relay's media clients
+pub(crate) fn public_redirects(max: usize) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        let u = attempt.url();
+        if attempt.previous().len() >= max {
+            attempt.error("too many redirects")
+        } else if !matches!(u.scheme(), "http" | "https") || is_local_target(u) {
+            attempt.stop()
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
 // resolves like the system does, then drops every local/private address; a name with only those fails
-struct PublicOnlyResolver;
+pub(crate) struct PublicOnlyResolver;
 
 impl reqwest::dns::Resolve for PublicOnlyResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
@@ -142,7 +152,7 @@ fn public_addrs(found: impl Iterator<Item = std::net::SocketAddr>) -> Vec<std::n
 // true for URLs that point at this computer or the local network: loopback, private, link-local and
 // carrier-NAT addresses, and names that only resolve locally. this checks what the URL says; a public name
 // that resolves to a private address is caught one step later, by PublicOnlyResolver
-fn is_local_target(url: &reqwest::Url) -> bool {
+pub(crate) fn is_local_target(url: &reqwest::Url) -> bool {
     let Some(host) = url.host_str() else { return true };
     let host = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {

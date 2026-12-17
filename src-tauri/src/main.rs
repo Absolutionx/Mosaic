@@ -188,6 +188,15 @@ fn main() {
             Some(vec!["--autostart"]),
         ));
 
+    // the app's own pages only: anything that tries to send a window to another address (an injected link or
+    // form, a redirect) is refused. links still open in the browser through the opener plugin, and new
+    // windows (target=_blank, middle-click) are already refused by Tauri's default
+    let builder = builder.plugin(
+        tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
+            .on_navigation(|_webview, url| app_extras::is_app_url(url))
+            .build(),
+    );
+
     // auto-updater: Windows only. macOS/Linux ship via the GitHub Actions .dmg and don't self-update,
     // so the plugin isn't registered there, keeps the update-check path off platforms with no update endpoint
     #[cfg(windows)]

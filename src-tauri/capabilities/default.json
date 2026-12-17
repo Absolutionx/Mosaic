@@ -9,7 +9,10 @@
     "core:default",
     "core:app:default",
     "core:event:default",
-    "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://*" }]
+    },
     "notification:default",
     "core:window:allow-set-fullscreen",
     "core:tray:default",
