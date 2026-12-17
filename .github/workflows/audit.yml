@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
@@ -35,28 +37,24 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
 
-      # Ignored, with reasons (remove a line once the fix ships in the dependency that pulls it in):
-      #   RUSTSEC-2026-0367 / 0368 / 0369: zip 4.6, used only by tauri-plugin-updater. The bugs are symlink and
-      #   Unix-permission handling when extracting; Windows updates are an NSIS installer whose signature is
-      #   checked before anything runs, and no tauri-plugin-updater release uses a fixed zip yet (10-25-26).
+      # nothing is ignored: the zip advisories that used to be (RUSTSEC-2026-0367/0368/0369, and 0429/0545/0548
+      # in .cargo/audit.toml) were for zip 4.6, and tauri-plugin-updater 2.14.1 uses zip 9 (12-16-26)
       - name: Audit Cargo.lock
         working-directory: src-tauri
-        run: >
-          cargo audit
-          --ignore RUSTSEC-2026-0367
-          --ignore RUSTSEC-2026-0368
-          --ignore RUSTSEC-2026-0369
+        run: cargo audit
 
   npm:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
         with:
-          node-version: "20"
+          node-version: "24"
 
       # what ships in the app only (--omit=dev): the dev server's own advisories (Vite) don't reach users
       - name: Audit package-lock.json

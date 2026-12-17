@@ -1,47 +1,49 @@
-# Builds the Windows installer, signs it for the auto-updater, and
-# publishes a GitHub Release with the latest.json the app checks against.
+# Builds the Windows installer, signs it for the auto-updater, and publishes a GitHub Release with the
+# latest.json the app checks against.
 #
 # HOW THE AUTO-UPDATER FLOW WORKS END TO END:
-#   1. You bump "version" in src-tauri/tauri.conf.json and push a tag (or
-#      run this manually). The version MUST be higher than what users have,
-#      or the app won't see it as an update.
-#   2. This workflow builds the NSIS installer and signs it with your
-#      updater PRIVATE key (from repo secrets).
-#   3. tauri-action creates a GitHub Release and uploads the installer, its
-#      .sig signature, and a generated latest.json.
-#   4. Users' apps fetch latest.json from the "releases/latest" URL (set in
-#      tauri.conf.json), see the higher version, verify the signature with
-#      the baked-in PUBLIC key, and show the in-app Update button.
+#   1. You bump "version" in src-tauri/tauri.conf.json and push a tag vX.Y.Z (the tag must match it).
+#   2. "build" compiles the NSIS installer. It never sees the updater signing key: the build runs the build
+#      scripts of every Rust crate and npm package Mosaic uses, and none of them can read a key that isn't there.
+#   3. "publish" (tags only, in the "release" environment) signs that installer with the updater PRIVATE key,
+#      binding the signature to the version (tauri signer sign --app-version, which requireSignedVersion in
+#      tauri.conf.json checks), writes latest.json, and publishes the release: installer, .sig, latest.json.
+#   4. Users' apps fetch latest.json from the "releases/latest" URL (tauri.conf.json), see the higher version,
+#      check the signature (and its version) with the baked-in PUBLIC key, and offer the update.
 #
-# ONE-TIME SETUP BEFORE THIS WORKS (see UPDATER_SETUP.md):
-#   - Generate a keypair:  npx tauri signer generate -w ~/.tauri/tn.key
-#   - Put the PUBLIC key into tauri.conf.json  ->  plugins.updater.pubkey
-#   - Add repo secrets:
-#       TAURI_SIGNING_PRIVATE_KEY           (contents of the private key file)
-#       TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (the password you set, or empty)
-#   These are the updater's OWN signature (free), NOT Windows code-signing.
+# SETUP (see UPDATER_SETUP.md):
+#   - Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the updater's own signature,
+#     not Windows code-signing), KICK_CLIENT_SECRET (Kick login, baked into the app at build time).
+#   - Recommended: Settings > Environments > "release" with yourself as a required reviewer and v* tags as
+#     the only deployment ref, and the two TAURI_SIGNING_* secrets moved into that environment. Then the key
+#     is only ever handed to a job you approved, for a release tag. Without the environment set up, this still
+#     works: GitHub creates "release" on first use and the job reads the repository secrets.
+#
+# Running it by hand (Actions tab) builds the installer only, as a check; publishing needs a tag.
 
 name: Release Windows
 
 on:
-  # Tag push like v2.1.0 is the normal trigger.
   push:
     tags:
       - "v*"
-  # Manual trigger for testing from the Actions tab.
   workflow_dispatch: {}
 
+# nothing by default; each job asks for only what it needs
+permissions: {}
+
 jobs:
-  release-windows:
+  build:
     runs-on: windows-latest
-
     permissions:
-      # tauri-action needs this to create the Release and upload assets.
-      contents: write
-
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false  # no GitHub token left in .git/config for the build to find
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
@@ -56,47 +58,120 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
 
       - name: Install frontend dependencies
         run: npm ci
 
-      # tauri.conf.json keeps createUpdaterArtifacts off so a local `tauri build` works without the signing
-      # key. A release MUST have it on: without it the build makes no .sig and no latest.json, and installed
-      # copies never see the update (what happened to the first v1.5.1). So it's switched on here, for CI only
-      - name: Turn on updater artifacts for this release
+      # the version every later step uses; on a tag push the tag has to be "v" + this version
+      - name: Read the app version
+        id: version
         shell: bash
-        run: |
-          node -e "const fs=require('fs');const f='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(f,'utf8'));j.bundle.createUpdaterArtifacts=true;fs.writeFileSync(f,JSON.stringify(j,null,2)+'\n');console.log('createUpdaterArtifacts:',j.bundle.createUpdaterArtifacts,'version:',j.version)"
-
-      - name: Build, sign, and publish the release
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5  # pinned = the v0.x that built v1.2.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # The updater signing keypair. Without these the build fails,
-          # because tauri.conf.json has createUpdaterArtifacts + a pubkey,
-          # so it expects to sign. See the setup notes at the top.
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$v" ]; then
+            echo "::error::The tag $REF_NAME doesn't match the version in tauri.conf.json ($v)"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # NSIS only: the .exe the app is installed with is the updater's artifact too. createUpdaterArtifacts stays
+      # off (tauri.conf.json), so the build needs no signing key; the publish job signs
+      - name: Build the installer
+        run: npm run tauri build -- --target x86_64-pc-windows-msvc --bundles nsis
+        env:
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+
+      - name: Keep the installer for the publish job
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: windows-installer
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write  # create the release and upload its files
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: "24"
+
+      # only for the Tauri CLI's signer, at the version package-lock.json pins. no install scripts run in the job
+      # that holds the key
+      - name: Install the Tauri CLI
+        run: npm ci --ignore-scripts
+
+      - name: Get the installer
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53  # v6.0.0
+        with:
+          name: windows-installer
+          path: release-files
+
+      - name: Sign the installer for the updater
+        shell: bash
+        env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Kick login's client secret, baked in at build time (kick_oauth.rs). Not in the source; add it
-          # as a repo secret named KICK_CLIENT_SECRET. Without it the release has no Kick login
-          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
-        with:
-          # tagName/​releaseName use the pushed tag. __VERSION__ is filled by
-          # tauri-action from tauri.conf.json's version.
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'app-v__VERSION__' }}
-          releaseName: "Mosaic v__VERSION__"
-          releaseBody: "Automated release. The app will offer this as an in-app update on Windows."
-          releaseDraft: false
-          prerelease: false
-          # Only the Windows target; this is the Windows updater channel.
-          # --bundles nsis: build ONLY the NSIS .exe installer, not the
-          # .msi. Building both (via bundle.targets "all") made the
-          # updater's default "windows-x86_64" key point at the .msi while
-          # the app is installed via NSIS - a target mismatch that made the
-          # updater reject the release JSON ("Could not fetch a valid
-          # release JSON from the remote"). NSIS-only makes the default key
-          # point at the .exe the app was actually installed with, so the
-          # updater matches and the in-app update works.
-          args: --target x86_64-pc-windows-msvc --bundles nsis
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          shopt -s nullglob
+          files=(release-files/*-setup.exe)
+          if [ ${#files[@]} -ne 1 ]; then echo "::error::Expected one installer, found ${#files[@]}"; exit 1; fi
+          npx --no-install tauri signer sign --app-version "$VERSION" "${files[0]}"
+
+      # the same latest.json tauri-action wrote (both Windows keys point at the NSIS installer), after checking
+      # that the signature names this version
+      - name: Write latest.json
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          node --input-type=module -e '
+          import fs from "node:fs";
+          const { VERSION, TAG, REPO } = process.env;
+          const exe = fs.readdirSync("release-files").find((f) => f.endsWith("-setup.exe"));
+          const signature = fs.readFileSync(`release-files/${exe}.sig`, "utf8").trim();
+          const trusted = Buffer.from(signature, "base64").toString("utf8").split("\n").find((l) => l.startsWith("trusted comment: ")) || "";
+          if (!trusted.split("\t").includes(`version:${VERSION}`)) { console.error(`signature does not name version ${VERSION}: ${trusted}`); process.exit(1); }
+          const url = `https://github.com/${REPO}/releases/download/${TAG}/${encodeURIComponent(exe)}`;
+          const entry = { signature, url };
+          const manifest = {
+            version: VERSION,
+            notes: "Automated release. The app will offer this as an in-app update on Windows.",
+            pub_date: new Date().toISOString(),
+            platforms: { "windows-x86_64": entry, "windows-x86_64-nsis": entry },
+          };
+          fs.writeFileSync("release-files/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          console.log(JSON.stringify(manifest, null, 2));
+          '
+
+      # created as a draft and published once every file is up, so "releases/latest" never points at a release
+      # without its latest.json
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" release-files/*-setup.exe release-files/*-setup.exe.sig release-files/latest.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Mosaic v$VERSION" \
+            --notes "Automated release. The app will offer this as an in-app update on Windows."
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

@@ -14,6 +14,10 @@
 
 name: Build macOS
 
+# read-only: this workflow only builds and uploads workflow artifacts
+permissions:
+  contents: read
+
 on:
   # Manual-only. The automatic tag trigger was removed so publishing a
   # release builds Windows ONLY (see release-windows.yml). Run this by hand
@@ -36,14 +40,16 @@ jobs:
           - runner: macos-14
             target: aarch64-apple-darwin
             label: Apple Silicon (arm64)
-          # macos-13 runners are Intel. Only needed for pre-2020 Macs.
-          - runner: macos-13
+          # macos-15-intel runners are Intel (GitHub retired macos-13). Only needed for pre-2020 Macs.
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
             label: Intel (x86_64)
 
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
@@ -62,7 +68,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
 
       # npm ci (not install) so the build matches package-lock.json exactly.
