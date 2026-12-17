@@ -10,7 +10,8 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { getSetting } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
-import { CHANGELOG } from "./changelog.js";
+// the changelog (~40 KB) is only read when there's something to show, so it isn't loaded with the app
+const loadChangelog = () => import("./changelog.js").then((m) => m.CHANGELOG);
 
 const SEEN_KEY = "lastSeenVersion";
 const KINDS = [["new", "New"], ["improved", "Improved"], ["fixed", "Fixed"]];
@@ -28,7 +29,7 @@ export function compareVersions(a, b) {
 }
 
 // the changelog entries newer than `seen` and no newer than `current`, newest first
-export function unseenEntries(seen, current, log = CHANGELOG) {
+export function unseenEntries(seen, current, log) {
   return log.filter((e) => compareVersions(e.version, current) <= 0 && (!seen || compareVersions(e.version, seen) > 0));
 }
 
@@ -45,7 +46,7 @@ export async function maybeShowWhatsNew({ version } = {}) {
   write(SEEN_KEY, current); // marked now, so a crash or a quick restart doesn't show it twice
   if (!before || compareVersions(current, before) <= 0) return false;
   if (!getSetting("showWhatsNew")) return false;
-  const fresh = unseenEntries(before, current);
+  const fresh = unseenEntries(before, current, await loadChangelog());
   if (!fresh.length) return false;
   openWhatsNew({ select: fresh[0].version, fresh: new Set(fresh.map((e) => e.version)), current });
   return true;
@@ -56,6 +57,8 @@ let backdrop = null, popEscape = null;
 // select: the version to show first; fresh: versions that are new to you (a dot in the list)
 export async function openWhatsNew({ select, fresh = new Set(), current } = {}) {
   if (backdrop) return;
+  const CHANGELOG = await loadChangelog();
+  if (backdrop) return; // opened by another call while this one waited
   if (!current) { try { current = await getVersion(); } catch { current = CHANGELOG[0]?.version; } }
   const list = CHANGELOG.filter((e) => compareVersions(e.version, current) <= 0);
   if (!list.length) return;

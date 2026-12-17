@@ -3,7 +3,11 @@
 // TwitchChat (see ../chat.js). reads this.sevenTvEmotes / this.twitchNativeEmotes fresh each
 // render rather than snapshotting, since those maps change live and the picker is open briefly
 
-import { EMOJI_GROUPS } from "../emoji-data.js";
+// the Unicode emoji list (~50 KB) loads the first time the picker opens rather than with the app: most
+// sessions never open it. it's a local file, so it's there within a frame; the open grid redraws when it is
+let EMOJI_GROUPS = [];
+let emojiLoad = null;
+const loadEmoji = () => (emojiLoad ||= import("../emoji-data.js").then((m) => { EMOJI_GROUPS = m.EMOJI_GROUPS; }));
 
 // one collator for sorting emote names: String#localeCompare made a fresh one for each of the thousands of
 // comparisons a picker render does. same order
@@ -241,6 +245,11 @@ export const chatEmotePickerMixin = {
     const old = scroller.firstElementChild;
     if (old) scroller.replaceChild(gridWrap, old); else scroller.appendChild(gridWrap);
     const q = this._emotePickerSearch.trim().toLowerCase();
+    if (!EMOJI_GROUPS.length) {
+      loadEmoji().then(() => {
+        if (gridWrap.isConnected && this._emotePickerMenu?.classList.contains("open")) this._renderEmoteGrid(scroller);
+      }).catch(() => {});
+    }
 
     // dedicated emoji tab: standard Unicode emoji grouped by category
     if (this._emotePickerTab === "emoji") {
@@ -333,7 +342,7 @@ export const chatEmotePickerMixin = {
       any = true;
       gridWrap.appendChild(this._makeEmojiSection(g.name, list));
     }
-    if (!any) {
+    if (!any && EMOJI_GROUPS.length) { // still loading: the grid redraws in a moment
       const empty = document.createElement("div");
       empty.className = "emote-picker-empty";
       empty.textContent = "No emoji match your search.";
