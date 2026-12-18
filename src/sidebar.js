@@ -553,7 +553,9 @@ export class ChannelsSidebar {
     row.dataset.favLogin = login;
     row.addEventListener("dragstart", (e) => e.preventDefault()); // no native image/link drag
     row.addEventListener("pointerdown", (down) => {
-      if (down.button !== 0 || down.target.closest(".sidebar-notify-toggle")) return;
+      // the bell and the Videos button are buttons of their own: a press on them never starts a drag (a slightly
+      // shaky click on Videos turned into a tiny drag, which ate the click)
+      if (down.button !== 0 || down.target.closest(".sidebar-notify-toggle, .sidebar-videos-btn")) return;
       const THRESHOLD = 6;
       let d = null; // the drag, once it starts
       const start = () => {

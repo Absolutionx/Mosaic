@@ -2416,6 +2416,9 @@ header #login-btn.logged-in { border-radius: 7px; }
   cursor: pointer;
 }
 .sidebar-channel-row:hover .sidebar-videos-btn, .sidebar-videos-btn:focus-visible { display: flex; }
+/* a click just beside the 26px button landed on the row behind it and opened the stream instead: a wider invisible
+   hit area around it (up to the bell on its right) */
+.sidebar-videos-btn::before { content: ""; position: absolute; inset: -7px -2px -7px -9px; }
 .sidebar-channel-row:hover .sidebar-channel-status { visibility: hidden; }
 .sidebar-videos-btn:hover { background: color-mix(in srgb, var(--m-raised) 85%, var(--m-text)); color: var(--m-text); }
 .sidebar-videos-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.45); }
