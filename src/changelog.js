@@ -4,6 +4,24 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.14.0",
+    items: [
+      { kind: "new", top: true, title: "Videos tab", desc: "The latest videos from every channel you follow, in one list or grouped by channel. Search for a streamer, and your favorites come first. Streams that are still live are left out until they end." },
+      { kind: "new", title: "Offline channels show their videos", desc: "Opening a channel that isn't live shows its past broadcasts, and hovering an offline channel in the sidebar shows its latest video. A Back button returns you to where you were." },
+      { kind: "new", title: "More videos per channel", desc: "Load more keeps going through a channel's whole archive, a filter box finds a video by title, and \"Show highlights and uploads\" adds the rest. Chapters now show on the Videos tab too." },
+      { kind: "new", title: "Chat steps aside on other pages", desc: "Home, Browse and Videos get the full width. While something is playing you can keep chat showing instead, in Settings > Chat." },
+      { kind: "new", title: "Remembers your window", desc: "Mosaic reopens where you left it, at the same size, on the same monitor. You can turn it off in Settings > App." },
+      { kind: "new", title: "Choose your tabs", desc: "Hide the Browse, Videos, MultiView or Drops tab, and pick which page Mosaic opens on, in Settings > App." },
+      { kind: "new", title: "More ways to control the player", desc: "J and L skip back and forward, K pauses, clicking the video can pause it, and the mouse wheel can change the volume. Clicking and scrolling can be set up in Settings > Player." },
+      { kind: "improved", title: "Theater mode", desc: "The back button sits inside the player and fades with the controls, the top bar can stay put, and the window buttons fade away while you watch." },
+      { kind: "improved", title: "A cleaner, neutral look", desc: "A new play button, a slimmer info bar, and switches, buttons and progress bars that match the app instead of purple. The Drops Enabled badge is easier to spot." },
+      { kind: "improved", title: "Narrow windows", desc: "The top bar rearranges itself as the window gets narrower, so the tabs and the search box never overlap." },
+      { kind: "fixed", title: "Mini-player close button", desc: "Closing the mini-player now stops the stream instead of leaving it playing in the background." },
+      { kind: "fixed", title: "Volume and chat fixes", desc: "The volume now reaches 100%, a collapsed chat can always be brought back, and the chapters popup closes with a second click." },
+      { kind: "fixed", title: "Prime Video and other protected streams", desc: "Instead of a confusing error, Mosaic explains that the stream is protected and offers to open it on twitch.tv." },
+    ],
+  },
+  {
     version: "1.13.0",
     items: [
       { kind: "new", top: true, title: "Filter Browse by language", desc: "A new Language button in Browse shows only streams in the languages you pick. Choose one or several, and \"All languages\" clears it. Mosaic remembers your choice. (Twitch)" },
