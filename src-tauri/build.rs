@@ -178,6 +178,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_clip_info",
     "get_category_viewer_counts",
     "get_videos_for_login",
+    "get_videos_for_users",
     "get_vod_muted_segments",
     "get_live_vod_info",
     "get_vod_chat",

@@ -203,12 +203,23 @@ pub async fn get_users_info(
     serde_json::to_string(&all).map_err(|e| e.to_string())
 }
 
-// fetches a channel's past broadcasts (VODs) from /helix/videos. resolves login -> user_id first (one extra Helix call) so the frontend passes only the login it already knows
+// fetches a channel's past broadcasts (VODs) from /helix/videos. resolves login -> user_id first (one extra Helix call) so the frontend passes only the login it already knows.
+// a page at a time: the newest 20, then 40 more per `after` (the previous page's cursor), for Load more and for
+// searching a channel with a lot of them. returns {"data": [...], "cursor": "..."}; no cursor means no more.
+// kind: "archive" (past broadcasts, the default) or "all" (highlights and uploads too, which the VODs page goes on
+// to once the past broadcasts run out: Twitch keeps those only 7 to 60 days)
 #[tauri::command]
 pub async fn get_videos_for_login(
     state: State<'_, ChatState>,
     login: String,
+    after: Option<String>,
+    kind: Option<String>,
 ) -> Result<String, String> {
+    let kind = match kind.as_deref() {
+        None | Some("archive") => "archive",
+        Some("all") => "all",
+        Some(_) => return Err("invalid video type".into()),
+    };
     let (token, _) = require_auth(&state)?;
 
     // resolve login -> user_id via /helix/users
@@ -228,11 +239,22 @@ pub async fn get_videos_for_login(
         .ok_or_else(|| format!("No user found for login: {login}"))?
         .to_string();
 
-    // fetch VODs for that user_id (archives only, most recent 20)
-    let vods_url = format!(
-        "https://api.twitch.tv/helix/videos?user_id={}&type=archive&first=20",
-        user_id
+    if !twitch_id_ok(&user_id) {
+        return Err("invalid user".into());
+    }
+
+    let after = after.filter(|c| !c.is_empty());
+    if after.as_ref().is_some_and(|c| c.len() > 1024) {
+        return Err("invalid cursor".into());
+    }
+    let first = if after.is_some() { 40 } else { 20 };
+    let mut vods_url = format!(
+        "https://api.twitch.tv/helix/videos?user_id={}&type={}&first={}",
+        user_id, kind, first
     );
+    if let Some(c) = &after {
+        vods_url.push_str(&format!("&after={}", urlencoding_encode(c)));
+    }
     let vods_body = helix_get(&vods_url, Some(token)).await?;
     let vods_json: serde_json::Value =
         serde_json::from_str(&vods_body).map_err(|e| format!("Bad JSON from Helix: {e}"))?;
@@ -241,7 +263,56 @@ pub async fn get_videos_for_login(
         .and_then(|d| d.as_array())
         .cloned()
         .unwrap_or_default();
-    serde_json::to_string(&data).map_err(|e| e.to_string())
+    // Helix hands back a cursor even when this page was the last (a short page, or an empty one after a full
+    // one): only offer more after a full page, so Load more never shows for a page that brings nothing
+    let cursor = vods_json
+        .pointer("/pagination/cursor")
+        .and_then(|c| c.as_str())
+        .filter(|c| !c.is_empty() && data.len() >= first)
+        .map(str::to_string);
+    serde_json::to_string(&serde_json::json!({ "data": data, "cursor": cursor })).map_err(|e| e.to_string())
+}
+
+// the newest past broadcasts of many channels at once, for the Videos tab (videos-page.js): per_channel of each
+// (1-20), six channels at a time. Helix only takes one user_id per /videos call. a channel whose lookup fails is
+// left out rather than failing the lot; returns one flat array (each video carries user_login / user_name)
+#[tauri::command]
+pub async fn get_videos_for_users(
+    state: State<'_, ChatState>,
+    user_ids: Vec<String>,
+    per_channel: u32,
+) -> Result<String, String> {
+    use futures_util::stream::{self, StreamExt};
+    let (token, _) = require_auth(&state)?;
+    let per_channel = per_channel.clamp(1, 20);
+    let mut ids: Vec<String> = user_ids.into_iter().filter(|i| twitch_id_ok(i)).collect();
+    ids.sort();
+    ids.dedup();
+    ids.truncate(1000);
+    let pages: Vec<Vec<serde_json::Value>> = stream::iter(ids)
+        .map(|id| {
+            let token = token.clone();
+            async move {
+                let url = format!(
+                    "https://api.twitch.tv/helix/videos?user_id={id}&type=archive&first={per_channel}"
+                );
+                match helix_get(&url, Some(token)).await {
+                    Ok(body) => serde_json::from_str::<serde_json::Value>(&body)
+                        .ok()
+                        .and_then(|v| v.get("data").and_then(|d| d.as_array()).cloned())
+                        .unwrap_or_default(),
+                    Err(e) => {
+                        eprintln!("[videos] channel {id}: {e}");
+                        Vec::new()
+                    }
+                }
+            }
+        })
+        .buffer_unordered(6)
+        .collect()
+        .await;
+    let all: Vec<serde_json::Value> = pages.into_iter().flatten().collect();
+    serde_json::to_string(&all).map_err(|e| e.to_string())
 }
 
 // fetches the muted (DMCA/copyright) segment ranges for one VOD via /helix/videos?id=. each segment

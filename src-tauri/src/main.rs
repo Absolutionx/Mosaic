@@ -443,6 +443,7 @@ fn main() {
             helix::get_clip_info,
             helix::get_category_viewer_counts,
             helix::get_videos_for_login,
+            helix::get_videos_for_users,
             helix::get_vod_muted_segments,
             helix::get_live_vod_info,
             helix::get_vod_chat
