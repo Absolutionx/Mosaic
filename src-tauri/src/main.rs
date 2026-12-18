@@ -40,6 +40,8 @@ mod track_id;
 mod user_notes;
 mod tray;
 mod icon_refresh;
+#[cfg(all(windows, debug_assertions))]
+mod hit_test_probe;
 mod twitch_device_auth;
 mod vod_progress;
 mod watch_heartbeat;
@@ -220,6 +222,11 @@ fn main() {
             // prevents the WebView2 white-surface flash that launching maximized otherwise causes (see tauri#14068)
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.maximize();
+                // dev builds: report what opens Snap Layouts over the header icons (hit_test_probe.rs)
+                #[cfg(all(windows, debug_assertions))]
+                if let Ok(h) = win.hwnd() {
+                    hit_test_probe::start(h.0 as isize);
+                }
             }
 
             // WebView2's native right-click menu (spelling suggestions) drawn in the app's style instead
