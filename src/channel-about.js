@@ -112,15 +112,32 @@ export function renderMarkdown(src) {
   return out;
 }
 
+// ---- past broadcasts above About (Settings > Player > Past broadcasts under the player; issue #5) ----
+// main.js supplies the row (its cards are the VODs page's): (login, isStillCurrent) => an element, filled in as
+// the videos arrive, or null for none
+let vodRow = null;
+export function setPastBroadcastsRow(fn) { vodRow = fn; }
+
 // ---- drawing ----
 
-function render(name, data) {
+function render(name, data, { twitch = false } = {}) {
   section.replaceChildren();
+  const key = current;
+  const row = twitch && vodRow ? vodRow(String(name || "").toLowerCase(), () => current === key) : null;
+  if (row) {
+    // none to show after all: out it goes, and with nothing else there the section goes too
+    row.addEventListener("empty", () => {
+      row.remove();
+      if (!section.childElementCount) section.hidden = true;
+      syncColumn();
+    }, { once: true });
+    section.append(row);
+  }
   const bio = (data.description || "").trim();
   const socials = (data.socials || []).filter((s) => isWebUrl(s.url));
   const panels = data.panels || [];
   if (!bio && !socials.length && !panels.length && typeof data.followers !== "number") {
-    section.hidden = true;
+    section.hidden = !row || !visible;
     syncColumn();
     return;
   }
@@ -225,13 +242,13 @@ export async function showTwitchAbout(login) {
   const fresh = switchTo(key);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < FRESH_MS) {
-    if (fresh) render(login, hit.data);
+    if (fresh) render(login, hit.data, { twitch: true });
     return;
   }
   try {
     const data = await invoke("get_channel_about", { login: name });
     cache.set(key, { at: Date.now(), data });
-    if (current === key) render(login, data);
+    if (current === key) render(login, data, { twitch: true });
   } catch (err) {
     console.warn("[about] couldn't load", name, err);
   }
@@ -256,6 +273,13 @@ export function setChannelAboutVisible(show) {
   if (!visible && column) column.scrollTop = 0;
   section.hidden = !visible || section.childElementCount === 0;
   syncColumn();
+}
+
+// the row's setting changed: draw the current channel again (from the cache, no new lookup)
+export function redrawChannelAbout() {
+  if (!current?.startsWith("twitch:")) return;
+  const hit = cache.get(current);
+  if (hit) render(current.slice(7), hit.data, { twitch: true });
 }
 
 export function resetChannelAbout() {

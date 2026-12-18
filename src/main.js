@@ -17,7 +17,7 @@ import { startSubExpiryReminders, resetSubExpiry } from "./sub-expiry.js";
 import { initModLog, openModLogModal } from "./mod-log.js";
 import { initModMenu } from "./mod-menu.js";
 import { initWhispers, openWhispers } from "./whispers.js";
-import { initCommandPalette } from "./command-palette.js";
+import { initCommandPalette, openCommandPalette } from "./command-palette.js";
 import { showRaidBanner, showRaidArrived, hideRaidBanner } from "./raid-banner.js";
 import { dropsAutopilot } from "./drops-autopilot.js";
 import { initClips, toggleClipPanel } from "./clips.js";
@@ -59,6 +59,8 @@ import { HomeFeed } from "./home.js";
 import { BrowsePage } from "./browse.js";
 import { isKick, togglePlatform, onPlatformChange, setPlatform, feedInvoke } from "./platform.js";
 import { VodsPage } from "./vods.js";
+import { VideosPage } from "./videos-page.js";
+import { setPastBroadcastsRow, redrawChannelAbout } from "./channel-about.js";
 import { streamHasDropsEnabled } from "./drops.js";
 import { session } from "./session.js";
 import { rememberSession, forgetSession, restoreSession } from "./session-restore.js";
@@ -71,6 +73,7 @@ import { configureLurkRecap, hideLurkRecap } from "./lurk-recap.js";
 import { updateDropsBanner, hideDropsBanner, resetDropsDismissal, configureDropsBanner } from "./drops-banner.js";
 import { openHiddenChannelsModal } from "./hidden-channels.js";
 import { initMiniPlayer, activateMiniPlayer, deactivateMiniPlayer, resetMiniPlayerDismissal } from "./mini-player.js";
+import { restoreWindowPlace, initWindowMemory } from "./window-memory.js";
 import {
   initLayout, switchPage, updateBackToStreamBtn, setTheaterMode,
   toggleTheaterModeAndResync, toggleChatCollapse, toggleFullscreen, toggleWindowFullscreen,
@@ -114,7 +117,12 @@ const appWindow = getCurrentWindow();
     shown = true;
     appWindow.show().catch(() => {});
   };
-  requestAnimationFrame(() => requestAnimationFrame(revealWindow));
+  // Settings > App > Remember window position: put the window back where it was first, while it's still hidden
+  // (window-memory.js), then reveal it once the UI has painted
+  restoreWindowPlace().finally(() => {
+    requestAnimationFrame(() => requestAnimationFrame(revealWindow));
+    initWindowMemory();
+  });
   setTimeout(revealWindow, 3000);
 }
 // a new install opens on the welcome (welcome.js), covering the app from the first frame. checked this early,
@@ -613,6 +621,8 @@ const sidebar = new ChannelsSidebar({
   showMoreBtn: document.getElementById("followed-show-more-btn"),
   loginPromptEl: document.getElementById("followed-login-prompt"),
   topLiveListEl: document.getElementById("top-live-list"),
+  // a followed channel's Videos button: its past broadcasts, the same page as the info bar's Videos
+  onOpenVideos: (login) => openChannelVideos(login),
   onChannelSelect: (login, stream) => {
     channelInput.value = login;
     // Kick-sourced cards carry platform:"kick" (set by kick.rs); route those to the Kick watch path. checked on the STREAM, not just the current mode, so an already-rendered Kick card still routes right after a toggle flip
@@ -695,6 +705,7 @@ function openMultiViewWith(channels, { layout = "grid", audio = null } = {}) {
 // navigating to Home/Browse closes the grid, so those tabs work even with the overlay up (it previously trapped the user, escapable only via the close button)
 homeTab.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
 browseTab.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
+document.getElementById("videos-tab")?.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
 
 // auto-PiP on tab-out (opt-in via the settings toggle): when the window loses focus and something
 // plays, pop into PiP; re-focusing closes it. uses Tauri's focus event (fires only for real OS focus
@@ -784,6 +795,7 @@ const homeFeed = new HomeFeed({
   // MultiView launcher (top of Home): live favorites come from the sidebar, which already tracks follows,
   // favorites and live status. wrapped in try: the sidebar is created after Home
   getLiveFavorites: () => { try { return sidebar.getLiveFavorites(); } catch { return []; } },
+  getLiveFollowed: () => { try { return sidebar.getLiveFollowed(); } catch { return []; } },
   getLiveLogins: () => { try { return sidebar.getLiveLogins(); } catch { return new Set(); } },
   onOpenMultiView: (channels, opts) => openMultiViewWith(channels, opts),
   // "Continue where you left off": jump straight to the saved position (an explicit start offset, so
@@ -826,17 +838,118 @@ const vodsPage = new VodsPage({
   videoFrameEl: document.getElementById("video-frame"),
   onVodSelect: (videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta) =>
     openVod(videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta),
+  // back to where the channel's videos were opened from (layout.js switchPage notes it): the stream you were
+  // watching, or the page you were on (Home when there's nothing to go back to)
+  onBack: () => {
+    const to = session.vodsReturnTo;
+    if (to === "player" && session.playing) { returnToFullStream(); return; }
+    switchPage(["home", "browse", "videos"].includes(to) ? to : "home");
+  },
 });
+// an offline channel shows its past broadcasts where the player would be, with its chat and info bar kept
+// (Settings > Player > Offline channels; issue #5: the big "is offline" box took a whole player's room to
+// say so). its own page, not the Videos page: that one counts as leaving the channel, which would stop
+// "Play when the channel goes live" and hide the info bar
+const offlineVods = new VodsPage({
+  containerEl: document.getElementById("offline-view"),
+  videoFrameEl: document.getElementById("video-frame"),
+  onVodSelect: (videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta) =>
+    openVod(videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta),
+});
+function showOfflineView(channel, kick) {
+  if (getSetting("offlineView") === "message") return;
+  document.getElementById("video-column").classList.add("offline-channel");
+  offlineVods.show(channel, { kick, offline: true });
+}
+// Settings > Player > Past broadcasts under the player: a row of the channel's latest, between the player and its
+// About (channel-about.js). not on an offline channel, whose page is its past broadcasts already
+const vodRowCards = new VodsPage({
+  containerEl: null,
+  onVodSelect: (videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta) =>
+    openVod(videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta),
+});
+const vodRowCache = new Map(); // login -> { at, vods }
+setPastBroadcastsRow((login, stillCurrent) => {
+  if (!getSetting("vodsUnderPlayer") || !login) return null;
+  if (document.getElementById("video-column")?.classList.contains("offline-channel")) return null;
+  const row = document.createElement("div");
+  row.className = "about-vods";
+  const head = document.createElement("div");
+  head.className = "about-vods-head";
+  const title = document.createElement("h2");
+  title.className = "channel-about-title";
+  title.textContent = "Past broadcasts";
+  const all = document.createElement("button");
+  all.type = "button";
+  all.className = "videos-channel-all";
+  all.textContent = "All videos";
+  all.addEventListener("click", () => openChannelVideos(login));
+  head.append(title, all);
+  const grid = document.createElement("div");
+  grid.className = "home-grid vods-grid about-vods-grid";
+  row.append(head, grid);
+  (async () => {
+    let hit = vodRowCache.get(login);
+    if (!hit || Date.now() - hit.at > 10 * 60_000) {
+      try {
+        const res = JSON.parse(await invoke("get_videos_for_login", { login, after: null }));
+        hit = { at: Date.now(), vods: Array.isArray(res) ? res : res?.data || [] };
+        vodRowCache.set(login, hit);
+      } catch (err) {
+        console.warn("[about] past broadcasts:", err);
+        hit = { vods: [] };
+      }
+    }
+    if (!stillCurrent() || !row.isConnected) return;
+    const playing = session.vodMeta?.videoId;
+    const [progress] = await Promise.all([invoke("get_all_vod_progress").catch(() => ({}))]);
+    const vods = hit.vods.filter((v) => String(v.id) !== String(playing)).slice(0, 8);
+    if (!vods.length) { row.dispatchEvent(new Event("empty")); return; } // channel-about.js takes it out
+    for (const v of vods) grid.appendChild(vodRowCards._buildVodCard(v, progress?.[v.id]));
+  })();
+  return row;
+});
+function hideOfflineView() {
+  document.getElementById("video-column").classList.remove("offline-channel");
+  if (offlineVods.currentChannel) offlineVods.hide();
+}
 
+// the Videos tab: new past broadcasts from the channels you follow (videos-page.js)
+const videosPage = new VideosPage({
+  containerEl: document.getElementById("videos-page"),
+  videoFrameEl: document.getElementById("video-frame"),
+  getFollowed: () => (isKick() ? [] : sidebar.followed || []),
+  getFavorites: () => sidebar.getFavorites?.() || [],
+  followedReady: () => Boolean(sidebar.followedReady) || !sidebar.loggedIn,
+  onVodSelect: (videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta) =>
+    openVod(videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta),
+  onOpenChannel: (login) => openChannelVideos(login),
+});
+// a channel's own past broadcasts page: the sidebar's Videos button, the Videos tab's "All videos"
+function openChannelVideos(login) {
+  session.vodsChannel = login;
+  session.vodsChannelIsKick = false;
+  // already on the Videos page (another channel's): switchPage would see nothing to switch
+  if (session.lastActivePage === "vods" && session.pageVisible) vodsPage.show(login, { kick: false });
+  else switchPage("vods");
+}
 browsePage.hide();
+videosPage.hide();
 // hand the extracted modules the collaborators they can't import without a cycle. must run AFTER the page objects above exist (const TDZ) and before any click handler fires
 initLayout({
   homeFeed,
   browsePage,
   vodsPage,
-  getCurrentChannel: () => playbackControls.currentChannel,
+  videosPage,
+  // a VOD plays as "vod:<id>": the pill names its channel instead (it read "Now watching: vod:2968…")
+  getCurrentChannel: () => {
+    const c = playbackControls.currentChannel || "";
+    if (!/^[a-z]*vod:/i.test(c)) return c;
+    return session.vodMeta?.channelName || session.vodMeta?.channelLogin || "a VOD";
+  },
   miniPlayerOn: () => { if (getSetting("miniPlayer")) activateMiniPlayer(); }, // Settings > Player > Mini player
   miniPlayerOff: () => deactivateMiniPlayer(),
+  offlineViewOff: () => hideOfflineView(),
 });
 restoreLayout(); // Settings > Player > Remember my layout (off by default)
 // ---- recently watched channels (command palette "Recent") ----
@@ -921,6 +1034,7 @@ function paletteActions() {
   }
   add("Go to Home", "Navigation", () => document.getElementById("home-tab")?.click(), { nav: true, suggested: !playing });
   add("Go to Browse", "Navigation", () => document.getElementById("browse-tab")?.click(), { nav: true, suggested: !playing });
+  add("Go to Videos", "Navigation", () => document.getElementById("videos-tab")?.click(), { nav: true });
   add("Open MultiView", "Navigation", () => document.getElementById("multiview-tab")?.click(), { nav: true });
   add("Open whispers", "Navigation", () => openWhispers(), { nav: true });
   add("Open settings", "Navigation", () => openSettingsPanel(), { nav: true, keys: ["Ctrl", ","], suggested: !playing });
@@ -1156,8 +1270,17 @@ onSettingChange((id, v) => {
     case "homeRecommendedRow":
       if (homeFeed.loaded) homeFeed.render();
       break;
+    case "homeFollowedOnly":
+      if (homeFeed.loaded) homeFeed.refresh(); // turning it off has to fetch the recommended streams again
+      break;
     case "liveChannelsCount":
       sidebar.refreshTopLive?.();
+      break;
+    case "vodsUnderPlayer":
+      redrawChannelAbout();
+      break;
+    case "sidebarVideosBtn":
+      sidebar.renderFollowed?.(); // the rows carry the button, so they're rebuilt
       break;
     case "showOfflineFollowed":
     case "followedSort":
@@ -1255,7 +1378,114 @@ vodsPage.hide();
 // take_is_fresh_launch is true once per process, so a reload resumes while a cold start lands on
 // Home. show Home first so boot never blocks on the backend; a reload swaps the stream in after
 homeFeed.setLoginGate(loginSettled);
-homeFeed.show();
+// Settings > App > Tabs: the header's tabs you've turned off are hidden; Home is always there
+const TAB_SETTINGS = { showBrowseTab: "browse-tab", showVideosTab: "videos-tab", showMultiViewTab: "multiview-tab", showDropsTab: "drops-tab" };
+function applyTabs() {
+  for (const [id, el] of Object.entries(TAB_SETTINGS)) document.getElementById(el)?.classList.toggle("tab-off", !getSetting(id));
+}
+applyTabs();
+
+// the search box sits centred in the header, but on a narrow window the centre is under the tabs (at 1100px it
+// covered MultiView and Drops). this keeps it in the gap between the tabs and the buttons at the right: centred when
+// it fits there, otherwise just right of the tabs and as wide as the gap allows (120px at least). narrower still, the
+// brand's name and the tabs' padding give way first (header-tight), then the brand mark (header-tighter), then the box
+// itself, for a search button that opens the command palette (header-cramped)
+function fitHeaderLauncher() {
+  const header = document.querySelector("header");
+  const launcher = header?.querySelector(".channel-launcher");
+  const nav = header?.querySelector(".nav-tabs");
+  if (!launcher || !nav) return;
+  const acts = header.querySelector(".titlebar-action-buttons");
+  const place = () => {
+    launcher.style.left = launcher.style.width = launcher.style.transform = launcher.style.maxWidth = launcher.style.right = launcher.style.minWidth = "";
+    const hr = header.getBoundingClientRect();
+    if (!hr.width) return true;
+    const from = nav.getBoundingClientRect().right - hr.left + 16;
+    const to = (acts && acts.offsetWidth ? acts.getBoundingClientRect().left : hr.right - 160) - hr.left - 16;
+    const w = Math.min(280, launcher.offsetWidth || 280);
+    const centred = hr.width / 2 - w / 2;
+    if (centred >= from && centred + w <= to) return true;
+    const room = to - from;
+    if (room < 120) return false;
+    const width = Math.min(280, room);
+    Object.assign(launcher.style, { left: `${from + (room - width) / 2}px`, right: "auto", transform: "none", width: `${width}px`, maxWidth: "none", minWidth: "0" });
+    return true;
+  };
+  // each step gives a little more room; the last one swaps the box for the button
+  const steps = ["header-tight", "header-tighter", "header-cramped"];
+  header.classList.remove(...steps);
+  if (place()) return;
+  for (const step of steps) {
+    header.classList.add(step);
+    if (step === "header-cramped" || place()) return;
+  }
+}
+{
+  let raf = 0;
+  const refit = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitHeaderLauncher); };
+  window.addEventListener("resize", refit);
+  // the tabs and the buttons change width too (a tab hidden, the Update button showing, logging in)
+  if ("ResizeObserver" in window) {
+    const ro = new ResizeObserver(refit);
+    for (const el of [document.querySelector(".nav-tabs"), document.querySelector(".titlebar-action-buttons")]) if (el) ro.observe(el);
+  }
+  document.fonts?.ready.then(refit);
+  refit();
+  document.getElementById("header-search-btn")?.addEventListener("click", () => openCommandPalette());
+}
+
+// the header tabs' tooltips: quicker than the system's own (which waits most of a second), and answering at once
+// when you move from one tab to the next. each tab's title becomes its tip
+{
+  const tip = document.createElement("div");
+  tip.className = "nav-tip";
+  tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+  let timer = null;
+  let shownAt = 0;
+  const hide = () => {
+    clearTimeout(timer);
+    if (tip.classList.contains("show")) shownAt = Date.now();
+    tip.classList.remove("show");
+  };
+  for (const tab of document.querySelectorAll(".nav-tabs .nav-tab")) {
+    const text = tab.getAttribute("title");
+    if (!text) continue;
+    tab.removeAttribute("title");
+    tab.setAttribute("aria-description", text);
+    tab.addEventListener("pointerenter", () => {
+      clearTimeout(timer);
+      const show = () => {
+        const r = tab.getBoundingClientRect();
+        if (!r.width) return;
+        tip.textContent = text;
+        const w = tip.offsetWidth;
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+        tip.style.left = `${left}px`;
+        tip.style.top = `${r.bottom + 8}px`;
+        tip.classList.add("show");
+      };
+      // moving along the bar: straight away; otherwise a short pause, so passing over it doesn't flash tips
+      timer = setTimeout(show, tip.classList.contains("show") || Date.now() - shownAt < 400 ? 0 : 250);
+    });
+    tab.addEventListener("pointerleave", hide);
+    tab.addEventListener("pointerdown", hide);
+  }
+}
+
+onSettingChange((id) => {
+  if (!(id in TAB_SETTINGS)) return;
+  applyTabs();
+  // turned off the tab you're on: back to Home
+  const page = { showBrowseTab: "browse", showVideosTab: "videos" }[id];
+  if (page && !getSetting(id) && session.lastActivePage === page && session.pageVisible) switchPage("home");
+});
+// Settings > App > Tabs > Open on (a tab that's turned off opens Home instead)
+{
+  const start = getSetting("startTab");
+  const ok = (start === "browse" && getSetting("showBrowseTab")) || (start === "videos" && getSetting("showVideosTab"));
+  if (ok) switchPage(start); else homeFeed.show();
+}
 (async () => {
   try {
     const freshLaunch = await invoke("take_is_fresh_launch");
@@ -1276,6 +1506,7 @@ homeFeed.show();
 
 homeTab.addEventListener("click", () => switchPage("home"));
 browseTab.addEventListener("click", () => switchPage("browse"));
+document.getElementById("videos-tab")?.addEventListener("click", () => switchPage("videos"));
 
 function returnToFullStream() {
   if (!session.playing) return;
@@ -1286,6 +1517,8 @@ function returnToFullStream() {
   // homeFeed.hide()/browsePage.hide() each restore #video-frame visibility as a side effect, so no need to touch it here. both are no-ops if that page wasn't showing
   homeFeed.hide();
   browsePage.hide();
+  videosPage.hide();
+  hideOfflineView();
   vodsPage.hide();
   session.pageVisible = false;
   // restore theater mode (switchPage turned it off on the way out) now the video is back and the sidebar collapse is worth it again
@@ -1294,7 +1527,7 @@ function returnToFullStream() {
   resyncChannelInfoBarVisibility();
 }
 backToStreamBtn.addEventListener("click", returnToFullStream);
-initMiniPlayer({ expandToStream: returnToFullStream });
+initMiniPlayer({ expandToStream: returnToFullStream, stop: () => stopPlayback({ returnToPage: false }) });
 
 // latest Twitch login info (set on login), so views created lazily, like the MultiView chat, can be marked logged-in when they open
 let currentLogin = null;
@@ -1352,6 +1585,16 @@ theaterBtn.addEventListener("click", toggleTheaterModeAndResync);
 
 chatCollapseToggle.addEventListener("click", toggleChatCollapse);
 chatExpandStrip.addEventListener("click", toggleChatCollapse);
+// Settings > Chat > Collapsed chat: the 36px side strip, or chat gone entirely with a "Show chat" button over the
+// video's bottom right, shown with the player controls (issue #5: the strip read as stray padding)
+document.getElementById("show-chat-btn")?.addEventListener("click", (e) => { e.stopPropagation(); toggleChatCollapse(); });
+document.getElementById("show-chat-fallback")?.addEventListener("click", () => toggleChatCollapse());
+// theater mode hid the sidebar and top bar with no way back but T or Esc (issue #5): a back button over the video's
+// top left, shown with the player controls
+document.getElementById("exit-theater-btn")?.addEventListener("click", (e) => { e.stopPropagation(); toggleTheaterModeAndResync(); });
+const applyCollapsedChatStyle = () => appEl.classList.toggle("chat-button-mode", getSetting("collapsedChat") !== "strip");
+applyCollapsedChatStyle();
+onSettingChange((id) => { if (id === "collapsedChat") applyCollapsedChatStyle(); });
 
 fullscreenBtn.addEventListener("click", toggleFullscreen);
 
@@ -1457,6 +1700,17 @@ window.addEventListener("keydown", (e) => {
     const base = Number(getSetting("seekStep")) || 5; // Settings > Player > Seek step (Shift doubles it)
     const step = e.shiftKey ? base * 2 : base;
     playbackControls.seekRelative(e.key === "ArrowLeft" ? -step : step);
+  }
+
+  // J / K / L: back 10s, play or pause, forward 10s, as on Twitch and YouTube (issue #5). plain keys with the same
+  // text-field guard, and only while something plays (MultiView has no single player to seek)
+  const jkl = e.key.length === 1 ? e.key.toLowerCase() : "";
+  if (jkl === "j" || jkl === "k" || jkl === "l") {
+    if (!plainKey || typing() || !session.playing) return;
+    if (document.body.classList.contains("multiview-active")) return;
+    e.preventDefault();
+    if (jkl === "k") playbackControls.togglePause();
+    else playbackControls.seekRelative(jkl === "j" ? -10 : 10);
   }
 });
 
@@ -1779,10 +2033,23 @@ function maybeSaveVodProgress() {
 // start looked like a click that did nothing, e.g. on a first install before streamlink is installed
 function showPageAfterFailedStart(what, err) {
   if (session.lastActivePage === "browse") browsePage.show();
+  else if (session.lastActivePage === "videos") videosPage.show();
   // a VOD opened from Home has no VODs page to go back to (vodsChannel is empty: that page then asked
   // Twitch for the videos of "null")
   else if (session.lastActivePage === "vods" && session.vodsChannel) vodsPage.show(session.vodsChannel, { kick: session.vodsChannelIsKick });
   else homeFeed.show();
+  // DRM: Twitch won't hand a playlist to anything without a browser's DRM module (streamlink: "no_cdm_specified"
+  // / "No playable streams"). Prime Video's Thursday Night Football on twitch.tv/primevideo is one. there's no
+  // playing it here, so say so plainly and offer twitch.tv, which can
+  if (/no_cdm_specified|\bDRM\b|cdm/i.test(String(err))) {
+    const login = String(what || "").replace(/[^a-z0-9_]/gi, "");
+    showAppToast(`${what} is DRM-protected (Prime Video sports and some premium events are). Mosaic can't play those streams, but twitch.tv can.`, {
+      error: true,
+      ms: 15000,
+      action: login ? { label: "Watch on twitch.tv", run: () => openUrl(`https://www.twitch.tv/${login}`).catch(() => {}) } : null,
+    });
+    return;
+  }
   showAppToast(`Couldn't play ${what}: ${err}`, { error: true, ms: 9000 });
 }
 
@@ -1846,6 +2113,8 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
   resetMiniPlayerDismissal();
   homeFeed.hide();
   browsePage.hide();
+  videosPage.hide();
+  hideOfflineView();
   vodsPage.hide();
   session.pageVisible = false;
   hideDropsBanner();
@@ -1915,6 +2184,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
     setStatus(`#${channel}`);
     videoPlaceholder.textContent = `${channel} is offline`;
     videoPlaceholder.style.display = "flex";
+    showOfflineView(channel, false);
     updateBackToStreamBtn(); // session.playing is still false, the pill stays hidden
     resyncChannelInfoBarVisibility();
     watchForGoingLive(channel);
@@ -2040,6 +2310,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
       console.warn(`[main] ${channel} went live but didn't start yet:`, err);
       setTheaterMode(false);
       setStatus(`#${channel}`);
+      hideOfflineView();
       videoPlaceholder.textContent = `${channel} is going live…`;
       videoPlaceholder.style.display = "flex";
       updateBackToStreamBtn();
@@ -2122,6 +2393,8 @@ async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", start
   resetMiniPlayerDismissal();
   homeFeed.hide();
   browsePage.hide();
+  videosPage.hide();
+  hideOfflineView();
   vodsPage.hide();
   session.pageVisible = false;
   session.intendedChannel = `vod:${videoId}`;
@@ -2239,6 +2512,8 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
   resetMiniPlayerDismissal();
   homeFeed.hide();
   browsePage.hide();
+  videosPage.hide();
+  hideOfflineView();
   vodsPage.hide();
   session.pageVisible = false;
   session.intendedChannel = `vod:${videoId}`;
@@ -2312,6 +2587,8 @@ async function watchKickChannel(channel) {
   resetMiniPlayerDismissal();
   homeFeed.hide();
   browsePage.hide();
+  videosPage.hide();
+  hideOfflineView();
   vodsPage.hide();
   session.pageVisible = false;
   hideDropsBanner();
@@ -2352,6 +2629,7 @@ async function watchKickChannel(channel) {
     if (chatInfo && chatInfo.chatroom_id) {
       setStatus(`#${channel} (Kick - offline)`);
       videoPlaceholder.textContent = `${channel} is offline - chat is live`;
+      showOfflineView(channel, true);
       // chat lives independently of the video: connect it so an offline channel's chat is readable and (logged in) sendable
       await chat
         .connectKick(
@@ -2638,6 +2916,7 @@ function stopPlayback({ returnToPage = true, goHome = false } = {}) {
   cancelSleepTimer(); // stopped by hand (or by the timer itself): nothing left to count down to
   syncPreload(3000); // what you were watching can be preloaded again
   watchSeq++; // a VOD still looking up where you left off doesn't start after this
+  hideOfflineView(); // an offline channel's past broadcasts go with it
   // a stream still loading counts too: playing is only set once start_stream answers, and clearing
   // intendedChannel below is what makes that in-flight start give up instead of playing on
   if (!session.playing && !session.intendedChannel) return;
@@ -2670,9 +2949,11 @@ function stopPlayback({ returnToPage = true, goHome = false } = {}) {
       // tray-hide path: always land on Home so reopening shows a clean home page, not the last
       // browse/vods page or a leftover stream frame
       browsePage.hide();
+      videosPage.hide();
       vodsPage.hide();
       homeFeed.show();
     } else if (session.lastActivePage === "browse") browsePage.show();
+    else if (session.lastActivePage === "videos") videosPage.show();
     else if (session.lastActivePage === "vods") vodsPage.show(session.vodsChannel, { kick: session.vodsChannelIsKick });
     else homeFeed.show();
     session.pageVisible = true;

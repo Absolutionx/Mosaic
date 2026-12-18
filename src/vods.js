@@ -33,7 +33,9 @@ function parseDurationToSeconds(dur) {
 }
 
 export class VodsPage {
-  constructor({ containerEl, videoFrameEl, onVodSelect }) {
+  // onBack: the header's Back button (none without it)
+  constructor({ containerEl, videoFrameEl, onVodSelect, onBack }) {
+    this.onBack = onBack || null;
     this.containerEl = containerEl;
     this.videoFrameEl = videoFrameEl;
     this.onVodSelect = onVodSelect || (() => {});
@@ -45,7 +47,8 @@ export class VodsPage {
   // everything else renders the same
   // tab: "videos" (past broadcasts) or "clips" (Twitch only). the header's tabs switch between them without
   // reloading the page
-  async show(channel, { kick = false, tab } = {}) {
+  // offline: the channel's own offline page (main.js), marked as such in the header
+  async show(channel, { kick = false, tab, offline = false } = {}) {
     // no tab asked for: coming back to the same channel (e.g. after watching one of its VODs) keeps the
     // tab you were on; a different channel starts on Past broadcasts
     const sameChannel = channel === this.currentChannel;
@@ -81,7 +84,24 @@ export class VodsPage {
       });
       tabs.appendChild(b);
     }
-    header.append(name, tabs);
+    // Back: to the page or stream you opened this from (main.js onBack). not on an offline channel's own page,
+    // which is the channel page itself
+    const back = !offline && this.onBack ? document.createElement("button") : null;
+    if (back) {
+      back.type = "button";
+      back.className = "vods-back";
+      back.title = "Back";
+      back.setAttribute("aria-label", "Back");
+      back.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+      back.addEventListener("click", () => this.onBack());
+      header.appendChild(back);
+    }
+    if (offline) {
+      const pill = document.createElement("span");
+      pill.className = "vods-offline-pill";
+      pill.textContent = "Offline";
+      header.append(name, pill, tabs);
+    } else header.append(name, tabs);
     this.bodyEl = document.createElement("div");
     this.bodyEl.className = "vods-body";
     this.containerEl.append(header, this.bodyEl);
@@ -94,21 +114,22 @@ export class VodsPage {
   }
 
   // ---- Past broadcasts ----
+  // Twitch pages through Helix (20, then 40 more per Load more); Kick's listing comes back whole. the filter box
+  // narrows the loaded cards by title and by what was streamed (Kick's category, Twitch's chapter games as they
+  // load), and offers to load the older ones when what's loaded has no match (issue #5)
   async _renderVideos(channel, kick) {
     const body = this.bodyEl;
     body.innerHTML = `<div class="home-section-title vods-loading">Loading videos…</div>`;
 
-    let vods;
+    let page;
     let progressByVodId = {};
     try {
       const [vodsResult, progressResult] = await Promise.allSettled([
-        kick
-          ? invoke("kick_channel_videos", { slug: channel })
-          : invoke("get_videos_for_login", { login: channel }),
+        this._fetchPage(channel, kick, null),
         invoke("get_all_vod_progress"),
       ]);
       if (vodsResult.status === "rejected") throw vodsResult.reason;
-      vods = JSON.parse(vodsResult.value);
+      page = vodsResult.value;
       if (progressResult.status === "fulfilled") {
         progressByVodId = progressResult.value;
       } else {
@@ -124,11 +145,15 @@ export class VodsPage {
       return;
     }
 
+    // no past broadcasts kept: the channel's highlights and uploads, if it has any
+    if (!kick && page.vods.length === 0) {
+      try { page = { ...(await this._fetchPage(channel, false, null, "all")), phase: "all" }; } catch { /* stays empty */ }
+    }
     // user navigated away / switched tab while the fetch was in flight
     if (this.currentChannel !== channel || this.bodyEl !== body || this.tab !== "videos") return;
     body.innerHTML = "";
 
-    if (vods.length === 0) {
+    if (page.vods.length === 0) {
       const empty = document.createElement("div");
       empty.className = "home-section-title";
       empty.textContent = "No past broadcasts found.";
@@ -136,22 +161,132 @@ export class VodsPage {
       return;
     }
 
+    const filterRow = document.createElement("div");
+    filterRow.className = "vods-filter-row";
+    const filter = document.createElement("input");
+    filter.type = "search";
+    filter.className = "vods-filter";
+    filter.placeholder = kick ? "Filter by title or category" : "Filter by title or game";
+    filter.setAttribute("aria-label", "Filter past broadcasts");
+    filter.spellcheck = false;
+    filter.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && filter.value) { e.stopPropagation(); filter.value = ""; applyFilter(); }
+      else e.stopPropagation(); // keep player shortcuts out of the box
+    });
+    filterRow.appendChild(filter);
+
     const grid = document.createElement("div");
     grid.className = "home-grid vods-grid";
-    const cardRefs = [];
-    for (const vod of vods) {
-      const card = this._buildVodCard(vod, progressByVodId[vod.id]);
-      grid.appendChild(card);
-      const totalSeconds = vod.duration ? parseDurationToSeconds(vod.duration) : 0;
-      cardRefs.push({ vodId: vod.id, totalSeconds, card, meta: this._vodMeta(vod) });
-    }
-    body.appendChild(grid);
+    const note = document.createElement("div");
+    note.className = "home-section-title vods-filter-empty";
+    note.hidden = true;
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "vods-load-more";
+    const endNote = document.createElement("div");
+    endNote.className = "home-section-title vods-filter-empty";
+    endNote.hidden = true;
+    body.append(filterRow, grid, note, more, endNote);
 
-    // fire chapter fetches for every VOD in parallel, badges land as they resolve so the grid
-    // is usable immediately. Twitch-only
-    if (!kick) {
-      this._injectChapterBadges(cardRefs, channel);
-    }
+    let cursor = page.cursor;
+    // past broadcasts first; once they run out (Twitch keeps them 7 to 60 days), the button goes on to the
+    // channel's highlights and uploads ("all": every type, so the past broadcasts already shown are skipped)
+    let phase = page.phase || "archive";
+    let loading = false;
+    let failed = false;
+    const cards = [];
+    const seen = new Set();
+    const addVods = (vods) => {
+      const cardRefs = [];
+      for (const vod of vods) {
+        if (seen.has(vod.id)) continue;
+        seen.add(vod.id);
+        const card = this._buildVodCard(vod, progressByVodId[vod.id]);
+        card.dataset.search = `${vod.title || ""} ${vod.game_name || ""}`.toLowerCase();
+        grid.appendChild(card);
+        cards.push(card);
+        const totalSeconds = vod.duration ? parseDurationToSeconds(vod.duration) : 0;
+        cardRefs.push({ vodId: vod.id, totalSeconds, card, meta: this._vodMeta(vod) });
+      }
+      // chapter badges land as they resolve so the grid is usable immediately (Twitch only); their games join the
+      // card's search text, and the filter re-runs to pick them up
+      if (!kick && cardRefs.length) this._injectChapterBadges(cardRefs, channel, () => applyFilter());
+    };
+    const query = () => filter.value.trim().toLowerCase();
+    // more to load: the next page of this phase, or (past broadcasts done, Twitch) the highlights and uploads
+    const canGoOn = () => Boolean(cursor) || (phase === "archive" && !kick);
+    const syncMore = () => {
+      more.hidden = !canGoOn();
+      more.disabled = loading;
+      more.title = !cursor && phase === "archive"
+        ? "That's every past broadcast Twitch still keeps (7 to 60 days). This adds the channel's highlights and uploads, which stay up for good"
+        : "";
+      more.textContent = loading ? "Loading…"
+        : failed ? "Couldn't load more. Try again"
+        : !cursor ? "Show highlights and uploads"
+        : query() ? "Search older videos" : "Load more";
+    };
+    const applyFilter = () => {
+      const words = query().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const card of cards) {
+        const hit = words.every((w) => card.dataset.search.includes(w));
+        card.hidden = !hit;
+        if (hit) shown++;
+      }
+      note.hidden = !words.length || shown > 0;
+      note.textContent = canGoOn() ? "Nothing loaded matches. Load more to look further back." : "No videos match.";
+      syncMore();
+    };
+    const loadMore = async () => {
+      if (loading || !canGoOn()) return;
+      const lastCount = cards.length;
+      loading = true;
+      failed = false;
+      syncMore();
+      try {
+        // with a filter and nothing matching yet, keep going back (a few pages at most) until something does.
+        // a page that's all past broadcasts already shown adds nothing, so that goes on too
+        for (let pages = 0; canGoOn() && pages < 5; pages++) {
+          const before = cards.length;
+          let next;
+          if (!cursor) { phase = "all"; next = await this._fetchPage(channel, kick, null, "all"); }
+          else next = await this._fetchPage(channel, kick, cursor, phase);
+          if (this.currentChannel !== channel || this.bodyEl !== body) return;
+          cursor = next.cursor;
+          addVods(next.vods);
+          applyFilter();
+          const added = cards.length > before;
+          if (added && (!query() || cards.some((c) => !c.hidden))) break;
+        }
+        // the last step brought nothing new: say so, rather than the button just vanishing
+        if (!canGoOn() && phase === "all" && cards.length === lastCount) {
+          endNote.textContent = "That's everything: this channel has no highlights or uploads.";
+          endNote.hidden = false;
+        }
+      } catch (err) {
+        console.warn("[vods] load more failed:", err);
+        failed = true;
+      } finally {
+        loading = false;
+        if (this.bodyEl === body) syncMore();
+      }
+    };
+    more.addEventListener("click", loadMore);
+    filter.addEventListener("input", applyFilter);
+
+    addVods(page.vods);
+    applyFilter();
+  }
+
+  // one page of a channel's past broadcasts: { vods, cursor }. cursor null = no more (always for Kick)
+  // kind: "archive" (past broadcasts) or "all" (with highlights and uploads)
+  async _fetchPage(channel, kick, after, kind = "archive") {
+    if (kick) return { vods: JSON.parse(await invoke("kick_channel_videos", { slug: channel })), cursor: null };
+    const res = JSON.parse(await invoke("get_videos_for_login", { login: channel, after: after || null, kind }));
+    // an older backend returned the bare array
+    if (Array.isArray(res)) return { vods: res, cursor: null };
+    return { vods: Array.isArray(res?.data) ? res.data : [], cursor: res?.cursor || null };
   }
 
   // ---- Clips (Twitch) ----
@@ -270,7 +405,7 @@ export class VodsPage {
   }
 
   hide() {
-    this.containerEl.style.display = "none";
+    if (this.containerEl) this.containerEl.style.display = "none";
     if (this.videoFrameEl) this.videoFrameEl.style.display = "";
     this.currentChannel = null;
   }
@@ -286,11 +421,12 @@ export class VodsPage {
     };
   }
 
-  _buildVodCard(vod, progress) {
+  // showChannel: name the channel on the card (the Videos tab mixes channels; videos-page.js)
+  _buildVodCard(vod, progress, { showChannel = false } = {}) {
     const card = document.createElement("button");
     card.className = "home-grid-card";
     const totalSeconds = vod.duration ? parseDurationToSeconds(vod.duration) : 0;
-    card.addEventListener("click", () => this.onVodSelect(vod.id, totalSeconds, this.currentChannel, undefined, this._vodMeta(vod)));
+    card.addEventListener("click", () => this.onVodSelect(vod.id, totalSeconds, vod.user_login || this.currentChannel, undefined, this._vodMeta(vod)));
     // download (Twitch VODs). a span, not a button: the card itself is a button, and nested buttons are invalid
     let downloadBtn = null;
     if (!this.isKick) {
@@ -304,7 +440,7 @@ export class VodsPage {
         e.preventDefault();
         e.stopPropagation(); // don't also open the VOD
         const meta = this._vodMeta(vod);
-        openDownloadDialog({ videoId: vod.id, title: vod.title || "", channel: meta.channelName || this.currentChannel, createdAt: vod.created_at || "", durationSecs: totalSeconds });
+        openDownloadDialog({ videoId: vod.id, title: vod.title || "", channel: meta.channelName || vod.user_login || this.currentChannel, createdAt: vod.created_at || "", durationSecs: totalSeconds });
       };
       dl.addEventListener("click", open);
       dl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(e); });
@@ -391,31 +527,51 @@ export class VodsPage {
 
     const date = document.createElement("div");
     date.className = "home-grid-game"; // reuse the muted subtitle style
-    date.textContent = vod.created_at ? relativeDate(vod.created_at) : "";
+    const typeLabel = vod.type === "highlight" ? "Highlight" : vod.type === "upload" ? "Upload" : "";
+    date.textContent = [showChannel ? vod.user_name || vod.user_login : "", typeLabel, vod.created_at ? relativeDate(vod.created_at) : ""]
+      .filter(Boolean).join(" · ");
 
+    // title on its own full-width line; under it the date, with the Chapters button (when it arrives) at the right
+    // of the same line. the button used to sit beside the title, cutting it to half the card
+    const sub = document.createElement("div");
+    sub.className = "vods-sub";
+    sub.appendChild(date);
     text.appendChild(title);
-    text.appendChild(date);
+    text.appendChild(sub);
     meta.appendChild(text);
     card.appendChild(meta);
 
     return card;
   }
 
-  async _injectChapterBadges(cardRefs, channel) {
-    // one active popup at a time
-    let activePopup = null;
-    const closePopup = () => { activePopup?.remove(); activePopup = null; };
-    // one page-wide listener for the whole VODs page, replaced on each load. it used to be added on every
-    // load and never removed, each copy keeping that load's cards alive
-    if (this._closeChapterPopup) document.removeEventListener("click", this._closeChapterPopup, { capture: true });
-    this._closeChapterPopup = closePopup;
-    document.addEventListener("click", closePopup, { capture: true });
+  async _injectChapterBadges(cardRefs, channel, onGames) {
+    // one active popup at a time, across every page of cards (Load more adds more)
+    if (!this._closeChapterPopup) {
+      this._closeChapterPopup = () => {
+        this._activeChapterPopup?.remove();
+        this._activeChapterPopup = null;
+        this._chapterPopupOwner = null;
+      };
+      // one page-wide listener for the page's whole life: a click anywhere else closes it. not a click on the
+      // button that opened it (that button toggles it itself: closing here first made the second click reopen it)
+      // or inside the popup (its items close it as they open the chapter)
+      document.addEventListener("click", (e) => {
+        if (!this._activeChapterPopup) return;
+        if (this._activeChapterPopup.contains(e.target) || this._chapterPopupOwner?.contains(e.target)) return;
+        this._closeChapterPopup();
+      }, { capture: true });
+    }
+    const closePopup = this._closeChapterPopup;
 
-    await Promise.all(cardRefs.map(async ({ vodId, card, totalSeconds, meta: vodMeta }) => {
+    // login: the VOD's channel, where the cards mix channels (the Videos tab, videos-page.js)
+    await Promise.all(cardRefs.map(async ({ vodId, card, totalSeconds, meta: vodMeta, login }) => {
       try {
         const chapters = await fetchVodChapters(vodId);
         if (this.currentChannel !== channel) return;
         if (!chapters.length) return;
+        // the games played, searchable from the filter box
+        card.dataset.search = `${card.dataset.search || ""} ${chapters.map((c) => c.title || "").join(" ")}`.toLowerCase();
+        onGames?.();
 
         const meta = card.querySelector(".vods-meta");
         if (!meta) return;
@@ -432,7 +588,10 @@ export class VodsPage {
 
         badge.addEventListener("click", (e) => {
           e.stopPropagation(); // don't open the VOD
-          if (activePopup) { closePopup(); return; }
+          // a second click on the same button closes it; another card's button swaps it for its own
+          const mine = this._chapterPopupOwner === badge;
+          if (this._activeChapterPopup) closePopup();
+          if (mine) return;
 
           const popup = document.createElement("div");
           popup.className = "vod-chapters-popup";
@@ -456,13 +615,14 @@ export class VodsPage {
             item.addEventListener("click", (ev) => {
               ev.stopPropagation();
               closePopup();
-              this.onVodSelect(vodId, totalSeconds, this.currentChannel, Math.floor(ch.positionSec), vodMeta);
+              this.onVodSelect(vodId, totalSeconds, login || this.currentChannel, Math.floor(ch.positionSec), vodMeta);
             });
             popup.appendChild(item);
           });
 
           document.body.appendChild(popup);
-          activePopup = popup;
+          this._activeChapterPopup = popup;
+          this._chapterPopupOwner = badge;
 
           const r = badge.getBoundingClientRect();
           popup.style.left   = `${r.left}px`;
@@ -475,7 +635,7 @@ export class VodsPage {
           }
         });
 
-        meta.appendChild(badge);
+        (card.querySelector(".vods-sub") || meta).appendChild(badge);
       } catch (err) {
         console.warn(`[chapters] failed for VOD ${vodId}:`, err);
       }

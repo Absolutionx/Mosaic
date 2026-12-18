@@ -1,4 +1,4 @@
-import { smallAvatar, sizedImage } from "./format.js";
+import { smallAvatar, sizedImage, relativeDate } from "./format.js";
 import { getSetting, setSetting, notificationAllowed, notificationOptions } from "./settings.js";
 // channels sidebar: followed channels (live + offline) and a Live Channels list. data via
 // Rust-proxied Helix (followed, streams-for-users, users-info, top-live), since api.twitch.tv
@@ -15,7 +15,7 @@ import { startLivePreview, stopLivePreview } from "./live-preview.js";
 const REFRESH_INTERVAL_MS = 60_000;
 const COLLAPSED_LIVE_COUNT = 8;
 // max rows in the "Live Channels" (top live) sidebar section
-// Live Channels count: Settings > Sidebar (liveChannelsCount)
+// Live Channels count: Settings > Sidebar (liveChannelsCount; 0 = all, -1 = none)
 
 // "2h 13m" / "45m" since an ISO start time, for the hover preview. "" if unknown
 function previewUptime(startedAt) {
@@ -27,7 +27,10 @@ function previewUptime(startedAt) {
 }
 
 export class ChannelsSidebar {
-  constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect }) {
+  constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect, onOpenVideos }) {
+    this.onOpenVideos = onOpenVideos || null;
+    // an offline channel's newest past broadcast for its hover card: login -> { at, vod (null = none) }
+    this._latestVod = new Map();
     this.followedListEl = followedListEl;
     this.showMoreBtn = showMoreBtn;
     this.loginPromptEl = loginPromptEl;
@@ -191,6 +194,7 @@ export class ChannelsSidebar {
     const { followedRows, ids } = fetched;
     if (ids.length === 0) {
       this.followed = [];
+      this.followedReady = true; // the Videos tab can tell "none" from "not loaded yet"
       this.renderFollowed();
       return;
     }
@@ -223,6 +227,7 @@ export class ChannelsSidebar {
       console.error("Failed to load channel avatars:", usersResult.reason);
     }
 
+    this.followedReady = true;
     this.followed = followedRows
       .map((r) => {
         const live = liveById.get(r.broadcaster_id);
@@ -421,6 +426,14 @@ export class ChannelsSidebar {
   }
 
   async refreshTopLive() {
+    // "None" (-1): the section goes and nothing is fetched, for people who only want who they follow (issue #5)
+    const none = Number(getSetting("liveChannelsCount")) === -1;
+    document.getElementById("top-live-section-title")?.toggleAttribute("hidden", none);
+    if (none) {
+      this._hidePreview();
+      this.topLiveListEl.innerHTML = "";
+      return;
+    }
     let rows = [];
     try {
       rows = JSON.parse(await feedInvoke("get_top_live_streams"));
@@ -763,8 +776,9 @@ export class ChannelsSidebar {
         ? [ch.name || ch.login, ch.live ? ch.game : "Offline"].filter(Boolean).join(" · ")
         : "";
     });
-    // hover preview card (live channels only), see _showPreview
-    if (ch.live) {
+    // hover preview card, see _showPreview: live channels, and an offline followed Twitch channel's latest
+    // past broadcast (Settings > Sidebar > Latest video when offline; issue #5)
+    if (ch.live || (opts.showNotifyToggle && ch.platform !== "kick")) {
       btn.addEventListener("mouseenter", () => this._schedulePreview(btn, ch));
       btn.addEventListener("mouseleave", () => this._hidePreview());
       btn.addEventListener("mousedown", () => this._hidePreview());
@@ -845,6 +859,23 @@ export class ChannelsSidebar {
       this.openNotifyMenu(notifyBtn, ch);
     });
     row.appendChild(notifyBtn);
+
+    // Videos: straight to the channel's past broadcasts, shown over the viewer count while the row is hovered
+    // (Settings > Sidebar > Videos button; issue #5). a sibling of the row's button for the same reason as the bell
+    if (this.onOpenVideos && getSetting("sidebarVideosBtn")) {
+      const videosBtn = document.createElement("button");
+      videosBtn.type = "button";
+      videosBtn.className = "sidebar-videos-btn";
+      videosBtn.title = `Past broadcasts of ${ch.name || ch.login}`;
+      videosBtn.setAttribute("aria-label", videosBtn.title);
+      videosBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg>';
+      videosBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._hidePreview();
+        this.onOpenVideos(ch.login);
+      });
+      row.insertBefore(videosBtn, notifyBtn);
+    }
 
     return row;
   }
@@ -1112,6 +1143,12 @@ export class ChannelsSidebar {
   // Channels for Home's MultiView launcher: followed Twitch channels that are live right now and that you
   // either favorited or turned "Notify when live" on for (the bell). Favorites first, then by viewers, so
   // when more are live than MultiView holds, favorites fill it first. Empty in Kick mode (both are Twitch-only)
+  // every live channel you follow (Home's "Only channels you follow"), most viewers first
+  getLiveFollowed() {
+    if (isKick()) return [];
+    return this.followed.filter((ch) => ch.live).sort((a, b) => (b.viewers || 0) - (a.viewers || 0));
+  }
+
   getLiveFavorites() {
     if (isKick()) return [];
     return this.followed
@@ -1154,12 +1191,37 @@ export class ChannelsSidebar {
 
   _hidePreview() {
     clearTimeout(this._previewTimer);
+    this._previewFor = null;
     stopLivePreview();
     if (this._previewEl) this._previewEl.style.display = "none";
   }
 
-  _showPreview(row, ch) {
+  // newest past broadcast of an offline channel, cached for 10 minutes (one Helix lookup per channel). null = none
+  async _fetchLatestVod(login) {
+    const hit = this._latestVod.get(login);
+    if (hit && Date.now() - hit.at < 600_000) return hit.vod;
+    let vod = null;
+    try {
+      const res = JSON.parse(await invoke("get_videos_for_login", { login, after: null }));
+      vod = (Array.isArray(res) ? res : res?.data || [])[0] || null;
+    } catch { return null; } // not cached: try again on the next hover
+    this._latestVod.set(login, { at: Date.now(), vod });
+    return vod;
+  }
+
+  async _showOfflinePreview(row, ch) {
+    if (!getSetting("offlineHoverVod")) return;
+    const login = ch.login;
+    this._previewFor = login;
+    const vod = await this._fetchLatestVod(login);
+    // still hovering this row? (moving away hides the card and clears _previewFor)
+    if (this._previewFor !== login || !row.isConnected || !row.matches(":hover")) return;
+    this._showPreview(row, ch, vod || { none: true });
+  }
+
+  _showPreview(row, ch, offlineVod = null) {
     if (!row.isConnected) return;
+    if (!ch.live && !offlineVod) { this._showOfflinePreview(row, ch); return; }
     if (!this._previewEl) {
       this._previewEl = document.createElement("div");
       this._previewEl.className = "sidebar-preview";
@@ -1170,6 +1232,11 @@ export class ChannelsSidebar {
     }
     const el = this._previewEl;
     el.innerHTML = "";
+    if (offlineVod) {
+      this._fillOfflinePreview(el, ch, offlineVod);
+      this._placePreview(el, row);
+      return;
+    }
 
     // live thumbnail. Helix's URL is a {width}x{height} template; add a per-minute cache-buster so the
     // image is current instead of whatever the webview cached the first time
@@ -1219,8 +1286,71 @@ export class ChannelsSidebar {
       body.appendChild(game);
     }
     el.appendChild(body);
+    this._placePreview(el, row);
+  }
 
-    // place to the right of the row, vertically centered on it, kept inside the window
+  // an offline channel's card: its newest past broadcast (thumbnail, length, when), or a note that there are none
+  _fillOfflinePreview(el, ch, vod) {
+    if (!vod.none) {
+      const thumb = String(vod.thumbnail_url || "");
+      if (thumb && !thumb.includes("404_processing")) {
+        const media = document.createElement("div");
+        media.className = "sidebar-preview-media";
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = thumb.replace("%{width}", "440").replace("%{height}", "248");
+        img.onerror = () => media.remove();
+        media.appendChild(img);
+        const len = String(vod.duration || "").match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+        if (len && vod.duration) {
+          const h = +(len[1] || 0), m = +(len[2] || 0), s = +(len[3] || 0);
+          const badge = document.createElement("span");
+          badge.className = "sidebar-preview-vod-len";
+          badge.textContent = h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+          media.appendChild(badge);
+        }
+        el.appendChild(media);
+      }
+    }
+    const body = document.createElement("div");
+    body.className = "sidebar-preview-body";
+    const top = document.createElement("div");
+    top.className = "sidebar-preview-top";
+    const name = document.createElement("span");
+    name.className = "sidebar-preview-name";
+    name.textContent = ch.name || ch.login;
+    const state = document.createElement("span");
+    state.className = "sidebar-preview-viewers sidebar-preview-offline";
+    state.textContent = "Offline";
+    top.append(name, state);
+    body.appendChild(top);
+    if (vod.none) {
+      const none = document.createElement("div");
+      none.className = "sidebar-preview-game";
+      none.textContent = "No past broadcasts";
+      body.appendChild(none);
+    } else {
+      if (vod.title) {
+        const title = document.createElement("div");
+        title.className = "sidebar-preview-title";
+        title.textContent = vod.title;
+        body.appendChild(title);
+      }
+      const when = vod.created_at ? relativeDate(vod.created_at) : "";
+      const at = vod.created_at ? new Date(vod.created_at) : null;
+      const meta = document.createElement("div");
+      meta.className = "sidebar-preview-game";
+      const date = at && !Number.isNaN(at.getTime())
+        ? at.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+        : "";
+      meta.textContent = ["Latest video", when && `streamed ${when}`, date].filter(Boolean).join(" · ");
+      body.appendChild(meta);
+    }
+    el.appendChild(body);
+  }
+
+  // place to the right of the row, vertically centered on it, kept inside the window
+  _placePreview(el, row) {
     el.style.display = "block";
     const r = row.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;

@@ -36,13 +36,18 @@ const RPG_GAME_NAMES = [
   "Genshin Impact",
 ];
 
+// Settings > Home > Only channels you follow: Home shows nothing recommended (no top-streams carousel, no
+// recommended or category rows), for people who only care about who they follow (issue #5)
+const followedOnly = () => !!getSetting("homeFollowedOnly") && !isKick();
+
 export class HomeFeed {
-  constructor({ containerEl, onChannelSelect, onVodResume, getLiveFavorites, getLiveLogins, onOpenMultiView }) {
+  constructor({ containerEl, onChannelSelect, onVodResume, getLiveFavorites, getLiveFollowed, getLiveLogins, onOpenMultiView }) {
     this.containerEl = containerEl;
     this.onChannelSelect = onChannelSelect || (() => {});
     this.onVodResume = onVodResume || (() => {});
     // MultiView launcher (top of Home, replaces the carousel when favorites are live), see buildMultiViewLauncher
     this.getLiveFavorites = getLiveFavorites || (() => []);
+    this.getLiveFollowed = getLiveFollowed || (() => []);
     this.getLiveLogins = getLiveLogins || (() => new Set());
     this.onOpenMultiView = onOpenMultiView || (() => {});
     this._mvExcluded = new Set();   // favorites unticked in the launcher (kept across refreshes)
@@ -59,7 +64,10 @@ export class HomeFeed {
     this.videoFrameEl = document.getElementById("video-frame");
     // re-render when a channel is hidden/unhidden so it drops out of / returns to the feed live
     window.addEventListener("mosaic:live-favorites-changed", () => {
-      if (this.loaded && this.topLive && this.containerEl.style.display !== "none") this._refreshLauncher();
+      if (!this.loaded || !this.topLive || this.containerEl.style.display === "none") return;
+      // followed-only Home lists live follows, which this event is about: redraw the whole feed
+      if (followedOnly()) this.render();
+      else this._refreshLauncher();
     });
     onHiddenChange(() => {
       if (this.loaded && this.containerEl.style.display !== "none") this._loadContinue().then(() => this.render());
@@ -127,7 +135,8 @@ export class HomeFeed {
     // rows below the grid are platform-shaped: Twitch keeps its hand-picked RPGs row (exact
     // Helix names), Kick builds rows from whatever's biggest now (a Twitch game list resolved
     // to nothing on Kick)
-    const [topLive, extraRows] = await Promise.all([
+    // Settings > Home > Only channels you follow: none of the recommended streams are shown, so none are fetched
+    const [topLive, extraRows] = followedOnly() ? [[], []] : await Promise.all([
       this.fetchTopLive(),
       isKick()
         ? this.fetchKickCategoryRows()
@@ -399,6 +408,15 @@ export class HomeFeed {
     if (this.continueItems.length > 0 && getSetting("homeContinueRow")) {
       this.containerEl.appendChild(this.buildContinueSection());
     }
+    // Settings > Home > Only channels you follow (issue #5): the live channels you follow take the place of the
+    // recommended grid and the category rows
+    if (followedOnly()) {
+      const live = this._liveFollowedStreams();
+      this.containerEl.appendChild(live.length
+        ? this.buildSection("Live channels you follow", live, GRID_COLLAPSED_COUNT, "grid-expanded-followed")
+        : this._emptyFollowedNote());
+      return;
+    }
     if (getSetting("homeRecommendedRow")) {
       this.containerEl.appendChild(
         this.buildSection(
@@ -415,6 +433,32 @@ export class HomeFeed {
         this.buildSection(row.title, row.streams, GRID_COLLAPSED_COUNT, `grid-expanded-${row.key}`)
       );
     }
+  }
+
+  // the sidebar's live follows, shaped like the Helix streams the grid cards are built from
+  _liveFollowedStreams() {
+    let list = [];
+    try { list = this.getLiveFollowed() || []; } catch { list = []; }
+    return list.filter((c) => !isHidden(c.login)).map((c) => {
+      if (c.avatar && !this.avatars.has(c.id)) this.avatars.set(c.id, c.avatar);
+      return {
+        user_id: c.id, user_login: c.login, user_name: c.name || c.login, title: c.title || "",
+        viewer_count: c.viewers || 0, game_name: c.game || "", thumbnail_url: c.thumbnail || "", tags: [],
+      };
+    });
+  }
+
+  _emptyFollowedNote() {
+    const section = document.createElement("div");
+    section.className = "home-section";
+    const head = document.createElement("div");
+    head.className = "home-section-title";
+    head.textContent = "Live channels you follow";
+    const note = document.createElement("p");
+    note.className = "home-followed-empty";
+    note.textContent = "None of the channels you follow are live right now.";
+    section.append(head, note);
+    return section;
   }
 
   _liveFavorites() {

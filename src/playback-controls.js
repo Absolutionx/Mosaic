@@ -226,13 +226,50 @@ export class PlaybackControls {
   bindEvents() {
     // bound to videoFrame (parent of both #video-region and .controls-bar), not just videoRegion: binding to videoRegion alone made moving onto the controls bar count as leaving, firing hideControls() with the cursor on the seek bar
     this.videoFrame.addEventListener("mousemove", () => this.showControls());
-    this.videoFrame.addEventListener("mouseleave", () => this.hideControls());
+    this.videoFrame.addEventListener("mouseleave", (e) => {
+      // leaving upward into theater mode's window-drag strip (the top 18px, which the page doesn't get pointer events
+      // for) isn't leaving the player: overshooting the back button by a few pixels hid it on the way there. the
+      // usual 2 s timer still hides everything if the pointer stays up there
+      if (e.clientY <= 20 && document.getElementById("app")?.classList.contains("theater-mode")) return;
+      this.hideControls();
+    });
 
     this.playPauseBtn.addEventListener("click", () => this.togglePause());
-    // clicking the video intentionally does NOT toggle pause: live has no meaningful pause (it just
-    // freezes on the last frame while the broadcast continues), so accidental clicks are a nuisance.
-    // the controls-bar button covers the rare intentional case
     this.centerPlayBtn.addEventListener("click", () => this.togglePause());
+
+    // clicking the picture itself pauses, per Settings > Player (issue #5). VODs only by default: live has no
+    // meaningful pause (it freezes on the last frame while the broadcast goes on), so a stray click there was a
+    // nuisance. only a click on the video or the bare region counts, never one on a button or overlay over it
+    this.videoRegion.addEventListener("click", (e) => {
+      if (e.button !== 0 || (e.target !== this.videoEl && e.target !== this.videoRegion)) return;
+      const mode = getSetting("clickToPause");
+      if (mode === "off" || (mode !== "always" && !this.isVod)) return;
+      if (this.videoRegionEl?.classList.contains("in-pip")) return;
+      this.togglePause();
+    });
+
+    // the mouse wheel over the player changes the volume, per Settings > Player (off by default, since it would
+    // also catch scrolling the page; "Theater only" is for when the page has nothing else to scroll). 5% a notch,
+    // through the same path as the slider, so the slider and the channel's remembered volume follow
+    this.videoFrame.addEventListener("wheel", (e) => {
+      const mode = getSetting("wheelVolume");
+      if (mode === "off" || !e.deltaY || e.ctrlKey) return;
+      if (mode === "theater" && !document.getElementById("app")?.classList.contains("theater-mode")) return;
+      if (e.target.closest?.("input, textarea, select, [role='menu'], .controls-menu")) return;
+      e.preventDefault();
+      // 5% a notch: a mouse notch is 100px of deltaY (a fast flick sends several notches in one event, which
+      // counted as one), and a trackpad's small deltas add up until they make a notch
+      const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+      this._wheelAcc = (this._wheelAcc || 0) + px;
+      const notches = Math.trunc(this._wheelAcc / 100);
+      if (!notches) return;
+      this._wheelAcc -= notches * 100;
+      const now = this.isMuted ? 0 : Math.round(this.videoEl.volume * 100);
+      const next = Math.min(100, Math.max(0, now - notches * 5));
+      this.setVolume(next);
+      this._rememberChannelVolume(next);
+      this.showControls();
+    }, { passive: false });
 
     this.muteBtn.addEventListener("click", () => this.toggleMute());
 
@@ -323,6 +360,7 @@ export class PlaybackControls {
     // macOS native-HLS live path: live m3u8 via hls.js instead of the MSE relay, but all of start()'s control/UI setup is identical, which is why this must go THROUGH start() (going around it left PiP, the overlay, and cursor auto-hide uninitialized)
     this._nativeHlsLive = Boolean(opts.nativeHlsLive);
     this.active = true;
+    this.videoFrame.classList.add("has-stream"); // something is playing (styles.css: where Show chat goes)
     // clear the quality cache on a channel switch so the new channel re-probes. keep it for
     // same-channel calls (a quality switch restarts the stream but the available qualities don't
     // change). also exit auto mode on a real switch; keep it for same-channel step restarts
@@ -435,6 +473,7 @@ export class PlaybackControls {
   startKick(channel, url) {
     sleepTimerNewSession(false); // Kick here is always live
     this.active = true;
+    this.videoFrame.classList.add("has-stream");
     this._applyChannelVolume(channel);
     this._resetCatchUp();
     // Kick has no audio-only rendition: make sure the Audio only panel isn't left up from a Twitch stream
@@ -818,7 +857,7 @@ export class PlaybackControls {
         <svg class="docpip-vol-icon" viewBox="0 0 24 24" width="16" height="16"><path d="M3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/></svg>
         <svg class="docpip-mute-icon" viewBox="0 0 24 24" width="16" height="16" style="display:none"><path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4-2.7-2.7z" fill="currentColor"/></svg>
       </button>
-      <input class="docpip-volume volume-slider" type="range" min="0" max="130" title="Volume" />
+      <input class="docpip-volume volume-slider" type="range" min="0" max="100" title="Volume" />
     `;
     doc.body.appendChild(bar);
 
@@ -872,7 +911,7 @@ export class PlaybackControls {
     if (!this._pipEls) return;
     this._pipEls.volIcon.style.display = muted ? "none" : "block";
     this._pipEls.muteIcon.style.display = muted ? "block" : "none";
-    // tooltip carries the actual level, not just "Volume". the slider runs 0-130 (above 100 is boost), so the percentage is the raw value. keeps the tooltip truthful for drags on either slider and for mute toggles
+    // tooltip carries the actual level, not just "Volume". the slider runs 0-100, so the percentage is the raw value. keeps the tooltip truthful for drags on either slider and for mute toggles
     this._pipEls.slider.title = muted
       ? "Muted"
       : `${Math.round(Number(this._pipEls.slider.value))}%`;
@@ -921,6 +960,7 @@ export class PlaybackControls {
       document.exitPictureInPicture().catch(() => {});
     }
     this.active = false;
+    this.videoFrame.classList.remove("has-stream");
     if (this.progressInterval) {
       clearInterval(this.progressInterval);
       this.progressInterval = null;
@@ -1979,7 +2019,11 @@ export class PlaybackControls {
     if (!this.active) return;
     this.videoFrame.classList.add("controls-visible");
     if (this.hideTimer) clearTimeout(this.hideTimer);
-    this.hideTimer = setTimeout(() => this.hideControls(), HIDE_DELAY_MS);
+    this.hideTimer = setTimeout(() => {
+      // the pointer resting on theater mode's back button or Show chat keeps them (and the controls) up
+      if (this.videoFrame.querySelector(".exit-theater-btn:hover, .show-chat-btn:hover")) { this.showControls(); return; }
+      this.hideControls();
+    }, HIDE_DELAY_MS);
   }
 
   hideControls() {
@@ -2056,11 +2100,14 @@ export class PlaybackControls {
     }, 400);
   }
 
-  // volume is 0 to 130, matching the slider. HTMLMediaElement.volume only accepts 0..1, so values above 100 (the old mpv --volume-max=130 boost) clamp to 100, the web <video> has no equivalent of mpv's amplification past unity
+  // volume is 0 to 100, matching the slider. it used to run to 130 (the old mpv --volume-max=130 boost), but the
+  // web <video> can't amplify past 100, so the top quarter of the slider did nothing and scrolling up stopped
+  // at 100 three quarters of the way along (issue #5)
   setVolume(volume) {
     const clamped = Math.min(100, Math.max(0, volume));
+    volume = clamped;
     this.videoEl.volume = clamped / 100;
-    // mirror the raw (pre-clamp) value onto both sliders so the main and Document PiP volume UIs agree whichever was dragged, assigning .value doesn't re-fire 'input', so no feedback loop
+    // the same value onto both sliders so the main and Document PiP volume UIs agree whichever was dragged, assigning .value doesn't re-fire 'input', so no feedback loop
     this.volumeSlider.value = volume;
     if (this._pipEls) {
       this._pipEls.slider.value = volume;

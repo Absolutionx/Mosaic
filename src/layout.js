@@ -4,7 +4,7 @@
 
 import { getCurrentWindow, currentMonitor } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { session } from "./session.js";
+import { session, onSessionViewChange } from "./session.js";
 import { resyncChannelInfoBarVisibility } from "./channel-info-bar.js";
 import { showAppToast } from "./app-toast.js";
 import { getSetting, onSettingChange } from "./settings.js";
@@ -16,10 +16,11 @@ const theaterBtn = document.getElementById("theater-btn");
 const fullscreenBtn = document.getElementById("fullscreen-btn");
 const homeTab = document.getElementById("home-tab");
 const browseTab = document.getElementById("browse-tab");
+const videosTab = document.getElementById("videos-tab");
 const backToStreamBtn = document.getElementById("back-to-stream-btn");
 const backToStreamLabel = document.getElementById("back-to-stream-label");
 
-let homeFeed, browsePage, vodsPage;
+let homeFeed, browsePage, vodsPage, videosPage;
 
 // injected as a getter, not imported, since playbackControls' callbacks reach back into
 // layout (a cycle)
@@ -27,16 +28,33 @@ let getCurrentChannel = () => "";
 // mini-player hooks, injected from main.js (avoids a layout <-> mini-player import cycle)
 let miniPlayerOn = () => {};
 let miniPlayerOff = () => {};
+let offlineViewOff = () => {};
 
 // must run before any nav tab can be clicked
 export function initLayout(deps) {
   homeFeed = deps.homeFeed;
   browsePage = deps.browsePage;
   vodsPage = deps.vodsPage;
+  videosPage = deps.videosPage;
   getCurrentChannel = deps.getCurrentChannel;
   if (deps.miniPlayerOn) miniPlayerOn = deps.miniPlayerOn;
   if (deps.miniPlayerOff) miniPlayerOff = deps.miniPlayerOff;
+  if (deps.offlineViewOff) offlineViewOff = deps.offlineViewOff;
 }
+
+// ---- Chat beside pages ----
+// on Home, Browse, Videos and a channel's videos there's nothing for chat to go with, so it's hidden and the page
+// gets the room. while a stream or VOD plays in the mini-player, Settings > Chat > Chat on other pages can keep it.
+// its own class, so the collapse you chose (chat-collapsed, remembered with Remember my layout) is untouched and
+// comes back with the player
+function syncPageChat() {
+  const watching = session.intendedChannel !== null;
+  const hide = session.pageVisible && !(watching && getSetting("chatOnPages") === "keep");
+  appEl.classList.toggle("chat-page-hidden", hide);
+}
+onSessionViewChange(syncPageChat);
+onSettingChange((id) => { if (id === "chatOnPages") syncPageChat(); });
+queueMicrotask(syncPageChat);
 
 // ---- Remember my layout (Settings > Player, off by default) ----
 // with it on, the chat panel stays collapsed or open as you left it, full screen (F11) comes
@@ -94,10 +112,22 @@ let _headerAutoCollapsedByTheater = false;
 
 export function switchPage(page) {
   if (page === session.lastActivePage && session.pageVisible) return;
+  offlineViewOff(); // an offline channel's past broadcasts (main.js) don't stay under the page
+  // where the channel videos page's Back button goes: the page you came from, or the stream you were watching
+  if (page === "vods" && !(session.lastActivePage === "vods" && session.pageVisible)) {
+    session.vodsReturnTo = session.pageVisible ? session.lastActivePage : "player";
+  }
+  // each page's hide() puts the video frame back, so the one being shown goes last
+  if (page !== "videos") videosPage?.hide();
   if (page === "browse") {
     homeFeed.hide();
     vodsPage.hide();
     browsePage.show();
+  } else if (page === "videos") {
+    homeFeed.hide();
+    browsePage.hide();
+    vodsPage.hide();
+    videosPage.show();
   } else if (page === "vods") {
     homeFeed.hide();
     browsePage.hide();
@@ -113,6 +143,7 @@ export function switchPage(page) {
   session.pageVisible = true;
   homeTab.classList.toggle("nav-tab-active", page === "home");
   browseTab.classList.toggle("nav-tab-active", page === "browse");
+  videosTab?.classList.toggle("nav-tab-active", page === "videos");
   // theater mode collapses the sidebar for video width, pointless once Home/Browse covers
   // the video (it just cuts off the channel list). only worth it while playing
   if (session.playing) setTheaterMode(false);
@@ -145,7 +176,8 @@ export function setTheaterMode(on) {
   // auto-hide the top bar when the sidebar enters theater mode, and restore on exit, but
   // ONLY if theater collapsed it. the flag keeps a manual collapse winning
   if (on) {
-    if (!appEl.classList.contains("header-collapsed")) {
+    // Settings > Player > Top bar in theater mode: Keep leaves the navigation where it is (issue #5)
+    if (getSetting("theaterTopBar") !== "keep" && !appEl.classList.contains("header-collapsed")) {
       appEl.classList.add("header-collapsed");
       _headerAutoCollapsedByTheater = true;
     }
@@ -197,7 +229,7 @@ function applyFullscreenUi(on) {
   appEl.classList.add("fs-switching"); // styles.css: no grid transition while the window changes size
   appEl.classList.toggle("app-fullscreen", on);
   fullscreenBtn.classList.toggle("is-fullscreen", on);
-  fullscreenBtn.title = on ? "Exit Fullscreen" : "Fullscreen";
+  fullscreenBtn.title = on ? "Exit Fullscreen (F)" : "Fullscreen (F)";
   clearTimeout(_fsSnapTimer);
   _fsSnapTimer = setTimeout(() => appEl.classList.remove("fs-switching"), 300);
 }
@@ -321,6 +353,42 @@ export async function fixFullscreenSurface() {
   }
 }
 
+// a maximized window (not full screen) has to fit its monitor's work area, the part the taskbar doesn't
+// cover. Windows can leave it sized for another monitor: moved while maximized from a screen without a
+// taskbar to one with, it kept the first screen's full height and its bottom (the player controls in
+// theater mode) sat under the taskbar (issue #5). maximizing again sizes it for the monitor it's on now.
+// only a window larger than the work area counts (an auto-hide taskbar leaves it 1px smaller, on purpose)
+let _fitLastRepair = 0;
+let _fitTimer = null;
+export async function fixMaximizedFit() {
+  if (_fsBusy || isFullscreen || windowFs) return false;
+  if (Date.now() - _fitLastRepair < 4000) return false;
+  try {
+    if (!(await appWindow.isMaximized()) || (await appWindow.isFullscreen())) return false;
+    const mon = await currentMonitor();
+    if (!mon?.workArea) return false;
+    // the client area: a maximized window's outer rect hangs past the screen by its invisible resize border on
+    // Windows, so outerSize is always larger and would "repair" forever. tao fits the client to the work area
+    const size = await appWindow.innerSize();
+    const work = mon.workArea.size;
+    if (size.width - work.width <= 4 && size.height - work.height <= 4) return false;
+    _fitLastRepair = Date.now();
+    console.log(`[maximize] window ${size.width}x${size.height} is larger than the work area ${work.width}x${work.height}; maximizing again`);
+    await appWindow.unmaximize();
+    await appWindow.maximize();
+    return true;
+  } catch (err) {
+    console.warn("[maximize] fit check failed:", err);
+    return false;
+  }
+}
+const scheduleFitCheck = () => {
+  clearTimeout(_fitTimer);
+  _fitTimer = setTimeout(fixMaximizedFit, 700); // once a move or resize settles
+};
+appWindow.onMoved(scheduleFitCheck);
+appWindow.onScaleChanged(scheduleFitCheck);
+
 // keeps isFullscreen and the button icon honest when fullscreen changes bypass
 // toggleFullscreen() (an OS shortcut). onResized reliably fires on those transitions.
 // a toggle of our own also resizes the window: those are skipped, and so is a
@@ -329,6 +397,7 @@ let _fsSettleTimer = null;
 let _fsLastRepair = 0;
 appWindow.onResized(async () => {
   if (_fsBusy) return;
+  scheduleFitCheck();
   const gen = _fsGen;
   try {
     const actual = await appWindow.isFullscreen();

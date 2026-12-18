@@ -169,7 +169,7 @@ export const CUSTOM_PARTS = [
     ["stream-cards", "Stream cards", ".home-grid-card, .home-carousel-card, .home-continue-card", "box"],
     ["show-more", "Show more", ".home-show-more", "btn"],
     ["section-titles", "Section titles", ".home-section-title, .browse-page-title, .browse-category-title", ["text", "size"]],
-    ["page", "Page background", "#home-feed, #browse-page, #vods-page", ["bg", "text", "accent"]],
+    ["page", "Page background", "#home-feed, #browse-page, #vods-page, #videos-page", ["bg", "text", "accent"]],
   ]),
   ...P("Browse & videos", [
     ["browse-search", "Category search", ".browse-search-wrap", "box"],

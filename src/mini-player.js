@@ -10,8 +10,8 @@
 // and the CSS for that class forces the frame visible + floating with !important, which beats the
 // inline style the pages set. Deactivating removes the class and the inline style takes over again.
 //
-// Controls: drag to move, an expand button and a click both return to the full stream, an X closes
-// the preview for the current browsing session (until you return to the stream and leave again).
+// Controls: drag to move, an expand button and a click both return to the full stream, an X stops the
+// stream (the same as the header's Stop button) and closes the preview.
 
 import { session } from "./session.js";
 
@@ -21,6 +21,7 @@ let appEl = null;
 let frameEl = null;      // #video-frame — the element we relocate
 let overlayEl = null;    // our controls overlay layered on top of the frame while floating
 let onExpand = null;     // callback to return to the full stream (wired from main.js)
+let onStop = null;       // callback to stop playback (main.js's stopPlayback, without changing page)
 let active = false;
 let closedThisSession = false; // user hit X; stay closed until next full-stream visit
 
@@ -52,7 +53,7 @@ function ensureOverlay() {
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
       </button>
       <div class="mini-player-drag" title="Drag to move"></div>
-      <button class="mini-player-btn mini-player-close" title="Close preview" aria-label="Close preview">
+      <button class="mini-player-btn mini-player-close" title="Stop and close" aria-label="Stop and close">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
@@ -147,8 +148,10 @@ export function deactivateMiniPlayer() {
   if (overlayEl && overlayEl.parentElement) overlayEl.remove();
 }
 
-// X on the preview: dismiss it for this browsing session. Reappears next time you leave the stream.
+// X on the preview stops the stream: hiding it left the stream playing (and audible) with no way to stop
+// it short of going back to it (issue #5). stopPlayback also takes the preview down
 function closePreview() {
+  if (typeof onStop === "function") { onStop(); return; }
   closedThisSession = true;
   deactivateMiniPlayer();
 }
@@ -165,10 +168,11 @@ export function resetMiniPlayerDismissal() {
   closedThisSession = false;
 }
 
-export function initMiniPlayer({ expandToStream } = {}) {
+export function initMiniPlayer({ expandToStream, stop } = {}) {
   appEl = document.getElementById("app");
   frameEl = document.getElementById("video-frame");
   onExpand = expandToStream;
+  onStop = stop;
   // keep the box on-screen if the window is resized while it's floating
   window.addEventListener("resize", () => {
     if (!active || !frameEl) return;

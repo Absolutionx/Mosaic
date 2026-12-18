@@ -59,8 +59,9 @@
           <span class="mosaic-brand-name">Mosaic</span>
         </div>
         <div class="nav-tabs">
-          <button id="home-tab" class="nav-tab nav-tab-active">Home</button>
-          <button id="browse-tab" class="nav-tab">Browse</button>
+          <button id="home-tab" class="nav-tab nav-tab-active" title="Live channels you follow and picks for you">Home</button>
+          <button id="browse-tab" class="nav-tab" title="Categories and live channels across Twitch">Browse</button>
+          <button id="videos-tab" class="nav-tab" title="New videos from the channels you follow">Videos</button>
           <button id="multiview-tab" class="nav-tab" title="Watch several streams at once">MultiView</button>
           <button id="drops-tab" class="nav-tab" title="Twitch Drops: your progress, claims and active campaigns">Drops</button>
         </div>
@@ -90,6 +91,10 @@
         <button id="update-btn" class="header-update-btn" style="display:none">Update</button>
         <!-- Shown when a newer streamlink exists (streamlink-update.js): streamlink is what blocks Twitch ads -->
         <button id="sl-update-btn" class="header-update-btn" style="display:none" aria-haspopup="dialog">Streamlink update</button>
+        <!-- a window too narrow for the search box (main.js fitHeaderLauncher): search from the command palette -->
+        <button id="header-search-btn" class="header-whispers-btn" title="Search channels (Ctrl+K)" aria-label="Search channels">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
         <button id="settings-open-btn" class="header-whispers-btn" title="Settings (Ctrl+,)">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -175,6 +180,7 @@
         <div id="home-feed"></div>
         <div id="browse-page"></div>
         <div id="vods-page"></div>
+        <div id="videos-page"></div>
         <div id="video-frame">
           <!--
             "Drops aren't counting" bar: its own space above #video-region,
@@ -192,6 +198,7 @@
               <svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             </button>
           </div>
+          <!-- with chat collapsed: brings it back (Settings > Chat > Collapsed chat; main.js) -->
           <div id="video-region">
             <!--
               In-DOM <video>, fed by MSE (live) or hls.js (VODs) - see
@@ -219,7 +226,7 @@
               embed, now just positioned HTML.
             -->
             <button id="center-play-btn" class="center-play-btn" title="Play" style="display:none">
-              <svg viewBox="0 0 24 24" width="32" height="32"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 5.6v12.8c0 .8.9 1.3 1.6.9l10-6.4c.6-.4.6-1.4 0-1.8l-10-6.4C7.9 4.3 7 4.8 7 5.6z" fill="currentColor"/></svg>
             </button>
             <div class="pip-placeholder" id="pip-placeholder">
               <svg viewBox="0 0 24 24" width="48" height="48"><rect x="2" y="4" width="20" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="12" y="11" width="8" height="6" rx="0.5" fill="currentColor"/></svg>
@@ -261,6 +268,13 @@
                  populated and shown by updateStreamInfoOverlay() in main.js.
                  Starts with .empty so it stays invisible until stream data
                  arrives. pointer-events:none keeps it non-interactive. -->
+            <!-- chat collapsed: bring it back, bottom right of the picture above the controls (main.js) -->
+            <button id="show-chat-btn" class="show-chat-btn" type="button" title="Show chat">Show chat</button>
+            <!-- theater mode: back to the normal layout (sidebar and top bar), left of the stream info inside the picture,
+                 coming and going with the player controls (main.js) -->
+            <button id="exit-theater-btn" class="exit-theater-btn" type="button" title="Exit theater mode (T)" aria-label="Exit theater mode">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
             <div id="stream-info-overlay" class="stream-info-overlay empty">
               <img id="stream-info-avatar" class="stream-info-avatar" src="" alt="" />
               <div class="stream-info-text">
@@ -277,7 +291,7 @@
               </div>
             </div>
             <div id="controls-bar" class="controls-bar">
-              <button id="play-pause-btn" class="control-btn" title="Play/Pause">
+              <button id="play-pause-btn" class="control-btn" title="Play/Pause (Space or K)">
                 <svg id="play-icon" viewBox="0 0 24 24" width="20" height="20"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
                 <svg id="pause-icon" viewBox="0 0 24 24" width="20" height="20" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor"/></svg>
               </button>
@@ -295,18 +309,18 @@
               </div>
               <span id="time-display" class="time-display">live</span>
               <button id="live-btn" class="live-btn" title="Jump to live">Live</button>
-              <button id="mute-btn" class="control-btn" title="Mute/Unmute">
+              <button id="mute-btn" class="control-btn" title="Mute/Unmute (M)">
                 <svg id="volume-icon" viewBox="0 0 24 24" width="18" height="18"><path d="M3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/></svg>
                 <svg id="mute-icon" viewBox="0 0 24 24" width="18" height="18" style="display:none"><path d="M3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/><path d="M16 9l5 5M21 9l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               </button>
-              <input id="volume-slider" class="volume-slider" type="range" min="0" max="130" value="100" />
-              <button id="theater-btn" class="control-btn theater-btn" title="Theater Mode">
+              <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" value="100" />
+              <button id="theater-btn" class="control-btn theater-btn" title="Theater Mode (T)">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="2" y="5" width="20" height="14" rx="1.5" stroke="currentColor" stroke-width="1.5"/></svg>
               </button>
               <button id="pip-btn" class="control-btn pip-btn" title="Picture in Picture">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="2" y="4" width="20" height="16" rx="1.5" stroke="currentColor" stroke-width="1.5"/><rect x="12" y="11" width="8" height="6" rx="0.5" fill="currentColor"/></svg>
               </button>
-              <button id="fullscreen-btn" class="control-btn fullscreen-btn" title="Fullscreen">
+              <button id="fullscreen-btn" class="control-btn fullscreen-btn" title="Fullscreen (F)">
                 <svg id="fullscreen-enter-icon" viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <svg id="fullscreen-exit-icon" viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M9 3v3a2 2 0 0 1-2 2H4M15 3v3a2 2 0 0 0 2 2h3M9 21v-3a2 2 0 0 0-2-2H4M15 21v-3a2 2 0 0 1 2-2h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
@@ -363,6 +377,11 @@
           main.js, which handles the runtime "no stream" half CSS can't
           know.
         -->
+        <!-- chat collapsed with no stream in the player (an offline channel, a page, the mini-player): the player's own
+             Show chat button isn't there to press, so this one is, at the top right (main.js) -->
+        <button id="show-chat-fallback" class="show-chat-fallback" type="button" title="Show chat">Show chat</button>
+        <!-- an offline channel's past broadcasts, in the player's place (vods.js via main.js showOfflineView) -->
+        <div id="offline-view" class="offline-view"></div>
         <div id="channel-info-bar" class="channel-info-bar" style="display:none">
           <img id="channel-info-avatar" class="channel-info-avatar" src="" alt="" />
           <div class="channel-info-main">

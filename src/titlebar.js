@@ -40,7 +40,7 @@ function isVideoColumnBody(target, currentTarget) {
   // only in theater mode (outside it the header is the drag surface, and the column shows pages)
   if (!document.getElementById("app")?.classList.contains("theater-mode")) return true;
   // in theater mode: block drag on the actual video/controls/info, allow it on the empty surround
-  return !!target?.closest("#video-region, .controls-bar, .stream-info-overlay, #channel-info-bar, #home-feed, #browse-page, #vods-page");
+  return !!target?.closest("#video-region, .controls-bar, .stream-info-overlay, #channel-info-bar, #home-feed, #browse-page, #vods-page, #videos-page");
 }
 
 for (const el of dragEls) {
@@ -78,6 +78,8 @@ async function syncMaxIcon() {
   if (!maxBtn) return;
   let maxed = false;
   try { maxed = await win.isMaximized(); } catch { /* ignore */ }
+  // a maximized window can't be resized, so the edge grips go (styles.css): they showed resize cursors (issue #5)
+  document.body.classList.toggle("window-maximized", maxed);
   maxBtn.title = maxed ? "Restore" : "Maximize";
   maxBtn.innerHTML = maxed
     ? '<svg viewBox="0 0 12 12" width="11" height="11"><rect x="3.5" y="1.5" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1"/><rect x="1.5" y="3.5" width="6" height="6" fill="var(--m-surface, #14181f)" stroke="currentColor" stroke-width="1"/></svg>'

@@ -1,0 +1,327 @@
+// the Videos tab: new past broadcasts from every channel you follow (issue #5). two views, kept in Settings as
+// videosView: "list", one list newest first with the channel named on each card, or "channels", a section per
+// channel (newest first) with its latest few and a link to all of them. Twitch only: Helix has no "followed
+// videos", so the backend asks each followed channel for its newest (get_videos_for_users in helix.rs) and the
+// answer is kept for 10 minutes, or until Refresh
+
+import { invoke } from "@tauri-apps/api/core";
+import { VodsPage } from "./vods.js";
+import { getSetting, setSetting } from "./settings.js";
+import { isKick, onPlatformChange } from "./platform.js";
+import { isHidden } from "./hidden-channels.js";
+import { smallAvatar } from "./format.js";
+
+const PER_CHANNEL = 5;
+
+// "1h2m3s" (Helix's duration) in seconds
+const parseDuration = (d) => {
+  const m = String(d || "").match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  return m ? (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0)) : 0;
+};
+const STALE_MS = 10 * 60_000;
+const LIST_PAGE = 48;       // cards shown at a time in the single list
+const CHANNELS_PAGE = 16;   // channel sections shown at a time
+
+export class VideosPage {
+  // getFollowed: the sidebar's followed channels ({ id, login, name, avatar }); onOpenChannel(login): a channel's
+  // own past broadcasts page
+  // followedReady: whether the sidebar has its follow list yet (at startup it's still on its way)
+  // getFavorites: the sidebar's favorites in its order ({ login }), whose videos come first
+  constructor({ containerEl, videoFrameEl, getFollowed, getFavorites, followedReady, onVodSelect, onOpenChannel }) {
+    this.getFavorites = getFavorites || (() => []);
+    this.query = ""; // the streamer search box
+    this.followedReady = followedReady || (() => true);
+    this.containerEl = containerEl;
+    this.videoFrameEl = videoFrameEl;
+    this.getFollowed = getFollowed || (() => []);
+    this.onOpenChannel = onOpenChannel || (() => {});
+    // the cards themselves are the past-broadcasts page's (resume bars, hover video, download)
+    this.cards = new VodsPage({ containerEl: null, onVodSelect });
+    this.vods = null;        // last answer, newest first
+    this.loadedAt = 0;
+    this.loading = null;
+    this.progress = {};
+    this._pendingChapters = [];
+    // the sidebar re-renders whenever its list changes (and every minute): the first time the follow list
+    // arrives, load what was waiting for it
+    window.addEventListener("mosaic:live-favorites-changed", () => {
+      if (this.isShowing() && !this.vods && !this.loading && this.getFollowed().length) this.load();
+    });
+    // back on Twitch, the sidebar's list is Kick's until Twitch's arrives: the event above loads once it does
+    onPlatformChange(() => { if (this.isShowing()) this.render(); });
+  }
+
+  show() {
+    this.containerEl.style.display = "block";
+    if (this.videoFrameEl) this.videoFrameEl.style.display = "none";
+    if (!this.vods || Date.now() - this.loadedAt > STALE_MS) this.load();
+    else this.render();
+  }
+
+  hide() {
+    this.containerEl.style.display = "none";
+    if (this.videoFrameEl) this.videoFrameEl.style.display = "";
+  }
+
+  isShowing() { return this.containerEl.style.display === "block"; }
+
+  async load() {
+    if (this.loading) return this.loading;
+    const run = (async () => {
+      if (isKick() || !this.getFollowed().some((c) => /^\d+$/.test(String(c.id || "")))) { this.render(); return; }
+      this._renderShell("Loading videos from channels you follow…");
+      // Twitch ids only (a Kick follow's is "kick:<slug>")
+      const followed = this.getFollowed().filter((c) => /^\d+$/.test(String(c.id || "")) && !isHidden(c.login));
+      try {
+        const [res, progress] = await Promise.all([
+          invoke("get_videos_for_users", { userIds: followed.map((c) => c.id), perChannel: PER_CHANNEL }),
+          invoke("get_all_vod_progress").catch(() => ({})),
+        ]);
+        this.progress = progress || {};
+        const list = JSON.parse(res);
+        this.vods = (Array.isArray(list) ? list : [])
+          .filter((v) => v && v.id && !isHidden(v.user_login))
+          .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+        this.loadedAt = Date.now();
+      } catch (err) {
+        console.warn("[videos] load failed:", err);
+        if (!this.vods) { this._renderShell(`Couldn't load videos: ${String(err)}`); return; }
+      }
+      if (this.isShowing()) this.render();
+    })();
+    this.loading = run.finally(() => { this.loading = null; });
+    return this.loading;
+  }
+
+  // header: title, the two views, Refresh. note: a line in place of the content
+  _renderShell(note) {
+    const c = this.containerEl;
+    c.replaceChildren();
+    const head = document.createElement("div");
+    head.className = "videos-head";
+    const title = document.createElement("div");
+    title.className = "home-section-title videos-title";
+    title.textContent = "Videos from channels you follow";
+    const views = document.createElement("div");
+    views.className = "vods-clip-periods videos-views";
+    views.setAttribute("role", "group");
+    views.setAttribute("aria-label", "Show videos as");
+    const current = getSetting("videosView") === "channels" ? "channels" : "list";
+    for (const [id, label] of [["list", "Single list"], ["channels", "By channel"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "vods-clip-period" + (id === current ? " active" : "");
+      b.textContent = label;
+      b.setAttribute("aria-pressed", String(id === current));
+      b.addEventListener("click", () => {
+        if (getSetting("videosView") === id) return;
+        setSetting("videosView", id);
+        this.render();
+      });
+      views.appendChild(b);
+    }
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "vods-clip-period videos-refresh";
+    refresh.textContent = "Refresh";
+    refresh.disabled = Boolean(this.loading);
+    refresh.addEventListener("click", () => { this.loadedAt = 0; this.load(); });
+    // find a streamer: narrows the videos to channels whose name has what's typed
+    const search = document.createElement("input");
+    search.type = "search";
+    search.className = "vods-filter videos-search";
+    search.placeholder = "Search streamers";
+    search.setAttribute("aria-label", "Search streamers");
+    search.spellcheck = false;
+    search.value = this.query;
+    search.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // keep player shortcuts out of the box
+      if (e.key === "Escape" && search.value) { search.value = ""; search.dispatchEvent(new Event("input")); }
+    });
+    search.addEventListener("input", () => {
+      this.query = search.value;
+      this._renderBody();
+    });
+    head.append(title, search, views, refresh);
+    c.appendChild(head);
+    if (note) {
+      const n = document.createElement("div");
+      n.className = "videos-note";
+      n.textContent = note;
+      c.appendChild(n);
+    }
+    return c;
+  }
+
+  render() {
+    if (isKick()) { this._renderShell("The Videos tab is Twitch only for now. Switch the sidebar to Twitch to see videos from channels you follow."); return; }
+    if (!this.getFollowed().length) {
+      this._renderShell(this.followedReady() ? "Log in to Twitch (or follow some channels) to see their videos here." : "Loading videos from channels you follow…");
+      return;
+    }
+    if (!this.vods) { this._renderShell("Loading videos from channels you follow…"); return; }
+    if (!this._visible().length) { this._renderShell("No past broadcasts from the channels you follow."); return; }
+    this._renderShell(null);
+    this._renderBody();
+  }
+
+  // the cards under the header (redrawn as the search box changes, the header and its focus left alone)
+  _renderBody() {
+    if (!this.vods) return;
+    this.bodyEl?.remove();
+    const body = document.createElement("div");
+    body.className = "videos-body";
+    this.containerEl.appendChild(body);
+    this.bodyEl = body;
+    const words = this.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const names = new Map(this.getFollowed().map((f) => [String(f.login).toLowerCase(), String(f.name || "").toLowerCase()]));
+    const vods = this._visible().filter((v) => {
+      if (!words.length) return true;
+      const login = String(v.user_login || "").toLowerCase();
+      const hay = `${login} ${String(v.user_name || "").toLowerCase()} ${names.get(login) || ""}`;
+      return words.every((w) => hay.includes(w));
+    });
+    if (!vods.length) {
+      const n = document.createElement("div");
+      n.className = "videos-note";
+      n.textContent = words.length ? "No videos from a streamer by that name. Only channels you follow are searched." : "No past broadcasts from the channels you follow.";
+      body.appendChild(n);
+      return;
+    }
+    if (getSetting("videosView") === "channels") this._renderChannels(body, vods);
+    else this._renderList(body, vods);
+  }
+
+  // what's shown: not the recording of a stream that's still going (it had no preview yet and opened the stream as
+  // a VOD; the channel is live in the sidebar to watch instead). a recording counts as that stream's when it began
+  // within a quarter hour of the stream's start
+  _visible() {
+    const liveSince = new Map();
+    for (const c of this.getFollowed()) {
+      if (c.live && c.startedAt) liveSince.set(String(c.login).toLowerCase(), new Date(c.startedAt).getTime());
+    }
+    return this.vods.filter((v) => {
+      const since = liveSince.get(String(v.user_login || "").toLowerCase());
+      if (!since) return true;
+      const at = new Date(v.created_at).getTime();
+      return !(Number.isFinite(at) && at >= since - 15 * 60_000);
+    });
+  }
+
+  _card(vod, opts = { showChannel: true }) {
+    const card = this.cards._buildVodCard(vod, this.progress[vod.id], opts);
+    this._pendingChapters.push({ vodId: vod.id, card, totalSeconds: parseDuration(vod.duration), meta: this.cards._vodMeta(vod), login: vod.user_login });
+    return card;
+  }
+
+  // the Chapters buttons, as on a channel's own page: for the cards just drawn, landing as Twitch answers
+  _flushChapters() {
+    const refs = this._pendingChapters.splice(0);
+    if (refs.length) this.cards._injectChapterBadges(refs, null).catch(() => {});
+  }
+
+  // single list: your favorites' videos first (newest first), under their own heading, then everyone else's
+  _renderList(c, vods) {
+    const favs = new Set(this.getFavorites().map((f) => String(f.login).toLowerCase()));
+    const isFav = (v) => favs.has(String(v.user_login || "").toLowerCase());
+    const favVods = vods.filter(isFav);
+    if (favVods.length) {
+      const h = document.createElement("div");
+      h.className = "videos-group-title";
+      h.textContent = "Favorites";
+      c.appendChild(h);
+      this._renderGrid(c, favVods);
+      const rest = vods.filter((v) => !isFav(v));
+      if (!rest.length) return;
+      const h2 = document.createElement("div");
+      h2.className = "videos-group-title";
+      h2.textContent = "Everyone else";
+      c.appendChild(h2);
+      this._renderGrid(c, rest);
+      return;
+    }
+    this._renderGrid(c, vods);
+  }
+
+  _renderGrid(c, vods) {
+    const grid = document.createElement("div");
+    grid.className = "home-grid vods-grid";
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "vods-load-more";
+    more.textContent = "Show more";
+    let shown = 0;
+    const next = () => {
+      const page = vods.slice(shown, shown + LIST_PAGE);
+      for (const v of page) grid.appendChild(this._card(v));
+      this._flushChapters();
+      shown += page.length;
+      more.hidden = shown >= vods.length;
+    };
+    more.addEventListener("click", next);
+    c.append(grid, more);
+    next();
+  }
+
+  _renderChannels(c, vods) {
+    // channels in the order of their newest video (this.vods is newest first, so first sight wins)
+    const byLogin = new Map();
+    for (const v of vods) {
+      const key = String(v.user_login || "").toLowerCase();
+      if (!byLogin.has(key)) byLogin.set(key, []);
+      byLogin.get(key).push(v);
+    }
+    const followed = new Map(this.getFollowed().map((f) => [String(f.login).toLowerCase(), f]));
+    // favorites first, in the sidebar's order; then everyone else by newest video
+    const favOrder = new Map(this.getFavorites().map((f, i) => [String(f.login).toLowerCase(), i]));
+    const groups = [...byLogin.entries()].sort((a, b) => {
+      const fa = favOrder.has(a[0]) ? favOrder.get(a[0]) : Infinity;
+      const fb = favOrder.has(b[0]) ? favOrder.get(b[0]) : Infinity;
+      return fa === fb ? 0 : fa - fb;
+    });
+    const list = document.createElement("div");
+    list.className = "videos-channels";
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "vods-load-more";
+    more.textContent = "Show more channels";
+    let shown = 0;
+    const next = () => {
+      for (const [login, vods] of groups.slice(shown, shown + CHANNELS_PAGE)) {
+        const ch = followed.get(login);
+        const sec = document.createElement("section");
+        sec.className = "videos-channel";
+        const head = document.createElement("div");
+        head.className = "videos-channel-head";
+        const av = document.createElement("img");
+        av.className = "videos-channel-avatar";
+        av.alt = "";
+        av.loading = "lazy";
+        if (ch?.avatar) av.src = smallAvatar(ch.avatar); else av.hidden = true;
+        const name = document.createElement("span");
+        name.className = "videos-channel-name";
+        name.textContent = ch?.name || vods[0].user_name || login;
+        const all = document.createElement("button");
+        all.type = "button";
+        all.className = "videos-channel-all";
+        all.textContent = "All videos";
+        all.addEventListener("click", () => this.onOpenChannel(vods[0].user_login || login));
+        head.append(av, name, all);
+        const grid = document.createElement("div");
+        grid.className = "home-grid vods-grid";
+        for (const v of vods) {
+          const card = this._card(v, {});
+          grid.appendChild(card);
+        }
+        sec.append(head, grid);
+        list.appendChild(sec);
+      }
+      shown = Math.min(groups.length, shown + CHANNELS_PAGE);
+      more.hidden = shown >= groups.length;
+      this._flushChapters();
+    };
+    more.addEventListener("click", next);
+    c.append(list, more);
+    next();
+  }
+}
