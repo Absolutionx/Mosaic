@@ -1,4 +1,5 @@
 import { smallAvatar, sizedImage } from "./format.js";
+import { sizeThumb } from "./thumb-size.js";
 import { getSetting } from "./settings.js";
 import { fitFullRows, MAX_FIT } from "./grid-rows.js";
 // home feed (in #video-column when nothing plays): carousel, recommended grid, category
@@ -258,10 +259,8 @@ export class HomeFeed {
     const url = it.thumbnailUrl || "";
     // Helix hands back a "_404_processing" URL for VODs still transcoding, treat as no thumbnail
     if (url && !url.includes("404_processing")) {
-      thumb.src = url
-        .replace("%{width}", "440").replace("%{height}", "248")
-        .replace("{width}", "440").replace("{height}", "248");
       thumb.onerror = () => { thumb.removeAttribute("src"); thumb.classList.add("no-thumb"); };
+      sizeThumb(thumb, url);
     } else {
       thumb.classList.add("no-thumb");
     }
@@ -968,7 +967,7 @@ export class HomeFeed {
     const thumb = document.createElement("img");
     thumb.className = "home-grid-thumb";
     thumb.loading = "lazy"; thumb.decoding = "async";
-    thumb.src = thumbnailUrl(s.thumbnail_url, 320, 180);
+    if (s.thumbnail_url) sizeThumb(thumb, s.thumbnail_url); else thumb.src = blankAvatarDataUri();
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover

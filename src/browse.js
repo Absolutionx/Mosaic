@@ -1,4 +1,5 @@
-import { smallAvatar, sizedImage } from "./format.js";
+import { smallAvatar } from "./format.js";
+import { sizeThumb } from "./thumb-size.js";
 import { themedSelect } from "./themed-select.js";
 // browse/directory page (twitch.tv/directory-style): pills, a Categories/Live switcher,
 // search, sort, grid. routed through Rust like home.js/sidebar.js
@@ -915,7 +916,7 @@ export class BrowsePage {
     const art = document.createElement("img");
     art.className = "browse-game-art";
     art.loading = "lazy"; art.decoding = "async";
-    art.src = boxArtUrl(game.box_art_url, 188, 250);
+    if (game.box_art_url) sizeThumb(art, game.box_art_url, { tall: true }); else art.src = blankAvatarDataUri();
     art.alt = "";
     card.appendChild(art);
 
@@ -954,7 +955,7 @@ export class BrowsePage {
     const thumb = document.createElement("img");
     thumb.className = "home-grid-thumb";
     thumb.loading = "lazy"; thumb.decoding = "async";
-    thumb.src = thumbnailUrl(s.thumbnail_url, 320, 180);
+    if (s.thumbnail_url) sizeThumb(thumb, s.thumbnail_url); else thumb.src = blankAvatarDataUri();
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover
@@ -1036,18 +1037,6 @@ function dedupeGamesById(list) {
     seen.add(id);
     return true;
   });
-}
-
-// sized for the display's scaling, and works for search results too (their art URLs come with a tiny fixed
-// size baked in instead of a {width}x{height} template; see format.js sizedImage)
-function boxArtUrl(template, width, height) {
-  if (!template) return blankAvatarDataUri();
-  return sizedImage(template, width, height);
-}
-
-function thumbnailUrl(template, width, height) {
-  if (!template) return blankAvatarDataUri();
-  return sizedImage(template, width, height);
 }
 
 function formatViewerCount(n) {

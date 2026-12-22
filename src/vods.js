@@ -1,19 +1,14 @@
 // a channel's past broadcasts in a grid, played via the streamlink relay. get_videos_for_login
-// resolves login -> user_id internally; Helix thumbnail URLs use %{width}x%{height}
+// resolves login -> user_id internally; Helix thumbnail URLs use %{width}x%{height} (see thumb-size.js)
 // placeholders we substitute before use
 
 import { invoke } from "@tauri-apps/api/core";
 import { fetchVodChapters } from "./chapters.js";
 import { relativeDate } from "./format.js";
+import { sizeThumb } from "./thumb-size.js";
 import { openClipPlayer } from "./chat/chat-clips.js";
 import { openDownloadDialog } from "./vod-downloads.js";
 import { attachVodPreview, vodPreviewStart } from "./live-preview.js";
-
-function resolveThumbnailUrl(url, width = 440, height = 248) {
-  return url
-    .replace("%{width}", String(width))
-    .replace("%{height}", String(height));
-}
 
 function parseDuration(dur) {
   const h = (dur.match(/(\d+)h/) || [])[1] | 0;
@@ -469,8 +464,8 @@ export class VodsPage {
     if (isProcessing) {
       markNoThumb();
     } else {
-      thumb.src = resolveThumbnailUrl(thumbUrl);
       thumb.onerror = markNoThumb;
+      sizeThumb(thumb, thumbUrl);
     }
     thumbWrap.appendChild(thumb);
     // video on hover: from your saved spot, else a little way in. not for one still recording/processing
