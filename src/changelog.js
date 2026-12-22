@@ -4,6 +4,14 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.15.1",
+    items: [
+      { kind: "fixed", top: true, title: "Blurry thumbnails", desc: "Pictures stay sharp when you make the cards bigger." },
+      { kind: "fixed", title: "Videos tab flicker", desc: "Switching between Single list and By channel no longer makes the page jump." },
+      { kind: "fixed", title: "Removing a video from Continue", desc: "The X on a card in the Videos tab now removes it right away." },
+    ],
+  },
+  {
     version: "1.15.0",
     items: [
       { kind: "new", top: true, title: "Card size", desc: "Make the stream, video and category cards bigger or smaller with a slider in Settings > Appearance. Each step changes how many fit on a row, and rows always fill the full width." },
