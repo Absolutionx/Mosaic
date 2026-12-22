@@ -219,7 +219,7 @@ export class HomeFeed {
     const expanded = this._expandedSections?.has(key);
     // collapsed: two full rows, however many cards that is at this width and card size
     const visible = expanded ? items : items.slice(0, MAX_FIT);
-    for (const it of visible) grid.appendChild(this.buildContinueCard(it));
+    for (const it of visible) grid.appendChild(this.buildContinueCard(it, rerender));
     section.appendChild(grid);
 
     let more = null;
@@ -242,7 +242,7 @@ export class HomeFeed {
     return section;
   }
 
-  buildContinueCard(it) {
+  buildContinueCard(it, rerender = () => this.render()) {
     const card = document.createElement("button");
     card.className = "home-grid-card home-continue-card";
     card.title = it.updatedAt
@@ -297,7 +297,7 @@ export class HomeFeed {
       e.preventDefault();
       try { await invoke("dismiss_vod_from_continue", { videoId: it.videoId }); } catch { /* ignore */ }
       this.continueItems = this.continueItems.filter((x) => x.videoId !== it.videoId);
-      this.render();
+      rerender();
     });
     thumbWrap.appendChild(remove);
     card.appendChild(thumbWrap);

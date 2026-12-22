@@ -28,11 +28,16 @@ export class VideosPage {
   // own past broadcasts page
   // followedReady: whether the sidebar has its follow list yet (at startup it's still on its way)
   // getFavorites: the sidebar's favorites in its order ({ login }), whose videos come first
-  // getContinue(rerender): Home's "Continue where you left off" row as a section, or null when there's nothing to resume
+  // getContinue(rerender): Home's "Continue where you left off" row: { section (null when there's nothing to resume),
+  // key (what's in it) }
   constructor({ containerEl, videoFrameEl, getFollowed, getFavorites, followedReady, onVodSelect, onOpenChannel, getContinue }) {
     this.getContinue = getContinue || null;
     // turned on or off while the tab is up: redraw
-    onSettingChange((id) => { if (id === "videosContinue" && this.isShowing() && this.vods) this._renderBody(); });
+    onSettingChange((id) => {
+      if (id === "videosContinue" && this.isShowing() && this.vods) this._loadContinueRow().then(() => this._renderBody());
+    });
+    this.continueEl = null;  // the Continue row, kept so a redraw has it from the start (see _loadContinueRow)
+    this._continueKey = "";
     this.getFavorites = getFavorites || (() => []);
     this.query = ""; // the streamer search box
     this.followedReady = followedReady || (() => true);
@@ -60,7 +65,11 @@ export class VideosPage {
     this.containerEl.style.display = "block";
     if (this.videoFrameEl) this.videoFrameEl.style.display = "none";
     if (!this.vods || Date.now() - this.loadedAt > STALE_MS) this.load();
-    else this.render();
+    else {
+      this.render();
+      // you may have watched more of something since: the row is put in place once it's known to be different
+      this._loadContinueRow().then((changed) => { if (changed && this.isShowing()) this._renderBody(); });
+    }
   }
 
   hide() {
@@ -81,6 +90,7 @@ export class VideosPage {
         const [res, progress] = await Promise.all([
           invoke("get_videos_for_users", { userIds: followed.map((c) => c.id), perChannel: PER_CHANNEL }),
           invoke("get_all_vod_progress").catch(() => ({})),
+          this._loadContinueRow(),
         ]);
         this.progress = progress || {};
         const list = JSON.parse(res);
@@ -121,7 +131,12 @@ export class VideosPage {
       b.addEventListener("click", () => {
         if (getSetting("videosView") === id) return;
         setSetting("videosView", id);
-        this.render();
+        // only what's under the header: the Continue row and the header stay as they are
+        for (const x of views.children) {
+          x.classList.toggle("active", x === b);
+          x.setAttribute("aria-pressed", String(x === b));
+        }
+        this._renderBody();
       });
       views.appendChild(b);
     }
@@ -170,6 +185,23 @@ export class VideosPage {
     this._renderBody();
   }
 
+  // gets the Continue row ready ahead of drawing: arriving after the videos, it pushed them all down the page.
+  // true when it's a different row from the one before. again: draw it afresh even with the same videos in it
+  async _loadContinueRow(again = false) {
+    let section = null;
+    let key = "";
+    if (this.getContinue && getSetting("videosContinue") !== false) {
+      try {
+        const redraw = () => this._loadContinueRow(true).then(() => this._renderBody()); // Show more, or one removed
+        ({ section, key } = await this.getContinue(redraw));
+      } catch { return false; }
+    }
+    if (!again && key === this._continueKey) return false;
+    this._continueKey = key;
+    this.continueEl = section;
+    return true;
+  }
+
   // the cards under the header (redrawn as the search box changes, the header and its focus left alone)
   _renderBody() {
     if (!this.vods) return;
@@ -180,14 +212,12 @@ export class VideosPage {
     this.bodyEl = body;
     const words = this.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     // Settings > App > Continue watching on Videos (issue #5): Home's row of videos you're partway through, on
-    // top (not while searching for a streamer). it arrives a moment later, into its slot, if this body is still up
-    if (!words.length && this.getContinue && getSetting("videosContinue") !== false) {
+    // top (not while searching for a streamer)
+    if (!words.length && this.continueEl) {
       const slot = document.createElement("div");
       slot.className = "videos-continue";
+      slot.appendChild(this.continueEl);
       body.appendChild(slot);
-      this.getContinue(() => this._renderBody())
-        .then((section) => { if (section && this.bodyEl === body) slot.appendChild(section); })
-        .catch(() => {});
     }
     const names = new Map(this.getFollowed().map((f) => [String(f.login).toLowerCase(), String(f.name || "").toLowerCase()]));
     const vods = this._visible().filter((v) => {

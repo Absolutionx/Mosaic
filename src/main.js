@@ -927,7 +927,11 @@ const videosPage = new VideosPage({
   onOpenChannel: (login) => openChannelVideos(login),
   getContinue: async (rerender) => {
     await homeFeed._loadContinue();
-    return homeFeed.continueItems.length ? homeFeed.buildContinueSection(rerender) : null;
+    const items = homeFeed.continueItems;
+    return {
+      section: items.length ? homeFeed.buildContinueSection(rerender) : null,
+      key: items.map((i) => `${i.videoId}@${i.positionSecs}`).join(),
+    };
   },
 });
 // a channel's own past broadcasts page: the sidebar's Videos button, the Videos tab's "All videos"
