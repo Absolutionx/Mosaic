@@ -99,6 +99,7 @@ export class TwitchChat {
     this.container = container;
     this.statusEl = statusEl;
     this.inputEl = inputEl;
+    this._watchInputRow();
     this.sendBtn = sendBtn;
     // passed in so a second chat (MultiView) owns its own set instead of fighting over global IDs. falls back to the main chat's elements by ID
     this._emoteBtnEl = emoteBtn ?? document.getElementById("chat-emote-btn");
@@ -392,6 +393,28 @@ export class TwitchChat {
     return el.scrollHeight - padding < lineHeight * 1.5;
   }
 
+  // the jump-to-latest pill sits just above the input row (bottom: calc(--chat-input-row-h + 8px)), so the row's
+  // real height is published on the chat pane. watched from the start rather than measured only while typing:
+  // chat now starts hidden (on Home), the measuring here returned early while hidden, nothing set the height,
+  // and the pill fell back to a guess that put it over the points/mod buttons above the message box
+  _watchInputRow() {
+    const row = this.inputEl?.closest?.(".chat-input-row");
+    if (!row || this._inputRowObserver) return;
+    if ("ResizeObserver" in window) {
+      this._inputRowObserver = new ResizeObserver(() => this._publishInputRowHeight());
+      this._inputRowObserver.observe(row);
+    }
+    this._publishInputRowHeight();
+  }
+
+  // only while the row is on screen: measured hidden (chat collapsed, or on a page) it reads 0
+  _publishInputRowHeight() {
+    const row = this.inputEl?.closest?.(".chat-input-row");
+    if (row?.parentElement && row.offsetHeight > 0) {
+      row.parentElement.style.setProperty("--chat-input-row-h", `${row.offsetHeight}px`);
+    }
+  }
+
   _autosizeChatInput() {
     const el = this.inputEl;
     if (!el) return;
@@ -430,10 +453,7 @@ export class TwitchChat {
     el.style.height = `${Math.min(el.scrollHeight, CHAT_INPUT_MAX_HEIGHT_PX)}px`;
     el.style.overflowY = overflowing ? "auto" : "hidden";
     // publish the input row's real height so the jump-to-latest pill sits above it via calc(), its old hardcoded offset assumed a one-line input
-    const row = el.closest(".chat-input-row");
-    if (row?.parentElement) {
-      row.parentElement.style.setProperty("--chat-input-row-h", `${row.offsetHeight}px`);
-    }
+    this._publishInputRowHeight();
     if (wasPinned && this.container) {
       // same programmatic-scroll marker every other pinned write uses, so the scroll handler doesn't misattribute this to the user
       this._suppressNextScrollEvent = true;
