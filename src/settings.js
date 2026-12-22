@@ -67,8 +67,12 @@ export const DEFAULTS = {
   vodTopClips: true,
   defaultVolume: 100,        // 0-100, for channels without a remembered volume
   rememberVolume: true,      // per-channel volume
-  miniPlayer: true,          // floating mini player when you leave the stream for Home/Browse
+  leavePlayer: "mini",       // leaving the stream for Home/Browse/Videos: "mini" (corner player) | "keep" (plays on, out of sight) | "stop" (issue #5)
   seekStep: 5,               // seconds per arrow key (Shift doubles it)
+  followedShown: 8,          // followed channels listed before Show More: 8 | 15 | 25 | 0 (all) (issue #5)
+  videosContinue: true,      // the Videos tab starts with Home's "Continue where you left off" row (issue #5)
+  cardSize: 100,             // stream/VOD/category cards, % of their normal size (card-size.js; issue #5)
+  mediaKeys: true,           // the keyboard's media keys (play/pause) control the player (issue #5)
   clickToPause: "vods",      // click the video to pause: "off" | "vods" | "always"
   wheelVolume: "off",        // mouse wheel over the player changes volume: "off" | "theater" | "always"
   streamInfoOverlay: true,
@@ -165,6 +169,9 @@ function load() {
   } catch { store = {}; }
   // "Muted sections" began as an on/off switch (skipMutedSegments: true/false): on means "auto"
   if (typeof store.skipMutedSegments === "boolean") store.skipMutedSegments = store.skipMutedSegments ? "auto" : "off";
+  // "Mini player" was an on/off switch: on is the corner player, off kept the stream playing out of sight
+  if (typeof store.miniPlayer === "boolean" && store.leavePlayer === undefined) store.leavePlayer = store.miniPlayer ? "mini" : "keep";
+  if (typeof store.cardSize === "string") delete store.cardSize; // three buttons for a few days in dev builds, never released
   // "Link previews" began as an on/off switch: on becomes well-known sites only (previews from any site let whoever
   // posted a link see your IP address when you hover it), off stays off
   if (typeof store.linkPreviews === "boolean") store.linkPreviews = store.linkPreviews ? "known" : "off";

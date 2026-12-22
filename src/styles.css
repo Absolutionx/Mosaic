@@ -7911,6 +7911,11 @@ header .titlebar-action-buttons { overflow: visible; }
 .hide-channel-menu-item:hover { background: var(--m-surface-2, #1c222c); }
 .hide-channel-menu-item svg { flex: 0 0 auto; color: var(--m-muted, #9aa5b4); }
 .hide-channel-menu-item:hover svg { color: var(--m-text, #e7ebf2); }
+.hide-channel-menu-item > span:not(.hide-channel-menu-check) { flex: 1; }
+/* a toggle's tick at the right, only drawn while it's on */
+.hide-channel-menu-check { display: inline-flex; width: 14px; margin-left: 12px; }
+.hide-channel-menu-check:not(.on) svg { visibility: hidden; }
+.hide-channel-menu-sep { height: 1px; margin: 4px 6px; background: var(--m-border, #29313d); }
 
 .hidden-channels-overlay {
   position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center;
@@ -7976,11 +7981,13 @@ header .titlebar-action-buttons { overflow: visible; }
 .home-continue-card:hover .home-continue-remove,
 .home-continue-card:focus-within .home-continue-remove { opacity: 1; }
 .home-continue-remove:hover { background: rgba(220, 60, 60, 0.85); border-color: rgba(220, 60, 60, 0.9); }
-/* "Continue where you left off": fixed 5 per row (2 rows shown before "Show more"). Narrow windows
-   fall back to fewer columns so the cards don't get unreadably small. */
-.home-grid.home-continue-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 1400px) { .home-grid.home-continue-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 1000px) { .home-grid.home-continue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* "Continue where you left off": bigger cards, 5 per row on a full-size window (two rows before Show more) */
+.home-grid.home-continue-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 292px), 1fr)); }
+/* Settings > Appearance > Card size (issue #5), when it isn't the normal size: card-size.js works out how many cards
+   go on a row of each grid (its BASE holds the widths these grids are laid out with here) */
+body.cards-sized .home-grid:not(.about-vods-grid) { grid-template-columns: repeat(var(--cols-streams, 6), minmax(0, 1fr)); }
+body.cards-sized .browse-games-grid { grid-template-columns: repeat(var(--cols-games, 9), minmax(0, 1fr)); }
+body.cards-sized .home-grid.home-continue-grid:not(.about-vods-grid) { grid-template-columns: repeat(var(--cols-resume, 5), minmax(0, 1fr)); }
 .home-continue-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- ASCII art in chat (see _isAsciiArt / _renderAsciiArtRows / fitArt in chat.js) ----
@@ -9084,6 +9091,13 @@ body.cz-picking .cz-ui, body.cz-picking .cz-ui * { cursor: default !important; }
 .cz-row-title { font-weight: 700; }
 .cz-row-hint { font-size: 11.5px; color: var(--m-muted, #9aa5b4); margin-top: 1px; line-height: 1.4; }
 .cz-row-ctl { display: inline-flex; align-items: center; gap: 6px; }
+/* a background's or border's Opacity slider, on its own line under the color (customize.js; issue #5) */
+.cz-row.cz-row-alpha { flex-wrap: wrap; }
+.cz-alpha-line { flex-basis: 100%; display: flex; align-items: center; gap: 10px; }
+.cz-alpha-label { font-size: 11.5px; color: var(--m-muted, #9aa5b4); width: 52px; }
+.cz-alpha { flex: 1; min-width: 0; accent-color: var(--n-fill, #e6e9ee); cursor: pointer; }
+.cz-alpha:focus-visible { outline: none; border-radius: 4px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.45); }
+.cz-alpha-val { font-size: 11.5px; color: var(--m-muted, #9aa5b4); width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .cz-hex { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: var(--m-faint, #697386); min-width: 54px; text-align: right; }
 .cz-row.set .cz-hex { color: var(--m-text, #e7ebf2); }
 .cz-color {
@@ -9217,6 +9231,7 @@ body.reduce-motion *::after { animation: none !important; transition: none !impo
   background: #fff; box-shadow: 0 0 0 3px var(--n-fill);
 }
 .settings-range-value { min-width: 40px; text-align: right; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.settings-cardsize .settings-range-value { min-width: 72px; white-space: nowrap; }
 .settings-main { position: relative; }
 .settings-toast {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
@@ -9478,7 +9493,7 @@ header.header-cramped .titlebar-action-buttons { gap: 4px; }
 }
 .videos-channel-all:hover { color: var(--m-text, #e7ebf2); border-color: var(--m-faint, #697386); }
 .videos-channel-all:focus-visible, .vods-clip-period:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.45); }
-.vods-load-more[hidden], .vods-grid > [hidden], .vods-filter-empty[hidden] { display: none !important; }
+.home-show-more[hidden], .vods-load-more[hidden], .vods-grid > [hidden], .vods-filter-empty[hidden] { display: none !important; }
 
 /* filter box over a channel's past broadcasts (vods.js) */
 .vods-filter-row { margin: 0 0 16px; max-width: 360px; }

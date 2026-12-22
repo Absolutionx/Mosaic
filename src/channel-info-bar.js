@@ -85,6 +85,13 @@ export function updateStreamInfoOverlay(channel, stream, avatarUrl, broadcasterT
     gamePart && viewerPart ? `${gamePart} for ${viewerPart}` :
     gamePart || viewerPart;
   streamInfoOverlay.classList.remove("empty");
+  // and in Windows' media flyout (media keys, playback-controls.js), while something is loaded there
+  try {
+    if (navigator.mediaSession?.metadata) {
+      const name = stream.user_name || channel;
+      navigator.mediaSession.metadata = new MediaMetadata({ title: stream.title || name, artist: name });
+    }
+  } catch { /* best effort */ }
 }
 
 // stream may be null (offline or a failed lookup): the bar still shows what's knowable

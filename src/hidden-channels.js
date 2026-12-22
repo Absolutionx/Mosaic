@@ -59,11 +59,35 @@ export function onHiddenChange(fn) {
 
 // A tiny right-click menu ("Hide this channel") shared by the sidebar / home / browse. Positioned at
 // the click point, closes on outside-click or Escape.
-export function showHideChannelMenu(x, y, login, displayName) {
+// extra: items above "Hide" (the sidebar's right-click adds the bell menu's options and Past broadcasts,
+// issue #5): { label, icon (svg markup, ours), checked (true/false for a toggle, absent otherwise), run }
+export function showHideChannelMenu(x, y, login, displayName, extra = []) {
   if (!login) return;
   document.querySelector(".hide-channel-menu")?.remove();
   const menu = document.createElement("div");
   menu.className = "hide-channel-menu";
+  menu.setAttribute("role", "menu");
+  for (const it of extra) {
+    const b = document.createElement("button");
+    b.className = "hide-channel-menu-item";
+    b.setAttribute("role", typeof it.checked === "boolean" ? "menuitemcheckbox" : "menuitem");
+    if (typeof it.checked === "boolean") b.setAttribute("aria-checked", String(it.checked));
+    b.innerHTML = (it.icon || "") + "<span></span>";
+    b.querySelector("span").textContent = it.label; // a label, never markup
+    if (typeof it.checked === "boolean") {
+      const tick = document.createElement("span");
+      tick.className = `hide-channel-menu-check${it.checked ? " on" : ""}`;
+      tick.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+      b.appendChild(tick);
+    }
+    b.addEventListener("click", () => { menu.remove(); it.run?.(); });
+    menu.appendChild(b);
+  }
+  if (extra.length) {
+    const sep = document.createElement("div");
+    sep.className = "hide-channel-menu-sep";
+    menu.appendChild(sep);
+  }
   const item = document.createElement("button");
   item.className = "hide-channel-menu-item";
   item.innerHTML =

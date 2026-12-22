@@ -72,6 +72,7 @@ import { initLurkMode, lurkNow, lurkActive, isAway } from "./lurk-mode.js";
 import { configureLurkRecap, hideLurkRecap } from "./lurk-recap.js";
 import { updateDropsBanner, hideDropsBanner, resetDropsDismissal, configureDropsBanner } from "./drops-banner.js";
 import { openHiddenChannelsModal } from "./hidden-channels.js";
+import { initCardSize } from "./card-size.js";
 import { initMiniPlayer, activateMiniPlayer, deactivateMiniPlayer, resetMiniPlayerDismissal } from "./mini-player.js";
 import { restoreWindowPlace, initWindowMemory } from "./window-memory.js";
 import {
@@ -924,6 +925,10 @@ const videosPage = new VideosPage({
   onVodSelect: (videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta) =>
     openVod(videoId, totalSeconds, broadcastLogin, startOffsetSeconds, meta),
   onOpenChannel: (login) => openChannelVideos(login),
+  getContinue: async (rerender) => {
+    await homeFeed._loadContinue();
+    return homeFeed.continueItems.length ? homeFeed.buildContinueSection(rerender) : null;
+  },
 });
 // a channel's own past broadcasts page: the sidebar's Videos button, the Videos tab's "All videos"
 function openChannelVideos(login) {
@@ -947,7 +952,12 @@ initLayout({
     if (!/^[a-z]*vod:/i.test(c)) return c;
     return session.vodMeta?.channelName || session.vodMeta?.channelLogin || "a VOD";
   },
-  miniPlayerOn: () => { if (getSetting("miniPlayer")) activateMiniPlayer(); }, // Settings > Player > Mini player
+  // Settings > Player > When you leave the player: the corner player, keep playing as is, or stop (issue #5)
+  miniPlayerOn: () => {
+    const mode = getSetting("leavePlayer");
+    if (mode === "stop") stopPlayback({ returnToPage: false });
+    else if (mode !== "keep") activateMiniPlayer();
+  },
   miniPlayerOff: () => deactivateMiniPlayer(),
   offlineViewOff: () => hideOfflineView(),
 });
@@ -1283,6 +1293,7 @@ onSettingChange((id, v) => {
       sidebar.renderFollowed?.(); // the rows carry the button, so they're rebuilt
       break;
     case "showOfflineFollowed":
+    case "followedShown":
     case "followedSort":
     case "favoritesOrder":
       sidebar.renderFollowed?.();
@@ -1472,6 +1483,8 @@ function fitHeaderLauncher() {
     tab.addEventListener("pointerdown", hide);
   }
 }
+
+initCardSize(); // Settings > Appearance > Card size
 
 onSettingChange((id) => {
   if (!(id in TAB_SETTINGS)) return;

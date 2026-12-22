@@ -5,7 +5,7 @@
 // custom CSS up to a size limit. Nothing in a code can do more than the Appearance page itself can.
 
 import { getSetting, setSetting } from "./settings.js";
-import { THEME_PRESETS, THEME_PARTS, CUSTOM_PARTS, isHex } from "./themes.js";
+import { THEME_PRESETS, THEME_PARTS, CUSTOM_PARTS, isHex, isHexA } from "./themes.js";
 
 const PREFIX = "MOSAIC-THEME:";
 const MAX_CSS = 20000;
@@ -98,7 +98,11 @@ export function applyLook(data) {
     const part = CUSTOM_PARTS.find((p) => p.id === id);
     if (!part || !c || typeof c !== "object") { skipped++; continue; }
     const clean = {};
-    for (const k of ["bg", "text", "border", "accent", "glow"]) if (isHex(c[k]) && part.ctl.includes(k)) clean[k] = c[k].toLowerCase();
+    // a background or border may carry an opacity (#rrggbbaa); the rest are plain colors
+    for (const k of ["bg", "text", "border", "accent", "glow"]) {
+      const ok = k === "bg" || k === "border" ? isHexA(c[k]) : isHex(c[k]);
+      if (ok && part.ctl.includes(k)) clean[k] = c[k].toLowerCase();
+    }
     if (Number.isFinite(c.size) && part.ctl.includes("size")) clean.size = Math.max(0.6, Math.min(2, c.size));
     if (Number.isFinite(c.radius) && part.ctl.includes("radius")) clean.radius = Math.max(0, Math.min(999, Math.round(c.radius)));
     if (c.hidden === true && part.ctl.includes("hide")) clean.hidden = true;

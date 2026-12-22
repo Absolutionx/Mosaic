@@ -6,12 +6,13 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { VodsPage } from "./vods.js";
-import { getSetting, setSetting } from "./settings.js";
+import { getSetting, setSetting, onSettingChange } from "./settings.js";
 import { isKick, onPlatformChange } from "./platform.js";
+import { fitFullRows } from "./grid-rows.js";
 import { isHidden } from "./hidden-channels.js";
 import { smallAvatar } from "./format.js";
 
-const PER_CHANNEL = 5;
+const PER_CHANNEL = 12;     // asked for per channel; By channel shows the one full row of them that fits
 
 // "1h2m3s" (Helix's duration) in seconds
 const parseDuration = (d) => {
@@ -27,7 +28,11 @@ export class VideosPage {
   // own past broadcasts page
   // followedReady: whether the sidebar has its follow list yet (at startup it's still on its way)
   // getFavorites: the sidebar's favorites in its order ({ login }), whose videos come first
-  constructor({ containerEl, videoFrameEl, getFollowed, getFavorites, followedReady, onVodSelect, onOpenChannel }) {
+  // getContinue(rerender): Home's "Continue where you left off" row as a section, or null when there's nothing to resume
+  constructor({ containerEl, videoFrameEl, getFollowed, getFavorites, followedReady, onVodSelect, onOpenChannel, getContinue }) {
+    this.getContinue = getContinue || null;
+    // turned on or off while the tab is up: redraw
+    onSettingChange((id) => { if (id === "videosContinue" && this.isShowing() && this.vods) this._renderBody(); });
     this.getFavorites = getFavorites || (() => []);
     this.query = ""; // the streamer search box
     this.followedReady = followedReady || (() => true);
@@ -174,6 +179,16 @@ export class VideosPage {
     this.containerEl.appendChild(body);
     this.bodyEl = body;
     const words = this.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    // Settings > App > Continue watching on Videos (issue #5): Home's row of videos you're partway through, on
+    // top (not while searching for a streamer). it arrives a moment later, into its slot, if this body is still up
+    if (!words.length && this.getContinue && getSetting("videosContinue") !== false) {
+      const slot = document.createElement("div");
+      slot.className = "videos-continue";
+      body.appendChild(slot);
+      this.getContinue(() => this._renderBody())
+        .then((section) => { if (section && this.bodyEl === body) slot.appendChild(section); })
+        .catch(() => {});
+    }
     const names = new Map(this.getFollowed().map((f) => [String(f.login).toLowerCase(), String(f.name || "").toLowerCase()]));
     const vods = this._visible().filter((v) => {
       if (!words.length) return true;
@@ -313,6 +328,7 @@ export class VideosPage {
           const card = this._card(v, {});
           grid.appendChild(card);
         }
+        fitFullRows(grid, { minRows: 1 }); // one full row, whatever the card size and width
         sec.append(head, grid);
         list.appendChild(sec);
       }

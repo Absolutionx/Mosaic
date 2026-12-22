@@ -3,7 +3,8 @@
 // launchers for the editors that already exist (chat filter, hidden channels, Twitch connection).
 
 import { getVersion } from "@tauri-apps/api/app";
-import { getSetting, setSetting, onSettingChange, resetSettings, playChime } from "./settings.js";
+import { cardStops, sizeForCols } from "./card-size.js";
+import { DEFAULTS, getSetting, setSetting, onSettingChange, resetSettings, playChime } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
 import { closeCommandPalette } from "./command-palette.js";
 import { THEME_PRESETS, THEME_PARTS, presetById, isHex, CUSTOM_PARTS } from "./themes.js";
@@ -112,10 +113,12 @@ const SECTIONS = [
       options: [{ value: "hide", label: "Hide" }, { value: "keep", label: "Keep" }] },
     { kind: "toggle", id: "autoTheater", title: "Auto theater mode", desc: "Collapse the sidebar when a stream starts, for a wider video." },
     { kind: "toggle", id: "rememberLayout", title: "Remember my layout", desc: "Keep the chat panel as you left it, come back in full screen (F11) if you closed in it, and use theater mode as you last had it while watching." },
-    { kind: "toggle", id: "miniPlayer", title: "Mini player", desc: "Keep the stream in a small corner player when you go to Home or Browse." },
+    { kind: "segmented", id: "leavePlayer", title: "When you leave the player", desc: "What happens to the stream or video when you go to Home, Browse or Videos: a small corner player, keep playing out of sight (sound only), or stop it.",
+      options: [{ value: "mini", label: "Mini player" }, { value: "keep", label: "Keep playing" }, { value: "stop", label: "Stop" }] },
     { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
     { kind: "segmented", id: "lurkMode", title: "Lurk mode", desc: "While Mosaic is minimized or closed to the tray, keep a Twitch stream going as audio only, so channel points, drops and watch streaks keep counting with far less work for your computer. Muted turns the sound off too. The picture and sound come back when you open Mosaic.",
       options: [{ value: "off", label: "Off" }, { value: "audio", label: "Audio only" }, { value: "muted", label: "Muted" }] },
+    { kind: "toggle", id: "mediaKeys", title: "Media keys", desc: "The play/pause key on your keyboard (and Windows' media controls) plays and pauses the player. On a VOD, the skip keys jump 10 seconds." },
     { kind: "segmented", id: "clickToPause", title: "Click the video to pause", desc: "Clicking the picture plays or pauses it. Live streams only freeze on the last frame while the broadcast goes on, so VODs only by default.",
       options: [{ value: "off", label: "Off" }, { value: "vods", label: "VODs" }, { value: "always", label: "Always" }] },
     { kind: "segmented", id: "wheelVolume", title: "Scroll for volume", desc: "The mouse wheel over the player turns the volume up or down. Theater only leaves scrolling the page alone everywhere else.",
@@ -158,6 +161,8 @@ const SECTIONS = [
   { id: "sidebar", label: "Sidebar", icon: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>', rows: [
     { kind: "segmented", id: "liveChannelsCount", title: "Live Channels count", desc: "How many recommended live channels to list.",
       options: [{ value: -1, label: "None" }, { value: 5, label: "5" }, { value: 10, label: "10" }, { value: 15, label: "15" }, { value: 20, label: "20" }, { value: 0, label: "All" }] },
+    { kind: "segmented", id: "followedShown", title: "Followed channels shown", desc: "How many followed channels to list before Show More.",
+      options: [{ value: 8, label: "8" }, { value: 15, label: "15" }, { value: 25, label: "25" }, { value: 0, label: "All" }] },
     { kind: "toggle", id: "showOfflineFollowed", title: "Show offline channels", desc: "List followed channels that aren't live." },
     { kind: "segmented", id: "favoritesOrder", title: "Favorites order", desc: "Drag a favorite in the sidebar (or press Alt+Up / Alt+Down on it) to put them in your own order. Your order also decides which favorites MultiView and preloading pick first.",
       options: [{ value: "live", label: "Live first" }, { value: "custom", label: "My order" }] },
@@ -193,6 +198,7 @@ const SECTIONS = [
     { kind: "looks", title: "Saved looks", desc: "Your whole look (theme, colors, customized parts and custom CSS) saved under a name. Click one to switch to it." },
     { kind: "themes", title: "Theme", desc: "A starting look for the whole app. Your color changes below go on top of it." },
     { kind: "accent", title: "Accent color", desc: "Buttons, the seek bar, Drops tags, highlights and glows. Theme uses the theme's own color (Mosaic's is the platform's). Platform always uses Twitch purple, and Kick green in Kick mode." },
+    { kind: "cardsize", id: "cardSize", title: "Card size", desc: "How big the stream, video and category cards are on Home, Browse and Videos: each step puts one stream more or fewer on a row." },
     { kind: "group", title: "Colors" },
     ...THEME_PARTS.map((p) => ({ kind: "color", part: p.key, title: p.title, desc: p.desc })),
     { kind: "action", title: "Reset colors", desc: "Go back to the theme's own colors.", button: "Reset",
@@ -240,6 +246,7 @@ const SECTIONS = [
       options: [{ value: "home", label: "Home" }, { value: "browse", label: "Browse" }, { value: "videos", label: "Videos" }] },
     { kind: "toggle", id: "showBrowseTab", title: "Browse tab", desc: "Categories and live channels across Twitch." },
     { kind: "toggle", id: "showVideosTab", title: "Videos tab", desc: "New past broadcasts from the channels you follow, in one list or by channel." },
+    { kind: "toggle", id: "videosContinue", title: "Continue watching on Videos", desc: "Start the Videos tab with the videos you're partway through, as on Home." },
     { kind: "toggle", id: "showMultiViewTab", title: "MultiView tab", desc: "Watch several streams at once. Still opens from the command palette (Ctrl+K) when hidden." },
     { kind: "toggle", id: "showDropsTab", title: "Drops tab", desc: "Your Twitch Drops progress and campaigns." },
     { kind: "group", title: "Backup" },
@@ -487,6 +494,28 @@ function buildRow(r) {
     wrap.append(input, val);
     ctl.appendChild(wrap);
     wrap.dataset.unit = r.unit || "";
+  } else if (r.kind === "cardsize") {
+    // right is bigger, so the slider runs over minus the streams per row (card-size.js)
+    const wrap = el("div", "settings-range settings-cardsize");
+    const input = el("input");
+    input.type = "range"; input.step = "1";
+    const val = el("span", "settings-range-value");
+    const reset = el("button", "settings-color-reset");
+    reset.type = "button";
+    reset.title = "Back to the normal size";
+    reset.innerHTML = ICON('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', 13);
+    wrap._sync = () => {
+      const { normal, most, fewest, now } = cardStops();
+      input.min = String(-most); input.max = String(-fewest);
+      input.value = String(-now);
+      val.textContent = `${now} per row`;
+      input.setAttribute("aria-valuetext", val.textContent);
+      reset.style.visibility = now === normal ? "hidden" : "visible";
+    };
+    input.addEventListener("input", () => setSetting(r.id, sizeForCols(-Number(input.value))));
+    reset.addEventListener("click", () => setSetting(r.id, 100));
+    wrap.append(reset, input, val);
+    ctl.appendChild(wrap);
   } else if (r.kind === "code") {
     // a code box that saves a moment after you stop typing (applying CSS on every key would flicker)
     row.classList.add("settings-row-code");
@@ -814,9 +843,13 @@ function refreshValues(changed) {
   });
   panelEl.querySelectorAll(".settings-segmented").forEach((seg) => {
     const v = String(getSetting(seg.dataset.setting));
-    seg.querySelectorAll(".settings-seg-btn").forEach((b) => b.classList.toggle("on", b.dataset.value === v));
+    const btns = [...seg.querySelectorAll(".settings-seg-btn")];
+    // a saved value that isn't one of the choices acts as the default, so that's the one shown
+    const shown = btns.some((b) => b.dataset.value === v) ? v : String(DEFAULTS[seg.dataset.setting]);
+    btns.forEach((b) => b.classList.toggle("on", b.dataset.value === shown));
   });
-  panelEl.querySelectorAll(".settings-range input").forEach((input) => {
+  panelEl.querySelectorAll(".settings-cardsize").forEach((w) => w._sync());
+  panelEl.querySelectorAll(".settings-range:not(.settings-cardsize) input").forEach((input) => {
     const v = getSetting(input.dataset.setting);
     if (document.activeElement !== input) input.value = String(v);
     const label = input.parentElement.querySelector(".settings-range-value");

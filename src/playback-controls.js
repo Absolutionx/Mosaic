@@ -231,11 +231,14 @@ export class PlaybackControls {
       // for) isn't leaving the player: overshooting the back button by a few pixels hid it on the way there. the
       // usual 2 s timer still hides everything if the pointer stays up there
       if (e.clientY <= 20 && document.getElementById("app")?.classList.contains("theater-mode")) return;
+      // paused: the controls stay, like other players (the picture isn't moving, so they hide nothing)
+      if (this._holdControls()) return;
       this.hideControls();
     });
 
     this.playPauseBtn.addEventListener("click", () => this.togglePause());
     this.centerPlayBtn.addEventListener("click", () => this.togglePause());
+    this._setupMediaKeys();
 
     // clicking the picture itself pauses, per Settings > Player (issue #5). VODs only by default: live has no
     // meaningful pause (it freezes on the last frame while the broadcast goes on), so a stray click there was a
@@ -326,7 +329,7 @@ export class PlaybackControls {
 
     // keep the play/pause icon and center button in sync with whatever changed video.paused, not just our clicks but the element's own changes (autoplay, or a shortcut calling video.play()/.pause() directly)
     this.videoEl.addEventListener("play", () => { this.setPauseIcon(false); invoke("heartbeat_set_playing", { playing: true }).catch(() => {}); });
-    this.videoEl.addEventListener("pause", () => { this.setPauseIcon(true); invoke("heartbeat_set_playing", { playing: false }).catch(() => {}); });
+    this.videoEl.addEventListener("pause", () => { this.setPauseIcon(true); invoke("heartbeat_set_playing", { playing: false }).catch(() => {}); if (this.active) this.showControls(); });
     // catch up to live: a seek that lands well behind the live edge is a deliberate rewind, so pause
     // catch-up; one that lands near the edge (Live button, auto edge-seek, clicking near the end) resumes
     // it. judged by where the seek LANDS, so every source of seeking is handled the same way
@@ -361,6 +364,7 @@ export class PlaybackControls {
     this._nativeHlsLive = Boolean(opts.nativeHlsLive);
     this.active = true;
     this.videoFrame.classList.add("has-stream"); // something is playing (styles.css: where Show chat goes)
+    this._setMediaTitle(channel);
     // clear the quality cache on a channel switch so the new channel re-probes. keep it for
     // same-channel calls (a quality switch restarts the stream but the available qualities don't
     // change). also exit auto mode on a real switch; keep it for same-channel step restarts
@@ -385,6 +389,7 @@ export class PlaybackControls {
     this._resetCatchUp();
     // channels prefixed with "vod:" are past broadcasts, fixed duration and no live edge, so live-specific UI is hidden
     this.isVod = channel.startsWith("vod:");
+    this._applyMediaKeys();
     this._syncSpeed();
     this.vodTotalSeconds = vodTotalSeconds;
     this._chapters = [];
@@ -473,6 +478,7 @@ export class PlaybackControls {
   startKick(channel, url) {
     sleepTimerNewSession(false); // Kick here is always live
     this.active = true;
+    this._setMediaTitle(channel);
     this.videoFrame.classList.add("has-stream");
     this._applyChannelVolume(channel);
     this._resetCatchUp();
@@ -490,6 +496,7 @@ export class PlaybackControls {
     }
     this.currentChannel = channel;
     this.isVod = false;
+    this._applyMediaKeys();
     this._syncSpeed();
     // drives Kick-specific clamp-instead-of-DVR-swap handling in seekToClickPosition/seekRelative
     this._isKickSession = true;
@@ -979,6 +986,7 @@ export class PlaybackControls {
     }
     this.videoEl.removeAttribute("src");
     this.videoEl.load();
+    try { if (navigator.mediaSession) navigator.mediaSession.metadata = null; } catch { /* best effort */ }
     this.videoFrame.classList.remove("controls-visible", "cursor-idle");
     this.setPauseIcon(false);
     this.seekBarFill.style.width = "0%";
@@ -986,6 +994,7 @@ export class PlaybackControls {
     this.renderChatHeatmap(null);
     this.setTopClips(null);
     this.isVod = false;
+    this._applyMediaKeys();
     this._syncSpeed();
     this.vodTotalSeconds = 0;
     this._liveDvr = null;
@@ -2020,10 +2029,19 @@ export class PlaybackControls {
     this.videoFrame.classList.add("controls-visible");
     if (this.hideTimer) clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
-      // the pointer resting on theater mode's back button or Show chat keeps them (and the controls) up
-      if (this.videoFrame.querySelector(".exit-theater-btn:hover, .show-chat-btn:hover")) { this.showControls(); return; }
+      // the pointer resting on the controls bar (the seek bar, the buttons), theater mode's back button or Show
+      // chat keeps them up, and so does a paused video: they used to fade after 2 s with the pointer right on them
+      if (this._holdControls() || this.videoFrame.querySelector(".controls-bar:hover, .exit-theater-btn:hover, .show-chat-btn:hover")) {
+        this.showControls();
+        return;
+      }
       this.hideControls();
     }, HIDE_DELAY_MS);
+  }
+
+  // a paused video keeps its controls on screen (not once it has ended, nor with no stream)
+  _holdControls() {
+    return !!this.active && this.videoEl.paused && !this.videoEl.ended && !this.inPip;
   }
 
   hideControls() {
@@ -2035,6 +2053,62 @@ export class PlaybackControls {
       clearTimeout(this.hideTimer);
       this.hideTimer = null;
     }
+  }
+
+  // the keyboard's media keys (play/pause, and on a VOD the skip keys) and Windows' media flyout, through the
+  // browser's Media Session. Settings > Player > Media keys turns them off: then the keys do nothing here,
+  // rather than the browser's own default of pausing the video (issue #5)
+  _setupMediaKeys() {
+    if (!navigator.mediaSession) return;
+    this._applyMediaKeys();
+    onSettingChange((id) => { if (id === "mediaKeys") this._applyMediaKeys(); });
+    // some keyboards' skip keys reach the page only as key presses, not through Windows' media controls
+    window.addEventListener("keydown", (e) => {
+      if (!String(e.key).startsWith("Media")) return;
+      const secs = e.key === "MediaTrackNext" || e.key === "MediaFastForward" ? 10
+        : e.key === "MediaTrackPrevious" || e.key === "MediaRewind" ? -10 : 0;
+      if (secs && getSetting("mediaKeys") !== false) this._mediaSkip(secs);
+    });
+  }
+
+  // one press can arrive both ways: the second within a moment is the same press
+  _mediaSkip(secs) {
+    if (!this.active || !this.isVod) return;
+    const now = performance.now();
+    if (now - (this._mediaSkipAt || 0) < 150) return;
+    this._mediaSkipAt = now;
+    this.seekRelative(secs);
+    this.showControls(); // so the jump shows on the seek bar
+  }
+
+  // again whenever isVod changes: the skip keys are only claimed on a VOD, so on a live stream Windows' media
+  // flyout shows its skip buttons greyed out
+  _applyMediaKeys() {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported here */ } };
+    const on = getSetting("mediaKeys") !== false;
+    const noop = () => {};
+    set("play", on ? () => { if (this.active) this.videoEl.play().catch(() => {}); } : noop);
+    set("pause", on ? () => { if (this.active) this.videoEl.pause(); } : noop);
+    set("stop", null);
+    // J/L's 10 s. a keyboard's skip keys send next/previous track; seekforward/backward is the rarer
+    // fast-forward and rewind pair
+    const skip = (secs) => (on && this.isVod ? () => this._mediaSkip(secs) : null);
+    set("previoustrack", skip(-10));
+    set("seekbackward", skip(-10));
+    set("nexttrack", skip(10));
+    set("seekforward", skip(10));
+  }
+
+  // what Windows' media flyout shows until the stream's title is known (channel-info-bar.js
+  // updateStreamInfoOverlay puts in the title and the streamer's name)
+  _setMediaTitle(channel) {
+    try {
+      if (navigator.mediaSession && typeof MediaMetadata === "function") {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: String(channel).startsWith("vod:") ? "Past broadcast" : String(channel || ""), artist: "Mosaic" });
+      }
+    } catch { /* best effort */ }
   }
 
   togglePause() {

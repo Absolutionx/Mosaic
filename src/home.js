@@ -1,5 +1,6 @@
 import { smallAvatar, sizedImage } from "./format.js";
 import { getSetting } from "./settings.js";
+import { fitFullRows, MAX_FIT } from "./grid-rows.js";
 // home feed (in #video-column when nothing plays): carousel, recommended grid, category
 // rows, all via Rust-proxied Helix. Helix has no recommendation/genre endpoint, so this
 // fakes it with top-viewed streams and a hand-picked RPG list
@@ -25,7 +26,6 @@ function fmtClock(secs) {
 const CAROUSEL_SIZE = 15;
 const GRID_COLLAPSED_COUNT = 8;
 // "Continue where you left off": two rows of five before "Show more" (fixed 5-column grid, see CSS)
-const CONTINUE_COLLAPSED_COUNT = 10;
 const KICK_CATEGORY_ROW_COUNT = 6;
 const RPG_GAME_NAMES = [
   "Path of Exile 2",
@@ -198,11 +198,12 @@ export class HomeFeed {
         it.positionSecs < it.totalSecs - END_THRESHOLD &&
         !isHidden(it.channelLogin))
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 30); // 10 shown (2 rows of 5), the rest behind "Show more"
+      .slice(0, 30); // two rows shown, the rest behind "Show more"
   }
 
-  // same wrapping grid + "Show more" toggle as the other Home sections (was a horizontal scroller)
-  buildContinueSection() {
+  // same wrapping grid + "Show more" toggle as the other Home sections (was a horizontal scroller). rerender: what
+  // Show more redraws (Home itself, or the Videos tab, which shows this row too)
+  buildContinueSection(rerender = () => this.render()) {
     const key = "grid-expanded-continue";
     const items = this.continueItems;
     const section = document.createElement("div");
@@ -215,11 +216,14 @@ export class HomeFeed {
     const grid = document.createElement("div");
     grid.className = "home-grid home-continue-grid";
     const expanded = this._expandedSections?.has(key);
-    const visible = expanded ? items : items.slice(0, CONTINUE_COLLAPSED_COUNT);
+    // collapsed: two full rows, however many cards that is at this width and card size
+    const visible = expanded ? items : items.slice(0, MAX_FIT);
     for (const it of visible) grid.appendChild(this.buildContinueCard(it));
     section.appendChild(grid);
 
-    if (items.length > CONTINUE_COLLAPSED_COUNT) {
+    let more = null;
+    if (!expanded) fitFullRows(grid, { minRows: 2, onFit: (n) => { if (more) more.hidden = items.length <= n; } });
+    if (expanded || items.length > 2) {
       const showMore = document.createElement("button");
       showMore.className = "home-show-more";
       showMore.innerHTML = expanded
@@ -229,8 +233,9 @@ export class HomeFeed {
         if (!this._expandedSections) this._expandedSections = new Set();
         if (expanded) this._expandedSections.delete(key);
         else this._expandedSections.add(key);
-        this.render();
+        rerender();
       });
+      if (!expanded) { showMore.hidden = true; more = showMore; } // until the fit says something is hidden
       section.appendChild(showMore);
     }
     return section;
@@ -919,13 +924,16 @@ export class HomeFeed {
     grid.className = "home-grid";
 
     const expanded = this._expandedSections?.has(key);
-    const visible = expanded ? streams : streams.slice(0, collapsedCount);
+    // collapsed: full rows with at least collapsedCount cards between them
+    const visible = expanded ? streams : streams.slice(0, MAX_FIT);
     for (const s of visible) {
       grid.appendChild(this.buildGridCard(s));
     }
     section.appendChild(grid);
 
-    if (streams.length > collapsedCount) {
+    let more = null;
+    if (!expanded) fitFullRows(grid, { minCards: collapsedCount, onFit: (n) => { if (more) more.hidden = streams.length <= n; } });
+    if (expanded || streams.length > collapsedCount) {
       const showMore = document.createElement("button");
       showMore.className = "home-show-more";
       showMore.innerHTML = expanded
@@ -937,6 +945,7 @@ export class HomeFeed {
         else this._expandedSections.add(key);
         this.render();
       });
+      if (!expanded) { showMore.hidden = true; more = showMore; }
       section.appendChild(showMore);
     }
 

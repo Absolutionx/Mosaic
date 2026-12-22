@@ -6,7 +6,7 @@
 // customParts setting and apply through settings.js applyAppearance, live as you edit.
 
 import { getSetting, setSetting } from "./settings.js";
-import { CUSTOM_PARTS, partById, RADIUS_OPTIONS, SIZE_OPTIONS, isHex, specificity } from "./themes.js";
+import { CUSTOM_PARTS, partById, RADIUS_OPTIONS, SIZE_OPTIONS, isHex, isHexA, specificity } from "./themes.js";
 import { pushEscape } from "./escape-stack.js";
 
 const el = (tag, cls, text) => {
@@ -185,7 +185,7 @@ export function openEditor(partId, node = null) {
   const cur = () => customParts()[part.id] || {};
   const current = (key) => {
     const v = cur()[key];
-    if (isHex(v)) return v;
+    if (isHexA(v)) return v.slice(0, 7); // the picker takes the color alone; the opacity has its own slider
     // nothing set: start the picker from what it looks like now
     const target = node || document.querySelector(part.sel);
     if (!target) return "#808080";
@@ -216,18 +216,54 @@ export function openEditor(partId, node = null) {
     reset.type = "button";
     reset.title = "Back to normal";
     reset.innerHTML = ICON('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', 13);
+    // a background or border can be see-through (issue #5: a darker but not solid overlay under the player
+    // controls): an Opacity slider under the color, saved as #rrggbbaa. 100% saves plain #rrggbb
+    const seeThrough = key === "bg" || key === "border";
+    let alpha = null;
+    let alphaVal = null;
+    if (seeThrough) {
+      alpha = el("input", "cz-alpha");
+      alpha.type = "range";
+      alpha.min = "0";
+      alpha.max = "100";
+      alpha.step = "1";
+      alpha.title = "Opacity";
+      alpha.setAttribute("aria-label", `${LABELS[key]} opacity`);
+      alphaVal = el("span", "cz-alpha-val");
+    }
+    const opacityOf = (v) => (isHexA(v) && v.length === 9 ? Math.round((parseInt(v.slice(7), 16) / 255) * 100) : 100);
+    const compose = () => {
+      const color = input.value.toLowerCase();
+      if (!alpha || Number(alpha.value) >= 100) return color;
+      return color + Math.round((Number(alpha.value) / 100) * 255).toString(16).padStart(2, "0");
+    };
     const sync = () => {
-      const set = isHex(cur()[key]);
+      const v = cur()[key];
+      const set = seeThrough ? isHexA(v) : isHex(v);
       if (document.activeElement !== input) input.value = current(key);
-      hex.textContent = set ? cur()[key].toUpperCase() : "Default";
+      if (alpha && document.activeElement !== alpha) alpha.value = String(set ? opacityOf(v) : 100);
+      if (alphaVal) alphaVal.textContent = `${alpha.value}%`;
+      hex.textContent = set ? v.slice(0, 7).toUpperCase() : "Default";
       row.classList.toggle("set", set);
     };
     let t = null;
-    input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { setPart(part.id, { [key]: input.value.toLowerCase() }); sync(); }, 30); });
-    input.addEventListener("change", () => { clearTimeout(t); setPart(part.id, { [key]: input.value.toLowerCase() }); sync(); });
+    const save = () => { setPart(part.id, { [key]: compose() }); sync(); };
+    input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(save, 30); });
+    input.addEventListener("change", () => { clearTimeout(t); save(); });
+    if (alpha) {
+      alpha.addEventListener("input", () => { alphaVal.textContent = `${alpha.value}%`; clearTimeout(t); t = setTimeout(save, 30); });
+      alpha.addEventListener("change", () => { clearTimeout(t); save(); });
+    }
     reset.addEventListener("click", () => { setPart(part.id, { [key]: null }); sync(); });
     ctl.append(hex, input, reset);
     row.append(txt, ctl);
+    if (alpha) {
+      // its own line under the color: "Opacity  [-----o----]  60%"
+      row.classList.add("cz-row-alpha");
+      const line = el("div", "cz-alpha-line");
+      line.append(el("span", "cz-alpha-label", "Opacity"), alpha, alphaVal);
+      row.appendChild(line);
+    }
     body.appendChild(row);
     sync();
   }

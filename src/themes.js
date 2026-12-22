@@ -59,6 +59,10 @@ export const THEME_VARS = [
 
 const HEX = /^#[0-9a-f]{6}$/i;
 export const isHex = (v) => typeof v === "string" && HEX.test(v);
+// a customized part's background and border may also be see-through: #rrggbbaa, the last two digits its opacity
+// (the theme editor's Opacity slider; issue #5). everything mixed from a color (text, accent, glow) stays #rrggbb
+const HEXA = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+export const isHexA = (v) => typeof v === "string" && HEXA.test(v);
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const hex = (c) => "#" + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
 // a toward b by t (0..1)
@@ -401,11 +405,11 @@ export function customPartsCss(custom, onLight = false) {
     if (!c || typeof c !== "object") continue;
     const d = [];
     if (c.hidden && part.ctl.includes("hide")) d.push("display: none !important");
-    if (isHex(c.bg) && part.ctl.includes("bg")) d.push(`background: ${c.bg} !important`);
+    if (isHexA(c.bg) && part.ctl.includes("bg")) d.push(`background: ${c.bg} !important`);
     if (isHex(c.text) && part.ctl.includes("text")) {
       d.push(`color: ${c.text} !important`, `--m-text: ${c.text}`, `--m-muted: color-mix(in srgb, ${c.text} 72%, transparent)`, `--m-faint: color-mix(in srgb, ${c.text} 52%, transparent)`);
     }
-    if (isHex(c.border) && part.ctl.includes("border")) d.push(`border-color: ${c.border} !important`, `--m-border: ${c.border}`, `--m-border-soft: ${c.border}`);
+    if (isHexA(c.border) && part.ctl.includes("border")) d.push(`border-color: ${c.border} !important`, `--m-border: ${c.border}`, `--m-border-soft: ${c.border}`);
     if (isHex(c.accent) && part.ctl.includes("accent")) for (const [k, v] of Object.entries(accentVars(c.accent, onLight))) d.push(`${k}: ${v}`);
     // glow: glows and highlights are drawn from the accent (and hype trains from --hype-color, which
     // hype-train.js sets inline per level, hence !important)
