@@ -4,6 +4,23 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.15.0",
+    items: [
+      { kind: "new", top: true, title: "Card size", desc: "Make the stream, video and category cards bigger or smaller with a slider in Settings > Appearance. Each step changes how many fit on a row, and rows always fill the full width." },
+      { kind: "new", title: "Media keys", desc: "The play/pause key on your keyboard works in Mosaic, and on past broadcasts the skip keys jump 10 seconds. You can turn this off in Settings > Player." },
+      { kind: "new", title: "More on right-click", desc: "Right-click a channel in the sidebar to see its past broadcasts, add it to Favorites or set up its notifications." },
+      { kind: "new", title: "When you leave the player", desc: "Choose what happens when you go to another page: the mini player, keep playing in the background, or stop. It's in Settings > Player." },
+      { kind: "new", title: "Show all followed channels", desc: "Choose how many followed channels the sidebar lists before Show More, or list them all, in Settings > Sidebar." },
+      { kind: "new", title: "Continue watching on Videos", desc: "The Videos tab starts with the videos you're partway through, just like Home. You can turn it off in Settings > App." },
+      { kind: "new", title: "See-through colors", desc: "Backgrounds and borders have an Opacity slider when you customize a part, so you can darken the area behind the player controls without covering the video." },
+      { kind: "improved", title: "Safer link previews", desc: "Hovering a link in chat only loads a preview from well-known sites, so a stranger's link can't see your IP address. You can change this in Settings > Chat." },
+      { kind: "improved", title: "Security improvements", desc: "Updates are checked more strictly, saved logins and whispers are encrypted on your PC, and shared themes and backups can't load anything from outside Mosaic. Most of this arrived in 1.14.0." },
+      { kind: "improved", title: "Player controls stay up", desc: "The controls no longer fade while your pointer is on them or while the video is paused." },
+      { kind: "fixed", title: "Chat paused message", desc: "It no longer covers the buttons above the message box." },
+      { kind: "fixed", title: "Reordering favorites in the collapsed sidebar", desc: "Dragging works again when some of your favorites are offline." },
+    ],
+  },
+  {
     version: "1.14.0",
     items: [
       { kind: "new", top: true, title: "Videos tab", desc: "The latest videos from every channel you follow, in one list or grouped by channel. Search for a streamer, and your favorites come first. Streams that are still live are left out until they end." },
