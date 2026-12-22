@@ -24,7 +24,7 @@ export const DEFAULTS = {
   chatSpellcheck: true,      // red underlines on misspelled words in the chat box; right-click one for suggestions
   sevenTvPaintsAnimate: false, // the paints' colors slowly flowing. off: each repaint of an animated name costs CPU every frame
   clipCards: true,           // Twitch clip links -> playable cards
-  linkPreviews: true,        // hover previews on links
+  linkPreviews: "known",     // hover previews on chat links: "off" | "known" (well-known sites only) | "all" (any site, which sees your IP)
   predictionsPolls: true,
   hypeGiftBanners: true,
   hypeTrainCelebrate: true,  // "LEVEL N!" burst with confetti over the video on level-up
@@ -165,6 +165,9 @@ function load() {
   } catch { store = {}; }
   // "Muted sections" began as an on/off switch (skipMutedSegments: true/false): on means "auto"
   if (typeof store.skipMutedSegments === "boolean") store.skipMutedSegments = store.skipMutedSegments ? "auto" : "off";
+  // "Link previews" began as an on/off switch: on becomes well-known sites only (previews from any site let whoever
+  // posted a link see your IP address when you hover it), off stays off
+  if (typeof store.linkPreviews === "boolean") store.linkPreviews = store.linkPreviews ? "known" : "off";
   return store;
 }
 

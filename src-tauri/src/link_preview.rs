@@ -20,8 +20,77 @@ pub struct LinkPreview {
 
 // returns a LinkPreview with all-None fields rather than erroring if the page has none, chat.js
 // treats "no useful fields" as "don't show a popup", same as a fetch error
+// Settings > Chat > Link previews, "Well-known sites" (the default): a preview is fetched from your computer,
+// so the site sees your IP address. anyone in chat can post a link to a server of their own and collect the
+// IP of everyone who hovers it, so by default only these big, well-known sites are fetched. a site matches
+// itself and its subdomains (www.youtube.com, old.reddit.com, en.wikipedia.org). link shorteners (t.co,
+// bit.ly, ...) are left out on purpose: they could forward to any site
+pub(crate) const KNOWN_PREVIEW_SITES: &[&str] = &[
+    // video and clips (m.youtube.com, music.youtube.com and /shorts are youtube.com too)
+    "youtube.com", "youtu.be", "twitch.tv", "kick.com", "streamable.com", "medal.tv", "vimeo.com",
+    // social
+    "x.com", "twitter.com", "bsky.app", "threads.net", "reddit.com", "redd.it", "tiktok.com", "instagram.com",
+    "discord.com", "discord.gg",
+    // emotes, GIFs and pictures
+    "7tv.app", "betterttv.com", "frankerfacez.com", "giphy.com", "tenor.com", "imgur.com", "gyazo.com",
+    // streaming tools and stats
+    "streamelements.com", "twitchtracker.com", "streamscharts.com", "sullygnome.com",
+    // games and esports
+    "steampowered.com", "steamcommunity.com", "liquipedia.net", "fandom.com", "wowhead.com", "op.gg",
+    "tracker.gg", "hltv.org", "chess.com", "lichess.org",
+    // music
+    "spotify.com", "soundcloud.com",
+    // everything else people paste
+    "wikipedia.org", "github.com", "pastebin.com", "docs.google.com", "drive.google.com", "imdb.com",
+    "amazon.com", "patreon.com", "ko-fi.com",
+];
+
+// where those sites keep their preview pictures. with "Well-known sites", a preview's picture must come from
+// one of these, or from a known site above; any other picture is left out (the page names its own picture,
+// and loading it shows your IP address to whoever hosts it)
+pub(crate) const KNOWN_PREVIEW_IMAGE_HOSTS: &[&str] = &[
+    "ytimg.com", "ggpht.com", "googleusercontent.com", "gstatic.com", // YouTube, Google Docs
+    "jtvnw.net",                                                      // Twitch
+    "twimg.com",                                                      // X
+    "redditmedia.com", "redditstatic.com",                            // Reddit
+    "tiktokcdn.com", "tiktokcdn-us.com",                              // TikTok
+    "cdninstagram.com", "fbcdn.net",                                  // Instagram, Threads
+    "discordapp.com", "discordapp.net",                               // Discord
+    "vimeocdn.com",                                                   // Vimeo
+    "betterttv.net",                                                  // BTTV's emotes (cdn.betterttv.net)
+    "githubusercontent.com", "githubassets.com",                      // GitHub
+    "wikimedia.org",                                                  // Wikipedia
+    "steamstatic.com",                                                // Steam
+    "nocookie.net",                                                   // Fandom wikis
+    "zamimg.com",                                                     // Wowhead
+    "trackercdn.com",                                                 // Tracker.gg
+    "chesscomfiles.com", "lichess1.org",                              // Chess.com, Lichess
+    "scdn.co", "spotifycdn.com", "sndcdn.com",                        // Spotify, SoundCloud
+    "media-amazon.com", "ssl-images-amazon.com",                      // Amazon, IMDb
+    "patreonusercontent.com",                                         // Patreon
+];
+
+fn host_in(host: &str, list: &[&str]) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    list.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+// a link Mosaic previews with "Well-known sites": https or http to one of KNOWN_PREVIEW_SITES
+pub(crate) fn is_known_site(url: &reqwest::Url) -> bool {
+    matches!(url.scheme(), "http" | "https") && url.host_str().map(|h| host_in(h, KNOWN_PREVIEW_SITES)).unwrap_or(false)
+}
+
+fn is_known_image(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| host_in(h, KNOWN_PREVIEW_IMAGE_HOSTS) || host_in(h, KNOWN_PREVIEW_SITES)))
+        .unwrap_or(false)
+}
+
+// any_site: Settings > Chat > Link previews is "All sites"; otherwise only KNOWN_PREVIEW_SITES are fetched
 #[tauri::command]
-pub async fn fetch_link_preview(url: String) -> Result<LinkPreview, String> {
+pub async fn fetch_link_preview(url: String, any_site: Option<bool>) -> Result<LinkPreview, String> {
+    let any_site = any_site == Some(true);
     // chat.js's URL regex shouldn't produce anything else, but this is the actual network boundary, so it's the right place to be defensive about the scheme
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("Refusing to fetch non-http(s) URL".to_string());
@@ -33,8 +102,14 @@ pub async fn fetch_link_preview(url: String) -> Result<LinkPreview, String> {
     if is_local_target(&parsed) {
         return Err("Refusing to fetch a local address".to_string());
     }
+    if !any_site && !is_known_site(&parsed) {
+        return Err("Not a well-known site (Settings > Chat > Link previews)".to_string());
+    }
 
-    let response = preview_client()?
+    // a known site can still forward elsewhere (youtube.com/redirect, a "leaving the site" page): with
+    // "Well-known sites" every redirect has to stay on the list too
+    let client = if any_site { preview_client()? } else { known_preview_client()? };
+    let response = client
         .get(&url)
         // several sites (X/Twitter especially) serve fuller (sometimes the only) metadata to User-Agents
         // they recognize as link-unfurling bots (Discordbot, Twitterbot, ...), and otherwise serve a JS app
@@ -88,7 +163,11 @@ pub async fn fetch_link_preview(url: String) -> Result<LinkPreview, String> {
         description: description.map(|s| decode_html_entities(&s)),
         // the page loads this image itself, so the same rule as the fetch: https, and not this computer or
         // the local network (a page could otherwise point the image at a device on your network)
-        image: image.map(|s| decode_html_entities(&s)).filter(|i| safe_image_url(i)),
+        image: image
+            .map(|s| decode_html_entities(&s))
+            .filter(|i| safe_image_url(i))
+            // "Well-known sites": a picture from anywhere else is left out (see KNOWN_PREVIEW_IMAGE_HOSTS)
+            .filter(|i| any_site || is_known_image(i)),
         site_name: site_name.map(|s| decode_html_entities(&s)),
     })
 }
@@ -107,6 +186,31 @@ fn preview_client() -> Result<reqwest::Client, String> {
         .redirect(public_redirects(5))
         // a proxy from the environment (HTTPS_PROXY and the like) would look the name up itself, past
         // PublicOnlyResolver, so these requests never go through one
+        .no_proxy()
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| c).clone())
+}
+
+// the "Well-known sites" client: as preview_client, but a redirect is only followed to another known site
+fn known_preview_client() -> Result<reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let c = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .dns_resolver(std::sync::Arc::new(PublicOnlyResolver))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let u = attempt.url();
+            if attempt.previous().len() >= 5 {
+                attempt.error("too many redirects")
+            } else if is_local_target(u) || !is_known_site(u) {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
         .no_proxy()
         .build()
         .map_err(|e| e.to_string())?;
@@ -436,5 +540,44 @@ mod extract_tests {
         for bad in ["http://d1.cloudfront.net/x", "https://evil.com/x", "https://cloudfront.net.evil.com/x", "https://192.168.0.1/x", "https://eviltwitch.tv/x"] {
             assert!(!storyboard_host_ok(bad), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod known_site_tests {
+    use super::{is_known_image, is_known_site};
+    fn site(s: &str) -> bool { is_known_site(&reqwest::Url::parse(s).unwrap()) }
+    #[test]
+    fn only_well_known_sites_and_their_subdomains() {
+        for ok in [
+            "https://www.youtube.com/watch?v=x", "https://youtu.be/x", "https://m.youtube.com/x",
+            "https://clips.twitch.tv/x", "https://old.reddit.com/r/x", "https://en.wikipedia.org/wiki/X",
+            "https://x.com/a/status/1", "https://github.com/a/b", "http://imgur.com/a", "https://YOUTUBE.COM/x",
+            "https://store.steampowered.com/app/1", "https://www.youtube.com./x",
+            "https://m.youtube.com/watch?v=x", "https://www.youtube.com/shorts/x", "https://music.youtube.com/x",
+            "https://betterttv.com/emotes/x", "https://www.frankerfacez.com/emoticon/1", "https://docs.google.com/d/x",
+        ] {
+            assert!(site(ok), "{ok}");
+        }
+        for bad in [
+            "https://grabify.link/x", "https://t.co/x", "https://bit.ly/x", "https://evil.example/youtube.com",
+            "https://youtube.com.evil.example/", "https://notyoutube.com/", "https://evilyoutube.com/",
+            "https://youtube.co/", "https://github.io/", "https://x.co/", "ftp://youtube.com/",
+            "https://youtube.com@evil.example/", "https://google.com/url?q=x", "https://sites.google.com/x",
+        ] {
+            assert!(!site(bad), "{bad}");
+        }
+    }
+    #[test]
+    fn preview_pictures_from_known_hosts_only() {
+        assert!(is_known_image("https://i.ytimg.com/vi/x/hqdefault.jpg"));
+        assert!(is_known_image("https://pbs.twimg.com/media/x.jpg"));
+        assert!(is_known_image("https://opengraph.githubassets.com/x"));
+        assert!(is_known_image("https://i.redd.it/x.png"));
+        assert!(is_known_image("https://cdn.betterttv.net/emote/x/3x"));
+        assert!(is_known_image("https://cdn.frankerfacez.com/emote/1/4"));
+        assert!(!is_known_image("https://evil.example/pixel.gif"));
+        assert!(!is_known_image("https://ytimg.com.evil.example/x.jpg"));
+        assert!(!is_known_image("not a url"));
     }
 }

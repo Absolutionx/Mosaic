@@ -89,6 +89,10 @@ pub async fn start_vod_download(
     if let Some(s) = start {
         cmd.arg("-ss").arg(format!("{s:.3}"));
     }
+    // the playlist and every part it lists may only come over the web: ffmpeg refuses any other kind of address in
+    // it (a local file, a pipe, its concat/subfile tricks), so a tampered playlist can't make it read this
+    // computer's files into the download. ffmpeg's own HLS rules mostly do this already; this makes it explicit
+    cmd.arg("-protocol_whitelist").arg("https,http,tls,tcp,crypto");
     cmd.arg("-i").arg(&url);
     if let Some(e) = end {
         cmd.arg("-t").arg(format!("{:.3}", e - start.unwrap_or(0.0)));
