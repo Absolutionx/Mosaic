@@ -4,6 +4,28 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.16.0",
+    items: [
+      { kind: "new", top: true, title: "MultiView control bar", desc: "One bar floats over the top of your streams and only shows while you move the mouse. Each stream has its own volume and mute there. Hover one for its title, game and viewers, or drag to rearrange them." },
+      { kind: "new", title: "Rewind in MultiView", desc: "Every stream has a seek bar, play/pause and a Live button. When the channel saves its broadcasts you can go back to the start, and chat replays along with it until you return to live." },
+      { kind: "new", title: "Pick streams to watch together", desc: "An empty MultiView lists the channels you follow that are live. Pick a few and press Watch, or reopen your last session. The first one you pick becomes the main stream." },
+      { kind: "new", title: "Resize the main stream", desc: "In MultiView's Focus layout, drag the bar between the big stream and the small ones. Double-click it to reset." },
+      { kind: "new", title: "Hide chat in MultiView", desc: "A button on the bar hides chat and gives the streams its space." },
+      { kind: "new", title: "Mentions button", desc: "An @ button by the chat header counts the messages that mention you and lists them. Click one to jump to it, and clear them one by one or all at once. You can show it only when you're mentioned, or hide it, in Settings > Chat." },
+      { kind: "new", title: "Sub anniversary", desc: "The \"You and\" card shows the date of your next sub anniversary." },
+      { kind: "new", title: "Minimize the mini player", desc: "Shrink it to a small bar with the channel's name while the stream keeps playing." },
+      { kind: "improved", title: "Roomier Settings", desc: "The window is bigger, and each section lists its headings so you can jump straight to one." },
+      { kind: "improved", title: "MultiView layout", desc: "Streams fill their space without black bars, and hovering one shows its name, title, game and viewers." },
+      { kind: "improved", title: "MultiView keys", desc: "Space, K, J, L, M and the arrow keys control the main stream, and closing MultiView takes a second press of Esc. Unmuting a stream brings back its last volume." },
+      { kind: "improved", title: "Stream cards", desc: "Titles get two lines, the viewer count shows how long the stream has been live, and drops are no longer listed twice." },
+      { kind: "improved", title: "Drops and linked accounts", desc: "Both drops pages tell you when a game account isn't linked and give you a button to link it." },
+      { kind: "improved", title: "Loading thumbnails", desc: "Pictures shimmer while they load instead of showing blank boxes." },
+      { kind: "improved", title: "Less clutter while watching", desc: "Home no longer features the stream you're already watching, the page tabs only light up on their own page, and the mini player no longer hides the last row of a page." },
+      { kind: "fixed", title: "Drops shown as claimed", desc: "A drop Twitch didn't hand over no longer says Claimed or sends a notification. You see that it didn't go through instead." },
+      { kind: "fixed", title: "Points & Drops flicker", desc: "Claiming or redeeming no longer blanks the window while it refreshes." },
+    ],
+  },
+  {
     version: "1.15.1",
     items: [
       { kind: "fixed", top: true, title: "Blurry thumbnails", desc: "Pictures stay sharp when you make the cards bigger." },
