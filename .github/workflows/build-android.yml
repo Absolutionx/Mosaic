@@ -18,6 +18,10 @@
 # A build signed with your key is attached to that release, vX.Y.Z, once: an APK that's already there is never
 # replaced. The app looks for it there and offers the update (src/phone-update.js). If the release wasn't out
 # yet, run this again from the Actions tab once it is (Re-run all jobs).
+#
+# ANDROID-ONLY FIXES: a version that's a patch on the latest release (1.16.0 is out, this is 1.16.1) with no
+# release of its own gets one made here, with just the APK. It's never marked as the latest release, because that's
+# where the Windows app looks for its updates. The next desktop version has to be a higher one than it.
 
 name: Build Android
 
@@ -483,9 +487,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.build-android.outputs.version }}
           APK: ${{ steps.sign.outputs.apk }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          if ! info=$(gh release view "$TAG" --json isDraft,assets); then
+          if ! info=$(gh release view "$TAG" --json isDraft,assets 2> /dev/null); then
+            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+            # same major.minor as the latest release, and a higher patch number
+            if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              && [ "${TAG%.*}" = "${latest%.*}" ] && [ "${TAG##*.}" -gt "${latest##*.}" ]; then
+              # tagged on the default branch: GitHub's token may not tag a commit whose workflows differ from it.
+              # (a tag made with this token starts no other workflow, so Release Windows doesn't run)
+              gh release create "$TAG" "$APK" --latest=false --target "$DEFAULT_BRANCH" --title "Mosaic $TAG (Android)" \
+                --notes "An update for the Android app only. On Windows, $latest is the current version. Built from $GITHUB_SHA."
+              echo "Made $TAG, an Android-only release, with $APK" >> "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
             echo "::warning::There's no release $TAG to attach the APK to. Re-run this once it's published."; exit 0
           fi
           if [ "$(jq -r .isDraft <<< "$info")" = "true" ]; then
