@@ -8920,7 +8920,7 @@ body.chat-show-timestamps .chat-ts {
 @keyframes settings-fade { from { opacity: 0; } }
 .settings-panel {
   display: grid; grid-template-columns: 210px minmax(0, 1fr);
-  width: min(860px, 100%); height: min(640px, 100%);
+  width: min(1040px, 100%); height: min(860px, 100%);
   background: var(--m-surface, #161b22);
   border: 1px solid var(--m-border, #29313d); border-radius: 16px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
@@ -11709,3 +11709,12 @@ body.no-stream-info-overlay .mv-tile-top { display: none; }
 #app.mini-player-bottom :is(#home-feed, #browse-page, #vods-page, #videos-page)::after {
   content: ""; display: block; height: var(--mini-space, 0px); pointer-events: none;
 }
+/* Settings: the open section's sub-headings under it in the side list (settings-panel.js) */
+.settings-nav-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 20px; padding-left: 10px; border-left: 1px solid var(--m-border-soft, #212832); }
+.settings-nav-subitem {
+  width: 100%; padding: 5px 8px; border: none; border-radius: 6px; background: none; cursor: pointer;
+  font-family: inherit; font-size: 12px; font-weight: 600; text-align: left; color: var(--m-faint, #697386);
+}
+.settings-nav-subitem:hover { color: var(--m-text, #e7ebf2); background: var(--m-surface, #161b22); }
+.settings-nav-subitem.active { color: var(--m-text, #e7ebf2); }
+.settings-nav-subitem:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75); }

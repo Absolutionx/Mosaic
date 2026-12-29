@@ -350,6 +350,7 @@ export function openSettingsPanel(section, focusTitle) {
   // keep controls in sync with changes made elsewhere (e.g. the player's quality-menu toggles)
   unsubscribe = onSettingChange((id) => refreshValues(id));
   render();
+  panelEl.querySelector(".settings-rows").addEventListener("scroll", markCurrentGroup, { passive: true });
   if (focusTitle) focusRow(focusTitle);
   else setTimeout(() => search.focus(), 30);
 }
@@ -395,8 +396,26 @@ function render() {
       current = sec.id; query = "";
       panelEl.querySelector(".settings-search input").value = "";
       render();
+      panelEl.querySelector(".settings-rows").scrollTop = 0;
     });
     nav.appendChild(b);
+    // the open section's sub-headings, to jump straight to one (a long section like Chat is several screens)
+    const groups = sec.rows.filter((r) => r.kind === "group");
+    if (!query && sec.id === current && groups.length > 1) {
+      const sub = el("div", "settings-nav-sub");
+      groups.forEach((g, i) => {
+        const gb = el("button", "settings-nav-subitem", g.title);
+        gb.type = "button";
+        gb.dataset.group = String(i);
+        gb.addEventListener("click", () => {
+          const head = panelEl.querySelectorAll(".settings-rows > .settings-group")[i];
+          const list = panelEl.querySelector(".settings-rows");
+          if (head && list) list.scrollTo({ top: head.offsetTop - list.offsetTop - 6, behavior: "smooth" });
+        });
+        sub.appendChild(gb);
+      });
+      nav.appendChild(sub);
+    }
   }
   // rows: one section, or every match across sections while searching
   const title = panelEl.querySelector(".settings-main-title");
@@ -419,6 +438,20 @@ function render() {
     for (const r of sec.rows) rows.appendChild(buildRow(r));
   }
   refreshValues();
+  markCurrentGroup();
+}
+
+// the sub-heading you're scrolled into, lit in the side list
+function markCurrentGroup() {
+  if (!panelEl) return;
+  const list = panelEl.querySelector(".settings-rows");
+  const heads = [...list.querySelectorAll(":scope > .settings-group")];
+  // above the first sub-heading (a section's opening rows have none): none lit
+  let idx = -1;
+  heads.forEach((h, i) => { if (h.offsetTop - list.offsetTop <= list.scrollTop + 40) idx = i; });
+  // scrolled to the very end: the last heading, even if it can't reach the top
+  if (list.scrollTop + list.clientHeight >= list.scrollHeight - 2 && heads.length) idx = heads.length - 1;
+  panelEl.querySelectorAll(".settings-nav-subitem").forEach((b) => b.classList.toggle("active", Number(b.dataset.group) === idx));
 }
 
 function buildRow(r) {
