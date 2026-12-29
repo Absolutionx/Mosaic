@@ -106,6 +106,10 @@ strip = true
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
 
+# Linux: sets how text is drawn (main.rs). the version Tauri itself uses
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 # WebView2's memory saver (app_extras::set_memory_saver). the same versions Tauri's webview already uses

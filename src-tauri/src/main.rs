@@ -216,6 +216,20 @@ fn main() {
             // which streamlink is installed decides whether it still needs --twitch-disable-ads (stream_relay.rs)
             tauri::async_runtime::spawn(stream_relay::probe_streamlink_version());
 
+            // Linux: draw text the way Windows does. full hinting snaps letters to whole pixels and leaves uneven
+            // gaps; slight only sharpens them top to bottom. "rgb" is what Windows calls ClearType: without it the
+            // text is drawn in greys and looks softer. a screen set up as bgr or turned on its side keeps its order
+            #[cfg(target_os = "linux")]
+            if let Some(gtk) = gtk::Settings::default() {
+                use gtk::prelude::GtkSettingsExt;
+                gtk.set_gtk_xft_antialias(1);
+                gtk.set_gtk_xft_hinting(1);
+                gtk.set_gtk_xft_hintstyle(Some("hintslight"));
+                if !matches!(gtk.gtk_xft_rgba().as_deref(), Some("bgr" | "vrgb" | "vbgr")) {
+                    gtk.set_gtk_xft_rgba(Some("rgb"));
+                }
+            }
+
             // maximize the still-hidden main window before its first paint, so the webview paints at final size
             // and there's no resize when the frontend reveals it. the window is created hidden (visible:false)
             // and shown from JS only after the dark UI has painted; that, not a background color, is what actually

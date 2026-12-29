@@ -54,7 +54,6 @@ import { ChannelsSidebar } from "./sidebar.js";
 import { startHypeBadgePolling } from "./hype-badges.js";
 import { startDropsAutoClaim, stopDropsAutoClaim } from "./drops-autoclaim.js";
 import { getSetting, setSetting, onSettingChange, applyAppearance } from "./settings.js";
-import { platform } from "@tauri-apps/plugin-os";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import "./context-menu.js"; // the embedded browser's right-click menu (spelling suggestions) in the app's style
 import { exportBackup, importBackup } from "./backup.js";
@@ -113,7 +112,6 @@ const theaterBtn = document.getElementById("theater-btn");
 const chatCollapseToggle = document.getElementById("chat-collapse-toggle");
 const chatExpandStrip = document.getElementById("chat-expand-strip");
 const fullscreenBtn = document.getElementById("fullscreen-btn");
-document.documentElement.dataset.desktopOs = platform();
 const appWindow = getCurrentWindow();
 
 // the window is created hidden (visible:false) and maximized in Rust setup before its first

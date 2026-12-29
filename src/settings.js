@@ -11,6 +11,9 @@ import { platform } from "@tauri-apps/plugin-os";
 
 const STORE_KEY = "mosaicSettings";
 
+// which system this is, for styles.css (Linux has its own font). here because every window loads this file
+if (typeof document !== "undefined") document.documentElement.dataset.desktopOs = platform();
+
 export const DEFAULTS = {
   // chat
   chatFontSize: "auto",      // "auto" (13px, 15px on large windows, as before) or a px size
