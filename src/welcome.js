@@ -1,9 +1,10 @@
-// Welcome: the first start after installing Mosaic. A short logo reveal, then three setup cards (get streams
-// playing, sign in, pick a look) and a spotlight tour of the app. Skip leaves at any point, Esc too.
+// Welcome: the first start after installing Mosaic. A short logo reveal, then four setup cards (get streams
+// playing, sign in, pick a look, a few choices), and then the tour's menu (tour.js). Skip leaves at any point,
+// Esc too.
 //
 // Shown once, to new installs only: nothing saved yet (no settings, no lastSeenVersion from What's new).
-// Settings › App › Welcome tour and the command palette replay it. Everything it changes is a normal
-// setting or the usual sign-in, so skipping part way leaves nothing half done.
+// Settings › App › Welcome tour and the command palette open the tour's menu, which can run this again.
+// Everything it changes is a normal setting or the usual sign-in, so skipping part way leaves nothing half done.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -78,7 +79,13 @@ export function configureWelcome(h) { hooks = h || {}; }
 
 let root = null;
 
-// opens the welcome. replay: from Settings or the palette (the setup cards then just show where you stand)
+// the tour's menu (tour.js, loaded the first time it's asked for)
+export async function openTourMenu({ fresh = false } = {}) {
+  const { openTour } = await import("./tour.js");
+  openTour({ fresh, onSetup: () => openWelcome({ replay: true }) });
+}
+
+// opens the welcome. replay: from the tour's menu (the setup cards then just show where you stand)
 // cover: at startup, shown at full strength from the first frame instead of fading in over the app
 export async function openWelcome({ replay = false, cover = false } = {}) {
   if (root) return;
@@ -133,7 +140,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
   const name = el("h1", "welcome-name");
   [..."Mosaic"].forEach((ch, i) => { const s = el("span", null, ch); s.style.setProperty("--i", i); name.append(s); });
   const tagline = el("p", "welcome-tagline", "Twitch and Kick, without the ads.");
-  const start = button("welcome-primary welcome-start", replay ? "Start the tour" : "Get started");
+  const start = button("welcome-primary welcome-start", replay ? "Start" : "Get started");
   intro.append(name, tagline, start);
   stage.append(intro);
   if (cover) root.classList.add("welcome-on");
@@ -156,7 +163,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
   const deck = el("div", "welcome-deck");
   stage.append(head, deck);
 
-  const steps = [streamsStep, signInStep, lookStep, tourStep];
+  const steps = [streamsStep, signInStep, lookStep, choicesStep];
   let index = 0;
   let card = null;
 
@@ -171,9 +178,8 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     // on Pick a look the backdrop thins further, so the theme you click shows on the app behind
     root?.classList.toggle("welcome-peek", steps[i] === lookStep);
     card = el("section", "welcome-card" + (dir > 0 ? "" : " welcome-card-back"));
-    // three setup steps; the last card (the tour offer) shows them all done
     const progress = el("div", "welcome-progress");
-    for (let n = 0; n < 3; n++) progress.append(el("span", n < i ? "done" : n === i ? "on" : ""));
+    for (let n = 0; n < steps.length; n++) progress.append(el("span", n < i ? "done" : n === i ? "on" : ""));
     card.append(progress);
     await steps[i](card);
     if (closed) return;
@@ -200,7 +206,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 1) Streamlink and FFmpeg: what plays streams (and keeps the ads out). install them here if they're missing
   async function streamsStep(c) {
-    heading(c, "Step 1 of 3", "Get streams playing",
+    heading(c, "Step 1 of 4", "Get streams playing",
       "Mosaic plays streams through two free tools, Streamlink and FFmpeg. Streamlink is also what keeps the ads out.");
     const TOOLS = [["streamlink", "Streamlink"], ["ffmpeg", "FFmpeg"]];
     const box = el("div", "welcome-status");
@@ -433,7 +439,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 2) accounts: both optional. a sign-in opens the browser; the card notices when it finishes
   async function signInStep(c) {
-    heading(c, "Step 2 of 3", "Sign in",
+    heading(c, "Step 2 of 4", "Sign in",
       "Optional. Signing in brings your followed channels, chat and channel points. Watching works without it.");
     const list = el("div", "welcome-accounts");
     c.append(list);
@@ -477,7 +483,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 3) a theme, applied live: the app shows through the backdrop behind the card
   async function lookStep(c) {
-    heading(c, "Step 3 of 3", "Pick a look", "You can fine-tune every color later in Settings › Appearance.");
+    heading(c, "Step 3 of 4", "Pick a look", "You can fine-tune every color later in Settings › Appearance.");
     const grid = el("div", "welcome-themes");
     grid.setAttribute("role", "radiogroup");
     grid.setAttribute("aria-label", "Theme");
@@ -511,146 +517,43 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     footer(c, "Continue", next);
   }
 
-  // 4) the end of setup: the tour, or straight in
-  async function tourStep(c) {
-    c.classList.add("welcome-card-final");
-    c.append(el("div", "welcome-eyebrow", "All set"),
-      el("h2", "welcome-title", "Want a quick look around?"),
-      el("p", "welcome-text", "Seven stops, under a minute. It shows where everything lives."));
-    const foot = el("div", "welcome-card-foot");
-    const no = button("welcome-ghost", "Not now");
-    const yes = button("welcome-primary", "Show me around");
-    foot.append(no, yes);
-    c.append(foot);
-    no.addEventListener("click", () => finish());
-    yes.addEventListener("click", () => { finish(); setTimeout(() => startTour(), still ? 0 : 420); });
+  // 4) the few settings people change first, already on what most want. each applies as you click it
+  async function choicesStep(c) {
+    heading(c, "Step 4 of 4", "Set it up your way", "Everything here, and a lot more, is in Settings whenever you change your mind.");
+    const CHOICES = [
+      { id: "startTab", title: "When Mosaic opens, show", options: [["home", "Home"], ["browse", "Browse"], ["videos", "Videos"]] },
+      { id: "leavePlayer", title: "When you leave a stream for another page", options: [["mini", "Mini player"], ["keep", "Sound only"], ["stop", "Stop it"]] },
+      { id: "notifyGoLive", title: "Alert you when a channel with its bell on goes live", options: [[true, "Yes"], [false, "No"]] },
+    ];
+    const list = el("div", "welcome-choices");
+    for (const ch of CHOICES) {
+      const row = el("div", "welcome-choice");
+      const label = el("div", "welcome-choice-title", ch.title);
+      label.id = `welcome-choice-${ch.id}`;
+      const group = el("div", "welcome-choice-options");
+      group.setAttribute("role", "radiogroup");
+      group.setAttribute("aria-labelledby", label.id);
+      const mark = () => {
+        for (const b of group.children) {
+          const on = b.dataset.value === String(getSetting(ch.id));
+          b.classList.toggle("on", on);
+          b.setAttribute("aria-checked", String(on));
+        }
+      };
+      for (const [value, text] of ch.options) {
+        const b = button("welcome-choice-option", text);
+        b.setAttribute("role", "radio");
+        b.dataset.value = String(value);
+        b.addEventListener("click", () => { setSetting(ch.id, value); mark(); });
+        group.append(b);
+      }
+      mark();
+      row.append(label, group);
+      list.append(row);
+    }
+    c.append(list);
+    footer(c, "Finish", () => { finish(); setTimeout(() => openTourMenu({ fresh: true }), still ? 0 : 420); });
   }
 
   show(0, 1);
-}
-
-// ---- the spotlight tour: the app dims, one part at a time lights up with a note beside it ----
-
-const TOUR = [
-  { target: ["#channels-sidebar"], title: "Your channels",
-    text: "Channels you follow, live ones first. A channel's bell sets live alerts and adds it to Favorites. The arrow at the top shrinks this to avatars." },
-  { target: ["#home-tab", "#browse-tab"], title: "Find something to watch",
-    text: "Home picks live channels for you. Browse has every category and the top streams." },
-  { target: ["#channel-input", "#watch-btn"], title: "Go straight to a channel",
-    text: "Type a name and press Enter. Press Ctrl+K anywhere to search channels, pages and settings in one box." },
-  { target: ["#multiview-tab"], title: "MultiView",
-    text: "Watch several streams side by side. Click a tile to hear it, or turn on multi-audio." },
-  { target: ["#drops-tab"], title: "Drops",
-    text: "Your Twitch Drops progress and campaigns. Finished drops are claimed for you." },
-  { target: ["#platform-toggle"], title: "Twitch or Kick",
-    text: "Switch which platform Home, Browse and search show. A stream you're watching keeps playing." },
-  { target: ["#settings-open-btn"], title: "Settings",
-    text: "Themes, playback, chat and more. You can replay this welcome from Settings › App." },
-];
-
-let tourLayer = null;
-
-function unionRect(selectors) {
-  let r = null;
-  for (const s of selectors) {
-    const e = document.querySelector(s);
-    if (!e) continue;
-    const b = e.getBoundingClientRect();
-    if (!b.width || !b.height || getComputedStyle(e).visibility === "hidden") continue;
-    r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) }
-      : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
-  }
-  return r;
-}
-
-export function startTour() {
-  if (tourLayer) return;
-  const still = calm();
-  const stops = TOUR.filter((s) => unionRect(s.target));
-  if (!stops.length) return;
-
-  tourLayer = el("div", "tour" + (still ? " welcome-still" : ""));
-  tourLayer.setAttribute("role", "dialog");
-  tourLayer.setAttribute("aria-modal", "true");
-  tourLayer.setAttribute("aria-label", "Tour of Mosaic");
-  const hole = el("div", "tour-hole");
-  const card = el("div", "tour-card");
-  card.setAttribute("aria-live", "polite");
-  const count = el("div", "tour-count");
-  const title = el("h3", "tour-title");
-  const text = el("p", "tour-text");
-  const foot = el("div", "tour-foot");
-  const skip = button("tour-skip", "End tour");
-  const back = button("welcome-ghost", "Back");
-  const nextBtn = button("welcome-primary", "Next");
-  const nav = el("div", "tour-nav");
-  nav.append(back, nextBtn);
-  foot.append(skip, nav);
-  card.append(count, title, text, foot);
-  tourLayer.append(hole, card);
-  document.body.append(tourLayer);
-
-  let i = 0;
-  const place = () => {
-    const s = stops[i];
-    const r = unionRect(s.target);
-    if (!r) return;
-    const pad = 8;
-    const box = { left: r.left - pad, top: r.top - pad, width: r.right - r.left + pad * 2, height: r.bottom - r.top + pad * 2 };
-    Object.assign(hole.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-    // the note goes below the spot if there's room, else right, left, above; kept inside the window
-    const vw = window.innerWidth, vh = window.innerHeight, m = 16, gap = 14;
-    const cw = card.offsetWidth, ch = card.offsetHeight;
-    const clampX = (x) => Math.max(m, Math.min(vw - cw - m, x));
-    const clampY = (y) => Math.max(m, Math.min(vh - ch - m, y));
-    let x, y, side;
-    if (box.top + box.height + gap + ch + m <= vh && box.height < vh * 0.6) { side = "below"; x = clampX(box.left); y = box.top + box.height + gap; }
-    else if (box.left + box.width + gap + cw + m <= vw) { side = "right"; x = box.left + box.width + gap; y = clampY(box.top + 40); }
-    else if (box.left - gap - cw >= m) { side = "left"; x = box.left - gap - cw; y = clampY(box.top + 40); }
-    else { side = "above"; x = clampX(box.left); y = Math.max(m, box.top - gap - ch); }
-    card.dataset.side = side;
-    card.style.left = `${x}px`;
-    card.style.top = `${y}px`;
-  };
-  const render = () => {
-    const s = stops[i];
-    count.textContent = `${i + 1} of ${stops.length}`;
-    title.textContent = s.title;
-    text.textContent = s.text;
-    back.style.visibility = i === 0 ? "hidden" : "";
-    nextBtn.textContent = i === stops.length - 1 ? "Done" : "Next";
-    card.classList.remove("tour-card-in");
-    void card.offsetWidth; // restart the note's entrance
-    card.classList.add("tour-card-in");
-    place();
-    nextBtn.focus({ preventScroll: true });
-  };
-  const end = () => {
-    if (!tourLayer) return;
-    window.removeEventListener("resize", place);
-    window.removeEventListener("keydown", onKey, true);
-    popEscape();
-    const t = tourLayer;
-    tourLayer = null;
-    t.classList.add("tour-leaving");
-    setTimeout(() => t.remove(), still ? 0 : 360);
-  };
-  const go = (d) => {
-    const n = i + d;
-    if (n < 0) return;
-    if (n >= stops.length) { end(); return; }
-    i = n;
-    render();
-  };
-  const onKey = (e) => {
-    if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
-  };
-  nextBtn.addEventListener("click", () => go(1));
-  back.addEventListener("click", () => go(-1));
-  skip.addEventListener("click", end);
-  window.addEventListener("resize", place);
-  window.addEventListener("keydown", onKey, true);
-  const popEscape = pushEscape(end);
-  requestAnimationFrame(() => { tourLayer?.classList.add("tour-on"); render(); });
 }

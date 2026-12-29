@@ -239,7 +239,7 @@ const SECTIONS = [
       run: () => { closeSettingsPanel(); actions.openWhatsNew?.(); } },
     { kind: "action", title: "Keyboard shortcuts", desc: "Every key Mosaic answers to. Press ? anywhere to see them.", button: "Show",
       run: () => { closeSettingsPanel(); actions.openShortcuts?.(); } },
-    { kind: "action", title: "Welcome tour", desc: "The setup and the tour of the app you saw when you installed Mosaic.", button: "Replay",
+    { kind: "action", title: "Welcome tour", desc: "A look around Mosaic in short parts: finding streams, watching, chat, MultiView, drops and themes.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWelcome?.(); } },
     { kind: "action", title: "Watch stats", desc: "How much you've watched, your top channels and your streak.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWatchStats?.(); } },

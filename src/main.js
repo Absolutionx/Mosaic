@@ -94,7 +94,7 @@ import {
   startChannelInfoRefresh, ensureChannelInfoBarFor, showVodInInfoBar,
   currentChannelFollowState, toggleCurrentFollow,
 } from "./channel-info-bar.js";
-import { isNewInstall, openWelcome, configureWelcome } from "./welcome.js";
+import { isNewInstall, openWelcome, openTourMenu, configureWelcome } from "./welcome.js";
 import { openShortcuts, initShortcuts } from "./shortcuts.js";
 import { configureSleepTimer, setSleepTimer, cancelSleepTimer, sleepMode, sleepLabel, onSleepChange } from "./sleep-timer.js";
 
@@ -1079,7 +1079,7 @@ function paletteActions() {
   add("What's new", "App", () => openWhatsNew());
   add("Full screen window", "App", () => toggleWindowFullscreen(), { keys: ["F11"] });
   add("Keyboard shortcuts", "App", () => openShortcuts(), { keys: ["?"] });
-  add("Welcome tour", "App", () => openWelcome({ replay: true }));
+  add("Welcome tour", "App", () => openTourMenu());
   return out;
 }
 initCommandPalette({
@@ -1361,7 +1361,7 @@ configureSettingsPanel({
   exportBackup, importBackup, checkForUpdatesNow,
   openWatchStats: () => showWatchStats(),
   openWhatsNew: () => openWhatsNew(),
-  openWelcome: () => openWelcome({ replay: true }),
+  openWelcome: () => openTourMenu(),
   openShortcuts: () => openShortcuts(),
   openChatFilter: () => openChatFilterModal(() => chat.reloadChatFilter()),
   openHiddenChannels: () => openHiddenChannelsModal(),
