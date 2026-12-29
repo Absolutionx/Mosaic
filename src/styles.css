@@ -2954,28 +2954,44 @@ body.kick-mode .sidebar-channel-name {
   flex-shrink: 0;
   align-self: center;
 }
+/* the cards fade out on a side that has more of them */
+@property --car-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --car-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.home-carousel-track {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--car-l), #000 calc(100% - var(--car-r)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--car-l), #000 calc(100% - var(--car-r)), transparent);
+  transition: --car-l .2s ease, --car-r .2s ease;
+  scroll-padding-left: 56px; /* the card before peeks into the fade, so the first whole card isn't dimmed */
+}
+.home-carousel.more-left .home-carousel-track { --car-l: 56px; }
+.home-carousel.more-right .home-carousel-track { --car-r: 56px; }
 .home-carousel-nav {
   position: absolute;
-  top: 0;
-  bottom: 4px;
-  width: 36px;
-  background: rgba(14, 14, 16, 0.6);
-  border: none;
-  color: #efeff1;
+  top: 90px; /* the middle of the thumbnails (320px cards, 16:9) */
+  width: 38px;
+  height: 38px;
+  margin-top: -19px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--m-raised);
+  border: 1px solid var(--m-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+  color: var(--m-text);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+  opacity: 0;
+  transition: opacity .15s ease, transform .15s ease, border-color .15s ease;
 }
-.home-carousel-nav:hover {
-  background: rgba(14, 14, 16, 0.85);
-}
-.home-carousel-prev {
-  left: 0;
-}
-.home-carousel-next {
-  right: 0;
-}
+.home-carousel:hover .home-carousel-nav,
+.home-carousel-nav:focus-visible { opacity: 1; }
+.home-carousel-nav:hover { transform: scale(1.08); border-color: var(--m-muted); }
+.home-carousel-nav:active { transform: scale(.96); }
+.home-carousel .home-carousel-nav:disabled { opacity: 0; pointer-events: none; }
+.home-carousel-prev { left: 8px; }
+.home-carousel-next { right: 8px; }
+@media (hover: none) { .home-carousel-nav { display: none; } } /* touch: swipe */
 .home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
