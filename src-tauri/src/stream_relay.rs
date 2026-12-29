@@ -41,10 +41,10 @@ const SNAPSHOT_TAIL_TRIM_THRESHOLD: usize = 4 * 1024 * 1024;
 // future streamlink drops the flag, passing it would make every live stream fail to start, so it's sent only
 // to versions that need it. the version is read once in the background at startup (probe_streamlink_version);
 // until it's known, or if it can't be read, the flag is sent, which works on every version released so far
-static STREAMLINK_FILTERS_ADS_ITSELF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+static STREAMLINK_FILTERS_ADS_ITSELF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn twitch_disable_ads_arg() -> &'static [&'static str] {
-    if STREAMLINK_FILTERS_ADS_ITSELF.get().copied().unwrap_or(false) { &[] } else { &["--twitch-disable-ads"] }
+    if STREAMLINK_FILTERS_ADS_ITSELF.load(std::sync::atomic::Ordering::Relaxed) { &[] } else { &["--twitch-disable-ads"] }
 }
 
 // "streamlink 8.6.1" -> true when that version filters ads without the flag (7.5.0 and later)
@@ -65,7 +65,7 @@ pub async fn probe_streamlink_version() {
     let Ok(Ok(out)) = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output()).await else { return };
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if let Some(filters) = version_filters_ads(&text) {
-        let _ = STREAMLINK_FILTERS_ADS_ITSELF.set(filters);
+        STREAMLINK_FILTERS_ADS_ITSELF.store(filters, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -114,6 +114,13 @@ fn check_quality(quality: &str) -> Result<(), String> {
 // double-click the app, while `npm run tauri dev` from a terminal works because it inherits the shell
 // environment. a nasty asymmetry to debug, so we check the Homebrew locations explicitly and only then fall back to the bare name (which still covers terminal launches and anything on the system PATH)
 pub(crate) fn resolve_dep_path(name: &str) -> std::path::PathBuf {
+    #[cfg(target_os = "linux")]
+    if name == "streamlink" {
+        if let Some(root) = crate::deps_check::linux_tools_dir() {
+            let exe = root.join("current/bin/streamlink");
+            if exe.is_file() { return exe; }
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         // a Finder-launched .app gets a minimal PATH (often just /usr/bin:/bin:/usr/sbin:/sbin) with none of the places these tools install. check the common ones explicitly. order matters: Apple Silicon Homebrew first, then Intel Homebrew, then the two spots pip/pipx drop user installs

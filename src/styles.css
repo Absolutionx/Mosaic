@@ -9537,6 +9537,15 @@ header.header-cramped .titlebar-action-buttons { gap: 4px; }
 }
 .nav-tip.show { opacity: 1; transform: none; }
 
+/* Small labels render lighter in WebKitGTK. Keep the layout and chat scale intact. */
+html[data-desktop-os="linux"] .nav-tab,
+html[data-desktop-os="linux"] .sidebar-channel-name:not(.offline) {
+  font-weight: 700;
+}
+html[data-desktop-os="linux"] .nav-tip {
+  font-weight: 600;
+}
+
 /* past broadcasts above About (main.js, channel-about.js): one row of cards */
 .about-vods { margin-bottom: 26px; }
 .about-vods-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
