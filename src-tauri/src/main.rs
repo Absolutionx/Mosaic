@@ -103,7 +103,7 @@ impl Default for AppFlags {
     fn default() -> Self {
         AppFlags {
             // default ON: minimize to tray (the requested default). the frontend can flip it off.
-            close_to_tray: std::sync::atomic::AtomicBool::new(true),
+            close_to_tray: std::sync::atomic::AtomicBool::new(!cfg!(target_os = "linux")),
             quitting: std::sync::atomic::AtomicBool::new(false),
         }
     }

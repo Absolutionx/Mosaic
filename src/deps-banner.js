@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { showAppToast } from "./app-toast.js";
+import { installHint } from "./stream-tools.js";
 
 const appEl = document.getElementById("app");
 const depsBanner = document.getElementById("deps-banner");
@@ -27,7 +28,7 @@ export async function checkStreamDeps() {
 function showDepsBanner(missing) {
   depsBannerMissingList.textContent = missing.join(" and ");
   depsBannerInstallBtn.disabled = false;
-  depsBannerInstallBtn.textContent = "Install";
+  depsBannerInstallBtn.textContent = installHint() ? "How to install" : "Install";
   depsBanner.style.display = "flex";
   appEl.classList.add("deps-banner-visible");
 }
@@ -38,6 +39,12 @@ function hideDepsBanner() {
 }
 
 depsBannerInstallBtn.addEventListener("click", async () => {
+  const hint = installHint();
+  if (hint) {
+    showAppToast(hint, { ms: 20000 });
+    await checkStreamDeps();
+    return;
+  }
   depsBannerInstallBtn.disabled = true;
   depsBannerInstallBtn.textContent = "Installing…";
   // winget gives no progress, and an installer can stop to ask Windows for permission: say so up front

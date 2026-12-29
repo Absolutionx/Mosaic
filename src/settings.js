@@ -7,6 +7,8 @@
 
 import { themeVars, themeIsLight, THEME_VARS, customPartsCss } from "./themes.js";
 
+import { platform } from "@tauri-apps/plugin-os";
+
 const STORE_KEY = "mosaicSettings";
 
 export const DEFAULTS = {
@@ -127,7 +129,8 @@ export const DEFAULTS = {
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
   multiviewSound: "first",   // "first" stream audible | "muted" (all start muted)
   // app
-  closeToTray: true,
+  // Many Linux desktops (including WSLg) don't display tray icons.
+  closeToTray: platform() !== "linux",
   autoClaimDrops: true,
   autoClaimBonus: true,      // claim the channel points bonus chest automatically while watching
   dropsAutopilot: "ask",     // stream ended mid-campaign: "ask" to switch, "auto" (10s countdown) or "off" (drops-autopilot.js)
