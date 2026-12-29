@@ -19,9 +19,9 @@ permissions:
   contents: read
 
 on:
-  # Manual-only. The automatic tag trigger was removed so publishing a
-  # release builds Windows ONLY (see release-windows.yml). Run this by hand
-  # from the Actions tab when a macOS build is actually needed.
+  # Only the test branch runs automatically. Release tags remain Windows-only.
+  push:
+    branches: [macos-validation]
   workflow_dispatch: {}
 
 jobs:
@@ -35,13 +35,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-14 runners are Apple Silicon (M-series). This is what
-          # almost every current Mac needs.
-          - runner: macos-14
+          - runner: macos-26
             target: aarch64-apple-darwin
             label: Apple Silicon (arm64)
-          # macos-15-intel runners are Intel (GitHub retired macos-13). Only needed for pre-2020 Macs.
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             target: x86_64-apple-darwin
             label: Intel (x86_64)
 
@@ -75,6 +72,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Run native Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked --target ${{ matrix.target }}
+
       # NOTE: streamlink and ffmpeg are RUNTIME dependencies that the end
       # user installs (the app shells out to them - see deps_check.rs).
       # They are not needed to BUILD, so they're deliberately not installed
@@ -102,15 +103,37 @@ jobs:
           path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
+      - name: Verify the packaged app opens its main window
+        timeout-minutes: 3
+        run: |
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Mosaic.app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          binary="$app/Contents/MacOS/$exe"
+          lipo -verify_arch "$(uname -m)" "$binary"
+          "$binary" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          swift .github/check-window.swift "$pid"
+          sleep 3
+          kill -0 "$pid"
+
       # Fallback: if the .dmg step fails (dmg packaging is the most
       # fragile part of a macOS bundle), the raw .app is still useful -
       # it can be zipped and run directly.
+      - name: Preserve the app bundle and executable permissions
+        if: always()
+        run: |
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Mosaic.app"
+          if [[ -d "$app" ]]; then
+            ditto -c -k --keepParent "$app" Mosaic.app.zip
+          fi
+
       - name: Upload the .app as a fallback
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
         with:
           name: Mosaic-macos-${{ matrix.target }}-app
-          path: src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app
+          path: Mosaic.app.zip
           if-no-files-found: ignore
 
 # ─────────────────────────────────────────────────────────────────────────
