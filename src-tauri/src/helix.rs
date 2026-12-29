@@ -3434,6 +3434,8 @@ pub async fn get_follow_info(
 //   core:   subscribed or not, tier, Prime                      -> subscribed / tier / prime
 //   detail: renewal / end date, gift + gifter, founder, follow  -> renews_at / ends_at / is_gift / gifter / ...
 //   tenure: months subscribed in total and in a row             -> months / streak_months
+//   anniversary: days until the next sub anniversary (the date your months count up, which can differ from
+//                the billing date)                              -> anniversary_days
 // `subscribed` is null when the core query failed, so "unknown" is never shown as "not subscribed".
 // details = false sends only the core query: that's all the button's "Subscribed" label needs, and it runs
 // on every channel you open
@@ -3450,6 +3452,9 @@ pub async fn get_subscription_info(
     const CORE: &str = "query MosaicSubCore($login: String!) { user(login: $login) { id self { subscriptionBenefit { id tier purchasedWithPrime } } } }";
     const DETAIL: &str = "query MosaicSubDetail($login: String!) { user(login: $login) { id self { isFounder follower { followedAt } subscriptionBenefit { id renewsAt endsAt gift { isGift giftDate gifter { id displayName } } } } } }";
     const TENURE: &str = "query MosaicSubTenure($login: String!) { user(login: $login) { id self { cumulative: subscriptionTenure(tenureMethod: CUMULATIVE) { months } streak: subscriptionTenure(tenureMethod: STREAK) { months } } } }";
+    // on its own: daysRemaining is the field twitch.tv's "Sub Anniversary in 2 days" reads, but it isn't in a
+    // documented API, so if Twitch rejects it only the anniversary row goes missing
+    const ANNIVERSARY: &str = "query MosaicSubAnniversary($login: String!) { user(login: $login) { id self { cumulative: subscriptionTenure(tenureMethod: CUMULATIVE) { daysRemaining } } } }";
     let vars = serde_json::json!({ "login": login });
     if !details {
         return Ok(match device_gql(&app, "MosaicSubCore", CORE, vars).await {
@@ -3458,10 +3463,11 @@ pub async fn get_subscription_info(
             Err(e) => subscription_summary(None, None, None, vec![e], false),
         });
     }
-    let (core, detail, tenure) = tokio::join!(
+    let (core, detail, tenure, anniversary) = tokio::join!(
         device_gql(&app, "MosaicSubCore", CORE, vars.clone()),
         device_gql(&app, "MosaicSubDetail", DETAIL, vars.clone()),
         device_gql(&app, "MosaicSubTenure", TENURE, vars.clone()),
+        device_gql(&app, "MosaicSubAnniversary", ANNIVERSARY, vars.clone()),
     );
     // Ok(None) from device_gql = no device login, and then all three say so
     if matches!((&core, &detail, &tenure), (Ok(None), Ok(None), Ok(None))) {
@@ -3477,8 +3483,37 @@ pub async fn get_subscription_info(
             }
         }
     };
-    let (core, detail, tenure) = (take(core), take(detail), take(tenure));
-    Ok(subscription_summary(core.as_ref(), detail.as_ref(), tenure.as_ref(), errors, true))
+    let (core, detail, tenure, anniversary) = (take(core), take(detail), take(tenure), take(anniversary));
+    let mut summary = subscription_summary(core.as_ref(), detail.as_ref(), tenure.as_ref(), errors, true);
+    summary["anniversary_days"] = anniversary_days(anniversary.as_ref());
+    Ok(summary)
+}
+
+// days until the next sub anniversary, from the anniversary query's answer (null when it didn't answer or
+// gave no number)
+fn anniversary_days(json: Option<&serde_json::Value>) -> serde_json::Value {
+    json.and_then(|j| j.pointer("/data/user/self/cumulative/daysRemaining"))
+        .and_then(|v| v.as_i64())
+        .filter(|d| (0..=400).contains(d))
+        .map(serde_json::Value::from)
+        .unwrap_or(serde_json::Value::Null)
+}
+
+#[cfg(test)]
+mod anniversary_tests {
+    use super::anniversary_days;
+    use serde_json::json;
+
+    #[test]
+    fn sub_anniversary_days_read_safely() {
+        let ok = json!({ "data": { "user": { "id": "1", "self": { "cumulative": { "daysRemaining": 2 } } } } });
+        assert_eq!(anniversary_days(Some(&ok)), json!(2));
+        let none = json!({ "data": { "user": { "id": "1", "self": { "cumulative": null } } } });
+        assert!(anniversary_days(Some(&none)).is_null());
+        assert!(anniversary_days(None).is_null());
+        let silly = json!({ "data": { "user": { "self": { "cumulative": { "daysRemaining": -5 } } } } });
+        assert!(anniversary_days(Some(&silly)).is_null());
+    }
 }
 
 // the three answers folded into one flat object. split out so it has no I/O.

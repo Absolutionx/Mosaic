@@ -100,6 +100,9 @@ export function mergeSubscription(gql, chat) {
     gift: g && g.is_gift ? { by: g.gifter || null, date: g.gift_date || null } : null,
     renewsAt: (g && g.renews_at) || null,
     endsAt: (g && g.ends_at) || null,
+    // days until the next sub anniversary (when your months go up), which can fall on a different day from
+    // the billing date; null when Twitch didn't say
+    anniversaryDays: g && Number.isInteger(g.anniversary_days) ? g.anniversary_days : null,
   };
 }
 
@@ -135,7 +138,18 @@ export function subscriptionView(m, { loading = false, now = new Date(), days } 
       expiry = { text, soon: st.soon };
     }
   }
-  return { head, chips, lines, expiry };
+  // the sub anniversary: "Sub anniversary 01-02-27 · in 2 days". shown on the same day as the renewal / end date
+  // too: a row that came and went looked like it was missing
+  let anniversary = null;
+  if (m.anniversaryDays != null) {
+    const on = new Date(now.getFullYear(), now.getMonth(), now.getDate() + m.anniversaryDays);
+    const when = m.anniversaryDays === 0 ? "today" : m.anniversaryDays === 1 ? "tomorrow" : `in ${m.anniversaryDays} days`;
+    // the end date's own countdown is right above and rounds the part day up ("21 days left"): on the same date a
+    // second one ("in 20 days") would look like a mistake
+    const sameAsEnd = !m.renewsAt && expiry && fmtDateMDY(m.endsAt) === fmtDateMDY(on);
+    anniversary = { text: `Sub anniversary ${fmtDateMDY(on)}${sameAsEnd ? "" : ` \u00b7 ${when}`}` };
+  }
+  return { head, chips, lines, expiry, anniversary };
 }
 
 // "2 yr 3 mo", "5 mo", "12 days", "Today". calendar months, so the 31st -> the 30th still counts a month short
@@ -232,6 +246,7 @@ function currentModel(login, gql) {
 }
 
 const CLOCK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const CALENDAR = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4L2.8 9.3l6.4-.8z"/></svg>';
 
 function syncButton() {
@@ -368,6 +383,9 @@ function openPanel() {
   refs.expiry = panel.appendChild(el("div", "cyou-expiry"));
   refs.expiry.innerHTML = CLOCK;
   refs.expiryText = refs.expiry.appendChild(el("span"));
+  refs.anniv = panel.appendChild(el("div", "cyou-expiry cyou-anniv"));
+  refs.anniv.innerHTML = CALENDAR;
+  refs.annivText = refs.anniv.appendChild(el("span"));
   refs.lines = panel.appendChild(el("div", "cyou-lines"));
 
   panel.appendChild(el("div", "cyou-label", "Your activity"));
@@ -478,6 +496,8 @@ function update() {
   refs.expiry.hidden = !sv.expiry;
   refs.expiryText.textContent = sv.expiry ? sv.expiry.text : "";
   refs.expiry.classList.toggle("soon", !!(sv.expiry && sv.expiry.soon));
+  refs.anniv.hidden = !sv.anniversary;
+  refs.annivText.textContent = sv.anniversary ? sv.anniversary.text : "";
   refs.lines.textContent = "";
   for (const l of sv.lines) refs.lines.appendChild(el("div", "cyou-line", l));
   if (view.resub && model.subscribed) refs.lines.appendChild(el("div", "cyou-line cyou-ready", "Anniversary ready to share in chat"));
