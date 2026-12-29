@@ -9538,10 +9538,28 @@ header.header-cramped .titlebar-action-buttons { gap: 4px; }
 .nav-tip.show { opacity: 1; transform: none; }
 
 /* Keep Segoe UI Semibold's advance widths while compensating for WebKitGTK antialiasing. */
-html[data-desktop-os="linux"] .nav-tab,
-html[data-desktop-os="linux"] .sidebar-channel-name:not(.offline) {
+html[data-desktop-os="linux"] .nav-tab {
   font-weight: 600;
   -webkit-text-stroke: 0.18px currentColor;
+}
+/* WebKitGTK overlays the scrollbar instead of allocating space beside the rows. */
+html[data-desktop-os="linux"] #app:not(.sidebar-collapsed) #channels-sidebar {
+  padding-right: 18px;
+}
+html[data-desktop-os="linux"] .sidebar-channel-name:not(.offline) {
+  letter-spacing: -0.15px;
+  -webkit-text-stroke: 0.36px currentColor;
+}
+html[data-desktop-os="linux"] .sidebar-channel-sub {
+  letter-spacing: -0.12px;
+  -webkit-text-stroke: 0.25px currentColor;
+}
+html[data-desktop-os="linux"] .sidebar-section-title {
+  letter-spacing: 0;
+  -webkit-text-stroke: 0.28px currentColor;
+}
+html[data-desktop-os="linux"] .sidebar-channel-status {
+  -webkit-text-stroke: 0.16px currentColor;
 }
 html[data-desktop-os="linux"] .nav-tip {
   font-weight: 600;
