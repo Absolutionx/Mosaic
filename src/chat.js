@@ -375,7 +375,8 @@ export class TwitchChat {
 
   // shows/hides the whole chat-input-row, not just disabling it, VOD replay has no connection to send to. matches Twitch's VOD player (no chat box in replay)
   _setInputRowVisible(visible) {
-    const inputRow = this.inputEl?.closest(".chat-input-row");
+    // MultiView's chat box has its own row class
+    const inputRow = this.inputEl?.closest(".chat-input-row, .multiview-chat-input-row");
     if (inputRow) inputRow.style.display = visible ? "" : "none";
   }
 
