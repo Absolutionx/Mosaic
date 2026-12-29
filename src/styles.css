@@ -9537,10 +9537,11 @@ header.header-cramped .titlebar-action-buttons { gap: 4px; }
 }
 .nav-tip.show { opacity: 1; transform: none; }
 
-/* Small labels render lighter in WebKitGTK. Keep the layout and chat scale intact. */
+/* Keep Segoe UI Semibold's advance widths while compensating for WebKitGTK antialiasing. */
 html[data-desktop-os="linux"] .nav-tab,
 html[data-desktop-os="linux"] .sidebar-channel-name:not(.offline) {
-  font-weight: 700;
+  font-weight: 600;
+  -webkit-text-stroke: 0.18px currentColor;
 }
 html[data-desktop-os="linux"] .nav-tip {
   font-weight: 600;
