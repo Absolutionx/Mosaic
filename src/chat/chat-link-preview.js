@@ -9,6 +9,13 @@ import { getSetting } from "../settings.js";
 import { isAndroid } from "../mobile.js";
 import { pushEscape } from "../escape-stack.js";
 
+// "off" | "known" | "all"; an older on/off value reads as on = well-known sites only
+function previewMode() {
+  const v = getSetting("linkPreviews");
+  if (v === false || v === "off") return "off";
+  return v === "all" ? "all" : "known";
+}
+
 export const chatLinkPreviewMixin = {
   // real href but intercept the click for openUrl(), target="_blank" does nothing in a Tauri webview
   _createChatLink(word) {
@@ -22,7 +29,7 @@ export const chatLinkPreviewMixin = {
     a.addEventListener("click", (e) => {
       e.preventDefault();
       // on a phone a tap shows the preview first (as a tap on an emote shows its card), with a button to open it
-      if (isAndroid && getSetting("linkPreviews")) { this._tapLinkPreview(a, url); return; }
+      if (isAndroid && previewMode() !== "off") { this._tapLinkPreview(a, url); return; }
       openUrl(url).catch((err) => {
         console.error("Failed to open chat link in browser:", err);
       });
@@ -41,17 +48,20 @@ export const chatLinkPreviewMixin = {
   // cancel any in-flight timer/request first, so moving across links only fetches the one settled on
   // the preview's data: cached, or fetched once (null when the page has nothing to show)
   async _loadLinkPreview(url) {
-    const cached = this._linkPreviewCache.get(url);
+    const mode = previewMode();
+    const cacheKey = `${mode}|${url}`;
+    const cached = this._linkPreviewCache.get(cacheKey);
     if (cached !== undefined) return cached;
     let preview;
     try {
-      preview = await invoke("fetch_link_preview", { url });
+      // with "known", Rust refuses any other site: the card then just shows the address with its buttons
+      preview = await invoke("fetch_link_preview", { url, anySite: mode === "all" });
     } catch (err) {
       console.error("Link preview fetch failed:", url, err);
       preview = null;
     }
     const hasContent = preview && (preview.title || preview.description || preview.image);
-    this._linkPreviewCache.set(url, hasContent ? preview : null);
+    this._linkPreviewCache.set(cacheKey, hasContent ? preview : null);
     if (this._linkPreviewCache.size > 300) this._linkPreviewCache.delete(this._linkPreviewCache.keys().next().value);
     return hasContent ? preview : null;
   },
@@ -149,7 +159,7 @@ export const chatLinkPreviewMixin = {
     // Escape and Android's back button close it (escape-stack.js)
     popEsc = pushEscape(close);
 
-    const cached = this._linkPreviewCache.get(url);
+    const cached = this._linkPreviewCache.get(`${previewMode()}|${url}`);
     if (cached !== undefined) { draw(cached, false); return; }
     draw(null, true);
     this._loadLinkPreview(url).then((preview) => {
@@ -159,11 +169,14 @@ export const chatLinkPreviewMixin = {
   },
 
   _scheduleLinkPreview(linkEl, url) {
-    if (!getSetting("linkPreviews")) return; // Settings > Chat
+    const mode = previewMode(); // Settings > Chat > Link previews
+    if (mode === "off") return;
     this._cancelLinkPreview();
     const myToken = ++this._linkPreviewToken;
 
-    const cached = this._linkPreviewCache.get(url);
+    // per mode: a link refused under "known" may preview once "all" is chosen
+    const cacheKey = `${mode}|${url}`;
+    const cached = this._linkPreviewCache.get(cacheKey);
     if (cached !== undefined) {
       // respect the hover delay even on a cache hit, an instant popup reads as jumpy while skimming
       this._linkPreviewTimer = setTimeout(() => {
@@ -177,14 +190,16 @@ export const chatLinkPreviewMixin = {
       if (myToken !== this._linkPreviewToken) return; // moved on already
       let preview;
       try {
-        preview = await invoke("fetch_link_preview", { url });
+        // the site list lives in Rust (link_preview.rs), where the request is made: with "known", a link to any
+        // other site is refused there and gets no popup
+        preview = await invoke("fetch_link_preview", { url, anySite: mode === "all" });
       } catch (err) {
         console.error("Link preview fetch failed:", url, err);
         preview = null;
       }
       // nothing worth a popup, cache null so an empty/errored link isn't refetched on every hover
       const hasContent = preview && (preview.title || preview.description || preview.image);
-      this._linkPreviewCache.set(url, hasContent ? preview : null);
+      this._linkPreviewCache.set(cacheKey, hasContent ? preview : null);
       if (this._linkPreviewCache.size > 300) this._linkPreviewCache.delete(this._linkPreviewCache.keys().next().value);
       if (myToken !== this._linkPreviewToken) return; // moved on while fetching
       if (hasContent) this._showLinkPreviewPopup(linkEl, preview);

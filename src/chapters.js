@@ -14,7 +14,24 @@ const GQL_QUERY  =
   "  }" +
   "}";
 
-export async function fetchVodChapters(videoId, token = null) {
+// the chapters of each VOD asked about, kept 10 minutes: the Videos tab draws the same cards again as its search box
+// changes and as you switch views, and each card asks for its chapters (one GQL call per VOD). a failed lookup
+// isn't kept, so the next draw tries again
+const chapterCache = new Map(); // videoId -> { at, promise }
+const CHAPTER_TTL_MS = 10 * 60_000;
+
+export function fetchVodChapters(videoId, token = null) {
+  const key = String(videoId);
+  const hit = chapterCache.get(key);
+  if (hit && Date.now() - hit.at < CHAPTER_TTL_MS) return hit.promise;
+  const promise = loadVodChapters(videoId, token);
+  chapterCache.set(key, { at: Date.now(), promise });
+  promise.catch(() => { if (chapterCache.get(key)?.promise === promise) chapterCache.delete(key); });
+  if (chapterCache.size > 1000) chapterCache.delete(chapterCache.keys().next().value);
+  return promise;
+}
+
+async function loadVodChapters(videoId, token = null) {
   const headers = {
     "Client-ID":    CLIENT_ID,
     "Content-Type": "application/json",
@@ -35,7 +52,6 @@ export async function fetchVodChapters(videoId, token = null) {
   }
 
   const json = await resp.json();
-  console.log("[chapters] raw GQL response for", videoId, ":", JSON.stringify(json));
 
   const data    = json[0]?.data;
   const moments = data?.video?.moments;

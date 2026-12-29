@@ -42,7 +42,7 @@ pub async fn get_followed_channels(state: State<'_, ChatState>) -> Result<String
     loop {
         let url = match &cursor {
             Some(c) => format!(
-                "https://api.twitch.tv/helix/channels/followed?user_id={user_id}&first=100&after={c}"
+                "https://api.twitch.tv/helix/channels/followed?user_id={user_id}&first=100&after={}", urlencoding_encode(c)
             ),
             None => format!(
                 "https://api.twitch.tv/helix/channels/followed?user_id={user_id}&first=100"
@@ -78,6 +78,7 @@ pub async fn get_streams_for_users(
     broadcaster_ids: Vec<String>,
 ) -> Result<String, String> {
     let (token, _) = require_auth(&state)?;
+    let broadcaster_ids: Vec<String> = broadcaster_ids.into_iter().filter(|i| twitch_id_ok(i)).collect();
 
     let fetches = broadcaster_ids
         .chunks(100)
@@ -169,6 +170,7 @@ pub async fn get_users_info(
     let Ok((token, _)) = require_auth(&state) else {
         return serde_json::to_string(&crate::anon_feed::users(&user_ids).await?).map_err(|e| e.to_string());
     };
+    let user_ids: Vec<String> = user_ids.into_iter().filter(|i| twitch_id_ok(i)).collect();
 
     let fetches = user_ids
         .chunks(100)
@@ -201,12 +203,23 @@ pub async fn get_users_info(
     serde_json::to_string(&all).map_err(|e| e.to_string())
 }
 
-// fetches a channel's past broadcasts (VODs) from /helix/videos. resolves login -> user_id first (one extra Helix call) so the frontend passes only the login it already knows
+// fetches a channel's past broadcasts (VODs) from /helix/videos. resolves login -> user_id first (one extra Helix call) so the frontend passes only the login it already knows.
+// a page at a time: the newest 20, then 40 more per `after` (the previous page's cursor), for Load more and for
+// searching a channel with a lot of them. returns {"data": [...], "cursor": "..."}; no cursor means no more.
+// kind: "archive" (past broadcasts, the default) or "all" (highlights and uploads too, which the VODs page goes on
+// to once the past broadcasts run out: Twitch keeps those only 7 to 60 days)
 #[tauri::command]
 pub async fn get_videos_for_login(
     state: State<'_, ChatState>,
     login: String,
+    after: Option<String>,
+    kind: Option<String>,
 ) -> Result<String, String> {
+    let kind = match kind.as_deref() {
+        None | Some("archive") => "archive",
+        Some("all") => "all",
+        Some(_) => return Err("invalid video type".into()),
+    };
     let (token, _) = require_auth(&state)?;
 
     // resolve login -> user_id via /helix/users
@@ -226,11 +239,22 @@ pub async fn get_videos_for_login(
         .ok_or_else(|| format!("No user found for login: {login}"))?
         .to_string();
 
-    // fetch VODs for that user_id (archives only, most recent 20)
-    let vods_url = format!(
-        "https://api.twitch.tv/helix/videos?user_id={}&type=archive&first=20",
-        user_id
+    if !twitch_id_ok(&user_id) {
+        return Err("invalid user".into());
+    }
+
+    let after = after.filter(|c| !c.is_empty());
+    if after.as_ref().is_some_and(|c| c.len() > 1024) {
+        return Err("invalid cursor".into());
+    }
+    let first = if after.is_some() { 40 } else { 20 };
+    let mut vods_url = format!(
+        "https://api.twitch.tv/helix/videos?user_id={}&type={}&first={}",
+        user_id, kind, first
     );
+    if let Some(c) = &after {
+        vods_url.push_str(&format!("&after={}", urlencoding_encode(c)));
+    }
     let vods_body = helix_get(&vods_url, Some(token)).await?;
     let vods_json: serde_json::Value =
         serde_json::from_str(&vods_body).map_err(|e| format!("Bad JSON from Helix: {e}"))?;
@@ -239,7 +263,56 @@ pub async fn get_videos_for_login(
         .and_then(|d| d.as_array())
         .cloned()
         .unwrap_or_default();
-    serde_json::to_string(&data).map_err(|e| e.to_string())
+    // Helix hands back a cursor even when this page was the last (a short page, or an empty one after a full
+    // one): only offer more after a full page, so Load more never shows for a page that brings nothing
+    let cursor = vods_json
+        .pointer("/pagination/cursor")
+        .and_then(|c| c.as_str())
+        .filter(|c| !c.is_empty() && data.len() >= first)
+        .map(str::to_string);
+    serde_json::to_string(&serde_json::json!({ "data": data, "cursor": cursor })).map_err(|e| e.to_string())
+}
+
+// the newest past broadcasts of many channels at once, for the Videos tab (videos-page.js): per_channel of each
+// (1-20), six channels at a time. Helix only takes one user_id per /videos call. a channel whose lookup fails is
+// left out rather than failing the lot; returns one flat array (each video carries user_login / user_name)
+#[tauri::command]
+pub async fn get_videos_for_users(
+    state: State<'_, ChatState>,
+    user_ids: Vec<String>,
+    per_channel: u32,
+) -> Result<String, String> {
+    use futures_util::stream::{self, StreamExt};
+    let (token, _) = require_auth(&state)?;
+    let per_channel = per_channel.clamp(1, 20);
+    let mut ids: Vec<String> = user_ids.into_iter().filter(|i| twitch_id_ok(i)).collect();
+    ids.sort();
+    ids.dedup();
+    ids.truncate(1000);
+    let pages: Vec<Vec<serde_json::Value>> = stream::iter(ids)
+        .map(|id| {
+            let token = token.clone();
+            async move {
+                let url = format!(
+                    "https://api.twitch.tv/helix/videos?user_id={id}&type=archive&first={per_channel}"
+                );
+                match helix_get(&url, Some(token)).await {
+                    Ok(body) => serde_json::from_str::<serde_json::Value>(&body)
+                        .ok()
+                        .and_then(|v| v.get("data").and_then(|d| d.as_array()).cloned())
+                        .unwrap_or_default(),
+                    Err(e) => {
+                        eprintln!("[videos] channel {id}: {e}");
+                        Vec::new()
+                    }
+                }
+            }
+        })
+        .buffer_unordered(6)
+        .collect()
+        .await;
+    let all: Vec<serde_json::Value> = pages.into_iter().flatten().collect();
+    serde_json::to_string(&all).map_err(|e| e.to_string())
 }
 
 // fetches the muted (DMCA/copyright) segment ranges for one VOD via /helix/videos?id=. each segment
@@ -254,6 +327,9 @@ pub async fn get_vod_muted_segments(
     video_id: String,
 ) -> Result<String, String> {
     let (token, _) = require_auth(&state)?;
+    if !twitch_id_ok(&video_id) {
+        return Err("invalid video".into());
+    }
 
     let url = format!("https://api.twitch.tv/helix/videos?id={}", video_id);
     let body = helix_get(&url, Some(token)).await?;
@@ -453,7 +529,7 @@ pub async fn get_vod_top_clips(
             "https://api.twitch.tv/helix/clips?broadcaster_id={user_id}&started_at={started_at}&ended_at={ended_at}&first=100"
         );
         if !cursor.is_empty() {
-            url.push_str(&format!("&after={cursor}"));
+            url.push_str(&format!("&after={}", urlencoding_encode(&cursor)));
         }
         let page_body = helix_get(&url, Some(token.clone())).await?;
         let page: serde_json::Value = serde_json::from_str(&page_body).map_err(|e| e.to_string())?;
@@ -625,7 +701,7 @@ pub async fn get_category_viewer_counts(state: State<'_, ChatState>) -> Result<S
 
     while fetched < CATEGORY_VIEWER_SAMPLE_SIZE {
         let url = match &cursor {
-            Some(c) => format!("https://api.twitch.tv/helix/streams?first=100&after={c}"),
+            Some(c) => format!("https://api.twitch.tv/helix/streams?first=100&after={}", urlencoding_encode(c)),
             None => "https://api.twitch.tv/helix/streams?first=100".to_string(),
         };
         let body = helix_get(&url, token.clone()).await?;
@@ -713,7 +789,7 @@ pub async fn get_live_streams_page(
 
     let lq = language_query(&langs);
     let url = match &cursor {
-        Some(c) => format!("https://api.twitch.tv/helix/streams?first=100{lq}&after={c}"),
+        Some(c) => format!("https://api.twitch.tv/helix/streams?first=100{lq}&after={}", urlencoding_encode(c)),
         None => format!("https://api.twitch.tv/helix/streams?first=100{lq}"),
     };
     let body = helix_get(&url, token).await?;
@@ -865,7 +941,7 @@ pub async fn get_top_games(
     }
 
     let url = match &cursor {
-        Some(c) => format!("https://api.twitch.tv/helix/games/top?first={GAMES_PAGE_SIZE}&after={c}"),
+        Some(c) => format!("https://api.twitch.tv/helix/games/top?first={GAMES_PAGE_SIZE}&after={}", urlencoding_encode(c)),
         None => format!("https://api.twitch.tv/helix/games/top?first={GAMES_PAGE_SIZE}"),
     };
     let body = helix_get(&url, token).await?;
@@ -902,10 +978,10 @@ pub async fn get_streams_for_game_id(
         .map_err(|e| e.to_string())?
         .as_ref()
         .map(|a| a.access_token.clone());
+    if !twitch_id_ok(&game_id) {
+        return Err("invalid category".into());
+    }
     if token.is_none() {
-        if game_id.is_empty() || !game_id.chars().all(|c| c.is_ascii_digit()) {
-            return Err("invalid category".into());
-        }
         return serde_json::to_string(&crate::anon_feed::streams_for_game(&game_id, 100).await?).map_err(|e| e.to_string());
     }
     let url = format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100");
@@ -991,6 +1067,12 @@ pub(crate) fn clean_languages(languages: Option<Vec<String>>) -> Vec<String> {
 // "&language=en&language=de" for a Helix /streams URL ("" for every language)
 fn language_query(langs: &[String]) -> String {
     langs.iter().map(|l| format!("&language={}", urlencoding_encode(l))).collect()
+}
+
+// a Twitch user/channel/game/video id: digits only (Twitch's are numeric). checked before an id goes into a
+// Helix URL, so a value from the webview can't add query parameters to an authenticated request
+pub(crate) fn twitch_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 // minimal percent-encoding for game names in query params (spaces, etc.), avoids pulling in a full urlencoding/url crate for this one narrow use
@@ -1507,7 +1589,7 @@ pub async fn get_channel_clips(
         ));
     }
     if !cursor.is_empty() {
-        url.push_str(&format!("&after={cursor}"));
+        url.push_str(&format!("&after={}", urlencoding_encode(&cursor)));
     }
     let page: serde_json::Value = serde_json::from_str(&helix_get(&url, Some(token)).await?).map_err(|e| e.to_string())?;
     let clips: Vec<serde_json::Value> = page["data"].as_array().cloned().unwrap_or_default().into_iter().map(|c| serde_json::json!({
@@ -1951,8 +2033,8 @@ pub async fn get_drops_inventory(app: tauri::AppHandle) -> Result<serde_json::Va
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| format!("{game}|{campaign}"));
                 let end = c.get("endAt").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                // whether your game account is linked (Twitch won't hand over a drop until it is) and where to link
-                // it. missing from the answer: taken as linked, so nothing warns without a reason
+                // whether the game account is linked (needed to receive most rewards), and where to link it. read
+                // only when the answer has them: a missing field counts as linked, so there's never a false warning
                 let connected = c.pointer("/self/isAccountConnected").and_then(|v| v.as_bool()).unwrap_or(true);
                 let link_url = c.get("accountLinkURL").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 out.push(serde_json::json!({
@@ -2161,7 +2243,7 @@ async fn drop_scan_step(app: &tauri::AppHandle, scan: &mut DropScan) -> Result<V
         let mut cursor: Option<String> = None;
         for _ in 0..TOP_GAME_PAGES {
             let url = match &cursor {
-                Some(c) => format!("https://api.twitch.tv/helix/games/top?first=100&after={c}"),
+                Some(c) => format!("https://api.twitch.tv/helix/games/top?first=100&after={}", urlencoding_encode(c)),
                 None => "https://api.twitch.tv/helix/games/top?first=100".to_string(),
             };
             let Ok(body) = helix_get(&url, token.clone()).await else { break };
@@ -2441,7 +2523,12 @@ fn watch_streak_headers(token: &str) -> reqwest::header::HeaderMap {
     let mut h = reqwest::header::HeaderMap::new();
     h.insert("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko".parse().unwrap());
     h.insert(reqwest::header::ACCEPT, "*/*".parse().unwrap());
-    h.insert("Authorization", format!("OAuth {token}").parse().unwrap());
+    // a stored token with a character a header can't hold would panic here; without the header the request
+    // just fails like any signed-out one
+    if let Ok(mut v) = reqwest::header::HeaderValue::from_str(&format!("OAuth {token}")) {
+        v.set_sensitive(true);
+        h.insert("Authorization", v);
+    }
     h.insert("X-Device-Id", id.parse().unwrap());
     h.insert("Client-Session-Id", id.parse().unwrap());
     h
@@ -3352,6 +3439,8 @@ pub async fn get_follow_info(
 //   core:   subscribed or not, tier, Prime                      -> subscribed / tier / prime
 //   detail: renewal / end date, gift + gifter, founder, follow  -> renews_at / ends_at / is_gift / gifter / ...
 //   tenure: months subscribed in total and in a row             -> months / streak_months
+//   anniversary: days until the next sub anniversary (the date your months count up, which can differ from
+//                the billing date)                              -> anniversary_days
 // `subscribed` is null when the core query failed, so "unknown" is never shown as "not subscribed".
 // details = false sends only the core query: that's all the button's "Subscribed" label needs, and it runs
 // on every channel you open
@@ -3368,6 +3457,9 @@ pub async fn get_subscription_info(
     const CORE: &str = "query MosaicSubCore($login: String!) { user(login: $login) { id self { subscriptionBenefit { id tier purchasedWithPrime } } } }";
     const DETAIL: &str = "query MosaicSubDetail($login: String!) { user(login: $login) { id self { isFounder follower { followedAt } subscriptionBenefit { id renewsAt endsAt gift { isGift giftDate gifter { id displayName } } } } } }";
     const TENURE: &str = "query MosaicSubTenure($login: String!) { user(login: $login) { id self { cumulative: subscriptionTenure(tenureMethod: CUMULATIVE) { months } streak: subscriptionTenure(tenureMethod: STREAK) { months } } } }";
+    // on its own: daysRemaining is the field twitch.tv's "Sub Anniversary in 2 days" reads, but it isn't in a
+    // documented API, so if Twitch rejects it only the anniversary row goes missing
+    const ANNIVERSARY: &str = "query MosaicSubAnniversary($login: String!) { user(login: $login) { id self { cumulative: subscriptionTenure(tenureMethod: CUMULATIVE) { daysRemaining } } } }";
     let vars = serde_json::json!({ "login": login });
     if !details {
         return Ok(match device_gql(&app, "MosaicSubCore", CORE, vars).await {
@@ -3376,10 +3468,11 @@ pub async fn get_subscription_info(
             Err(e) => subscription_summary(None, None, None, vec![e], false),
         });
     }
-    let (core, detail, tenure) = tokio::join!(
+    let (core, detail, tenure, anniversary) = tokio::join!(
         device_gql(&app, "MosaicSubCore", CORE, vars.clone()),
         device_gql(&app, "MosaicSubDetail", DETAIL, vars.clone()),
         device_gql(&app, "MosaicSubTenure", TENURE, vars.clone()),
+        device_gql(&app, "MosaicSubAnniversary", ANNIVERSARY, vars.clone()),
     );
     // Ok(None) from device_gql = no device login, and then all three say so
     if matches!((&core, &detail, &tenure), (Ok(None), Ok(None), Ok(None))) {
@@ -3395,8 +3488,37 @@ pub async fn get_subscription_info(
             }
         }
     };
-    let (core, detail, tenure) = (take(core), take(detail), take(tenure));
-    Ok(subscription_summary(core.as_ref(), detail.as_ref(), tenure.as_ref(), errors, true))
+    let (core, detail, tenure, anniversary) = (take(core), take(detail), take(tenure), take(anniversary));
+    let mut summary = subscription_summary(core.as_ref(), detail.as_ref(), tenure.as_ref(), errors, true);
+    summary["anniversary_days"] = anniversary_days(anniversary.as_ref());
+    Ok(summary)
+}
+
+// days until the next sub anniversary, from the anniversary query's answer (null when it didn't answer or
+// gave no number)
+fn anniversary_days(json: Option<&serde_json::Value>) -> serde_json::Value {
+    json.and_then(|j| j.pointer("/data/user/self/cumulative/daysRemaining"))
+        .and_then(|v| v.as_i64())
+        .filter(|d| (0..=400).contains(d))
+        .map(serde_json::Value::from)
+        .unwrap_or(serde_json::Value::Null)
+}
+
+#[cfg(test)]
+mod anniversary_tests {
+    use super::anniversary_days;
+    use serde_json::json;
+
+    #[test]
+    fn sub_anniversary_days_read_safely() {
+        let ok = json!({ "data": { "user": { "id": "1", "self": { "cumulative": { "daysRemaining": 2 } } } } });
+        assert_eq!(anniversary_days(Some(&ok)), json!(2));
+        let none = json!({ "data": { "user": { "id": "1", "self": { "cumulative": null } } } });
+        assert!(anniversary_days(Some(&none)).is_null());
+        assert!(anniversary_days(None).is_null());
+        let silly = json!({ "data": { "user": { "self": { "cumulative": { "daysRemaining": -5 } } } } });
+        assert!(anniversary_days(Some(&silly)).is_null());
+    }
 }
 
 // the three answers folded into one flat object. split out so it has no I/O.

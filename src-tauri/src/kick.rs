@@ -434,6 +434,8 @@ fn video_entry_to_helix_vod(v: &serde_json::Value) -> Option<serde_json::Value> 
         "duration": helix_duration(secs),
         "thumbnail_url": thumb,
         "view_count": u64_at(v, &["/views", "/video/views"]).unwrap_or(0),
+        // what was streamed, for the VOD filter (vods.js). Twitch's come from chapters instead
+        "game_name": str_at(v, &["/categories/0/name", "/category/name"]).unwrap_or(""),
         "platform": "kick",
     }))
 }

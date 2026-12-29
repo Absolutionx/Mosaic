@@ -263,13 +263,12 @@ function renderInProgress(body, all, error, watching, ws, now, stale = false) {
     const sub = el("div", "drops-campaign-name", [c.campaign, fmtEnds(c.end)].filter(Boolean).join(" · "));
     if (earning) title.appendChild(el("span", "drops-earning", watching.login ? `Earning now · ${watching.login}` : "Earning now"));
     main.append(title, sub);
-    // Twitch won't hand over this campaign's rewards until your account with the game's maker is linked
+    // most rewards only reach you with the game account linked; Twitch says when it isn't
     const unlinked = c.connected === false;
     if (unlinked) {
-      const note = el("div", "drops-link-note");
-      note.appendChild(el("span", null, `Link your ${c.game || "game"} account to get these drops.`));
+      const note = el("div", "drops-unlinked-note", `Your ${c.game || "game"} account isn't linked, so these rewards can't be claimed yet.`);
       if (c.link_url) {
-        const link = el("button", "hub-btn", "Link account");
+        const link = el("button", "hub-btn drops-link-btn", "Link account");
         link.type = "button";
         link.addEventListener("click", () => opts.openUrl?.(c.link_url));
         note.appendChild(link);
@@ -288,32 +287,41 @@ function renderInProgress(body, all, error, watching, ws, now, stale = false) {
       bar.appendChild(fill);
       info.appendChild(bar);
       const status = d.claimed ? "Claimed"
-        : d.claimable ? (unlinked ? "Ready once your game account is linked" : "Ready to claim")
+        : d.claimable ? "Ready to claim"
         : `${fmtLeft(d.required - d.current)} left · ${fmtLeft(d.current)} of ${fmtLeft(d.required)}`;
       info.appendChild(el("div", "drops-reward-status", status));
       row.append(img, info);
-      if (d.claimable && !d.claimed && unlinked && c.link_url) {
-        const link = el("button", "hub-btn", "Link to claim");
-        link.type = "button";
-        link.addEventListener("click", () => opts.openUrl?.(c.link_url));
-        row.appendChild(link);
-      } else if (d.claimable && !d.claimed) {
+      if (d.claimable && !d.claimed) {
         const claim = el("button", "hub-btn", "Claim");
         claim.type = "button";
+        const statusEl = row.querySelector(".drops-reward-status");
+        const fail = (text) => {
+          claim.disabled = false; claim.textContent = "Claim";
+          statusEl.textContent = text;
+          statusEl.classList.add("error");
+        };
         claim.addEventListener("click", async () => {
+          const game = c.game || "game";
+          // not linked: Twitch can't hand the reward over, so say so instead of pressing on
+          if (unlinked) { fail(`Link your ${game} account first, then claim.`); return; }
           claim.disabled = true; claim.textContent = "Claiming…";
+          statusEl.classList.remove("error");
           try {
             await invoke("claim_drop", { dropInstanceId: d.drop_instance_id });
+            // Twitch's yes isn't proof: only "claimed" once your inventory says so (it answers yes and then
+            // keeps the reward waiting when, for one, the game account isn't linked)
+            let still = false;
+            try {
+              const inv = await invoke("get_drops_inventory");
+              still = (inv || []).some((ic) => (ic.drops || []).some((x) => x.drop_instance_id === d.drop_instance_id && x.claimable && !x.claimed));
+            } catch { /* couldn't check: go by Twitch's answer */ }
+            if (still) { fail(`Twitch didn't hand this over. Linking your ${game} account usually fixes it.`); return; }
             d.claimed = true; d.claimable = false;
             row.classList.add("claimed");
-            row.querySelector(".drops-reward-status").textContent = "Claimed";
+            statusEl.textContent = "Claimed";
             claim.remove();
           } catch (e) {
-            claim.disabled = false; claim.textContent = "Claim";
-            const why = String(e);
-            row.querySelector(".drops-reward-status").textContent = /link|ACCOUNT|ELIGIB/i.test(why)
-              ? "Twitch won't hand this over until your game account is linked."
-              : /window has closed|EXPIRED|ENDED/i.test(why) ? "The time to claim this has run out." : `Couldn't claim (${why})`;
+            fail(`Couldn't claim: ${String(e).replace(/^Error:\s*/, "")}`);
           }
         });
         row.appendChild(claim);

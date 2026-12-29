@@ -43,6 +43,8 @@ mod user_notes;
 #[cfg(desktop)]
 mod tray;
 mod icon_refresh;
+#[cfg(all(windows, debug_assertions))]
+mod hit_test_probe;
 mod twitch_device_auth;
 mod vod_progress;
 mod watch_heartbeat;
@@ -196,6 +198,15 @@ pub fn run() {
         Some(vec!["--autostart"]),
     ));
 
+    // the app's own pages only: anything that tries to send a window to another address (an injected link or
+    // form, a redirect) is refused. links still open in the browser through the opener plugin, and new
+    // windows (target=_blank, middle-click) are already refused by Tauri's default
+    let builder = builder.plugin(
+        tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
+            .on_navigation(|_webview, url| app_extras::is_app_url(url))
+            .build(),
+    );
+
     // auto-updater: Windows only. macOS/Linux ship via the GitHub Actions .dmg and don't self-update,
     // so the plugin isn't registered there, keeps the update-check path off platforms with no update endpoint
     #[cfg(windows)]
@@ -223,6 +234,11 @@ pub fn run() {
             #[cfg(desktop)]
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.maximize();
+                // dev builds: report what opens Snap Layouts over the header icons (hit_test_probe.rs)
+                #[cfg(all(windows, debug_assertions))]
+                if let Ok(h) = win.hwnd() {
+                    hit_test_probe::start(h.0 as isize);
+                }
             }
 
             // WebView2's native right-click menu (spelling suggestions) drawn in the app's style instead
@@ -451,6 +467,7 @@ pub fn run() {
             helix::get_clip_info,
             helix::get_category_viewer_counts,
             helix::get_videos_for_login,
+            helix::get_videos_for_users,
             helix::get_vod_muted_segments,
             helix::get_live_vod_info,
             helix::get_vod_chat

@@ -34,9 +34,41 @@ function load() {
   if (data) return data;
   try { data = JSON.parse(localStorage.getItem(KEY) || "null"); } catch { data = null; }
   if (!data || typeof data !== "object" || !Array.isArray(data.ev)) data = { v: 2, ch: {}, ev: [], goals: {}, pending: {} };
-  data.ch ||= {}; data.goals ||= {}; data.pending ||= {};
+  data = cleanData(data);
   if ((data.v || 1) < 2) repairStreakPairs(data);
   return data;
+}
+
+// the ledger can come back from a backup file someone else made (Settings > App > Back up), and the ledger view
+// builds HTML from it, so only the shapes Mosaic itself writes are kept: a known kind, numbers where numbers go,
+// short strings where text goes. anything else is dropped rather than shown
+const isObj = (o) => o && typeof o === "object" && !Array.isArray(o);
+const finite = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : undefined);
+export function cleanEvent(e) {
+  if (!isObj(e) || !Object.hasOwn(CATEGORY, e.k) || finite(e.t) === undefined) return null;
+  const out = { t: e.t, k: e.k, a: finite(e.a) ?? 0, c: text(e.c, 60) ?? "" };
+  for (const f of ["e", "m", "n", "f"]) if (finite(e[f]) !== undefined) out[f] = e[f];
+  if (text(e.n2, 120) !== undefined) out.n2 = text(e.n2, 120);
+  return out;
+}
+export function cleanData(d) {
+  const out = { v: finite(d.v) ?? 1, ch: {}, ev: [], goals: {}, pending: {} };
+  const key = (k) => k !== "__proto__";
+  for (const e of d.ev) { const c = cleanEvent(e); if (c) out.ev.push(c); }
+  if (isObj(d.ch)) for (const [k, c] of Object.entries(d.ch)) {
+    if (key(k) && isObj(c) && finite(c.bal) !== undefined) out.ch[k] = { bal: c.bal, at: finite(c.at) ?? 0 };
+  }
+  if (isObj(d.goals)) for (const [k, g] of Object.entries(d.goals)) {
+    if (key(k) && isObj(g) && finite(g.cost) !== undefined) out.goals[k] = { id: String(g.id ?? ""), title: text(g.title, 80) ?? "", cost: g.cost, image: text(g.image, 500) ?? null };
+  }
+  if (isObj(d.pending)) for (const [k, list] of Object.entries(d.pending)) {
+    if (!key(k) || !Array.isArray(list)) continue;
+    const ok = list.filter((p) => isObj(p) && finite(p.a) !== undefined && finite(p.at) !== undefined && Object.hasOwn(CATEGORY, p.k))
+      .map((p) => ({ a: p.a, k: p.k, note: text(p.note, 120) ?? "", at: p.at }));
+    if (ok.length) out.pending[k] = ok;
+  }
+  return out;
 }
 
 // 1.7.0 recorded a shared watch streak's bonus the moment you shared, before Twitch had added it, so the next

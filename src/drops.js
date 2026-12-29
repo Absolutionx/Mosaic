@@ -9,3 +9,9 @@ export function streamHasDropsEnabled(stream) {
     (t) => typeof t === "string" && t.toLowerCase().replace(/\s+/g, "") === DROPS_TAG
   );
 }
+
+// a stream's tags without the drops one, for cards that already show a Drops badge (it said the same thing twice)
+export function tagsWithoutDrops(stream) {
+  const tags = stream && Array.isArray(stream.tags) ? stream.tags : [];
+  return tags.filter((t) => !(typeof t === "string" && t.toLowerCase().replace(/\s+/g, "") === DROPS_TAG));
+}

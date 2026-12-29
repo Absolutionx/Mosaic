@@ -8,8 +8,9 @@ import { pushEscape } from "./escape-stack.js";
 
 const GROUPS = [
   ["Playback", [
-    [["Space"], "Play or pause"],
+    [["Space", "K"], "Play or pause"],
     [["←", "→"], "Seek back or forward"],
+    [["J", "L"], "Back or forward 10 seconds"],
     [["<", ">"], "VOD speed down or up"],
     [["M"], "Mute or unmute"],
     [["B"], "Bookmark this moment (VODs)"],
@@ -89,7 +90,10 @@ export function openShortcuts() {
   popEscape = pushEscape(done);
   close.addEventListener("click", done);
   backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) done(); });
-  close.focus({ preventScroll: true });
+  // focus goes to the panel itself, so Esc and Tab work from the start without the close button opening lit up
+  // with its tooltip (it took the focus before, and ? is a key press, so it showed the keyboard focus ring)
+  panel.tabIndex = -1;
+  panel.focus({ preventScroll: true });
 }
 
 // ? anywhere outside a text field (Shift+/ on most layouts; e.key is "?" whatever the layout)

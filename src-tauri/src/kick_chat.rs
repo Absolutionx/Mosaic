@@ -654,6 +654,15 @@ fn kick_badges_tag(m: &serde_json::Value) -> Option<String> {
 
 fn flatten_emote_tokens(content: &str) -> String {
     const SEP: char = '\u{1}';
+    // the marker character itself is taken out of what the sender typed first, so only real [emote:...]
+    // tokens become emote markers
+    let cleaned: String;
+    let content = if content.contains(SEP) {
+        cleaned = content.replace(SEP, "");
+        cleaned.as_str()
+    } else {
+        content
+    };
     let mut out = String::with_capacity(content.len());
     let mut rest = content;
     while let Some(start) = rest.find("[emote:") {
@@ -692,6 +701,12 @@ fn flatten_emote_tokens(content: &str) -> String {
 mod tests {
     use super::{chat_event_from, classify_line, flatten_emote_tokens, kick_badges_tag, token_from, ws_url_from, KickEvent, LineAction};
     use serde_json::json;
+
+    #[test]
+    fn typed_marker_characters_cant_forge_an_emote() {
+        assert_eq!(flatten_emote_tokens("hi \u{1}123\u{1}KEKW\u{1} x"), "hi 123KEKW x");
+        assert_eq!(flatten_emote_tokens("[emote:37226:KEKW]"), "\u{1}37226\u{1}KEKW\u{1}");
+    }
 
     // the exact shapes captured from kick.com on 10-16-26
     #[test]

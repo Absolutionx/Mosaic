@@ -29,6 +29,7 @@ const ICONS = {
   drops: '<path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   gavel: '<path d="m14 13-7.5 7.5a2.1 2.1 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>',
+  at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 5.8"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   videos: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
@@ -84,6 +85,8 @@ let searchEl = null;
 //   openVods(login, {clips}) that channel's videos page (vods.js), on its Clips tab with clips
 //   vodsChannel()            the channel whose videos page is (or was last) open
 //   chatMenuInfo()           { modes: ["Slow Mode (30s)", ...], users: [names], isMod } for the ⋮ menu
+//   openMentions()           the list of messages that mentioned you in this channel
+//   onMentions(fn)           fn(unseen) whenever that count changes
 //   openUser(login)          that person's user card
 //   openSettings()           the Settings page
 export function initMobile(d = {}) {
@@ -1564,12 +1567,13 @@ function buildChatRow() {
     gear.addEventListener("click", (e) => { e.stopImmediatePropagation(); e.preventDefault(); openChatMenu(); }, true);
     row.appendChild(gear);
     // the mod log's unread dot shows on ⋮ too, since its own button is out of sight
+    // (and a dot for a new mention of you)
     const log = document.getElementById("modlog-btn");
-    if (log) {
-      const syncDot = () => gear.classList.toggle("m-has-unread", log.classList.contains("has-unread"));
-      new MutationObserver(syncDot).observe(log, { attributes: true, attributeFilter: ["class"] });
-      syncDot();
-    }
+    let mentions = 0;
+    const syncDot = () => gear.classList.toggle("m-has-unread", !!log?.classList.contains("has-unread") || (mentions > 0 && getSetting("mentionsButton") !== "hidden"));
+    if (log) new MutationObserver(syncDot).observe(log, { attributes: true, attributeFilter: ["class"] });
+    deps.onMentions?.((n) => { mentions = n; syncDot(); });
+    syncDot();
   }
   const syncSend = () => row.classList.toggle("m-has-text", !!input.value.trim());
   input.addEventListener("input", syncSend);
@@ -1669,6 +1673,10 @@ function openChatMenu() {
   if (!kick) item("drops", "Drops", () => document.querySelector('#chat-settings-menu [data-action="drops"]')?.click());
   if (shown("modmenu-btn")) item("shield", "Moderator controls", () => press("modmenu-btn"));
   if (shown("modlog-btn")) item("gavel", "Mod actions log", () => press("modlog-btn"), { dot: document.getElementById("modlog-btn").classList.contains("has-unread") });
+  if (getSetting("mentionsButton") !== "hidden") {
+    const n = info.mentions || { total: 0, unseen: 0 };
+    item("at", "Mentions", () => deps.openMentions?.(), { sub: n.unseen ? `${n.unseen} new` : n.total ? `${n.total}` : "None yet", dot: n.unseen > 0 });
+  }
   item("people", "Chatters", () => openChatters(), { sub: info.users?.length ? `${info.users.length.toLocaleString()} seen` : "" });
   item("sliders", "All settings", () => document.querySelector('#chat-settings-menu [data-action="settings"]')?.click());
   shade.appendChild(sheet);

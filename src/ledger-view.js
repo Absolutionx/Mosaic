@@ -48,7 +48,7 @@ function hue(login) {
 function describe(e) {
   switch (e.k) {
     case "watch": return ["▶", "watch", `Watched ${esc(e.c)}`, `${clock(e.t)} – ${Date.now() - e.e < 3 * 60_000 ? "now" : clock(e.e)}, ${dur(e.m)}`];
-    case "chest": return ["◈", "chest", `${e.n || 1} bonus chest${(e.n || 1) === 1 ? "" : "s"}`, "auto-claimed"];
+    case "chest": return ["◈", "chest", `${num(e.n || 1)} bonus chest${(e.n || 1) === 1 ? "" : "s"}`, "auto-claimed"];
     case "spend": return ["✦", "spent", esc(e.n2 || "Redeemed a reward"), ""];
     case "bet": return ["◆", "spent", esc(e.n2 || "Prediction"), "your bet"];
     case "predwin": return ["★", "other", "Won prediction", esc(e.n2 || "")];
@@ -136,7 +136,7 @@ export function renderLedger(body, opts) {
         : rate ? `${num(left)} to go · about ${dur(left / rate * 60)} of watching at your usual ${num(rate)}/hr`
         : `${num(left)} to go`;
       return `<div class="lg-goal">
-          <svg class="lg-goal-ring" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--m-raised)" stroke-width="5"/><circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--m-accent)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 22 22)"/><text x="22" y="26" text-anchor="middle">${Math.round(p * 100)}%</text></svg>
+          <svg class="lg-goal-ring" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--m-raised)" stroke-width="5"/><circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--n-fill)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 22 22)"/><text x="22" y="26" text-anchor="middle">${Math.round(p * 100)}%</text></svg>
           <div class="lg-goal-text">Saving for <b>${esc(goal.title)}</b> (◈ ${num(goal.cost)})<br><span>${bal == null ? "Your balance didn't load" : eta}</span></div>
           <div class="lg-goal-btns">${left === 0 && opts.onRedeem && bal != null ? `<button type="button" class="lg-link lg-link-go" data-goal="redeem">Redeem</button>` : ""}<button type="button" class="lg-link" data-goal="change">Change</button><button type="button" class="lg-link" data-goal="clear">Remove</button></div>
         </div><div class="lg-goal-pick" hidden></div>`;
@@ -228,7 +228,7 @@ export function renderLedger(body, opts) {
       const cat = CATEGORY[e.k] || "other";
       if (cat === "spent") b.spent += e.a; else b[cat] += e.a;
       if (e.k === "watch") b.min += e.m || 0;
-      if (e.k === "chest") b.chests += e.n || 1;
+      if (e.k === "chest") b.chests += Number(e.n) || 1;
       if (cat === "other" || cat === "spent") b.notes.push(e);
     }
     const W = Math.max(280, el.clientWidth || 560), H = 180, top = 10, bottom = 22, left = 34;

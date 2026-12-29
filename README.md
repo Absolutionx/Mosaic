@@ -175,8 +175,9 @@ in-app the first time you use them).
 
 | Key | Action |
 |---|---|
-| `Space` | Play / pause |
+| `Space` / `K` | Play / pause |
 | `←` / `→` | Seek back / forward (step set in Settings) |
+| `J` / `L` | Back / forward 10 seconds |
 | `<` / `>` | VOD playback speed down / up |
 | `T` | Theater mode |
 | `F` | Fullscreen (the player) |

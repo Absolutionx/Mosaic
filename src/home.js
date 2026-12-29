@@ -1,16 +1,19 @@
-import { smallAvatar, sizedImage } from "./format.js";
+import { smallAvatar, sizedImage, liveForShort } from "./format.js";
+import { sizeThumb } from "./thumb-size.js";
 import { getSetting } from "./settings.js";
+import { fitFullRows, MAX_FIT } from "./grid-rows.js";
 // home feed (in #video-column when nothing plays): carousel, recommended grid, category
 // rows, all via Rust-proxied Helix. Helix has no recommendation/genre endpoint, so this
 // fakes it with top-viewed streams and a hand-picked RPG list
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
-import { streamHasDropsEnabled } from "./drops.js";
+import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
 import { attachLivePreview, attachVodPreview, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
+import { session, onSessionViewChange } from "./session.js";
 
 const REFRESH_INTERVAL_MS = 60_000;
 
@@ -25,7 +28,6 @@ function fmtClock(secs) {
 const CAROUSEL_SIZE = 15;
 const GRID_COLLAPSED_COUNT = 8;
 // "Continue where you left off": two rows of five before "Show more" (fixed 5-column grid, see CSS)
-const CONTINUE_COLLAPSED_COUNT = 10;
 const KICK_CATEGORY_ROW_COUNT = 6;
 const RPG_GAME_NAMES = [
   "Path of Exile 2",
@@ -36,13 +38,18 @@ const RPG_GAME_NAMES = [
   "Genshin Impact",
 ];
 
+// Settings > Home > Only channels you follow: Home shows nothing recommended (no top-streams carousel, no
+// recommended or category rows), for people who only care about who they follow (issue #5)
+const followedOnly = () => !!getSetting("homeFollowedOnly") && !isKick();
+
 export class HomeFeed {
-  constructor({ containerEl, onChannelSelect, onVodResume, getLiveFavorites, getLiveLogins, onOpenMultiView }) {
+  constructor({ containerEl, onChannelSelect, onVodResume, getLiveFavorites, getLiveFollowed, getLiveLogins, onOpenMultiView }) {
     this.containerEl = containerEl;
     this.onChannelSelect = onChannelSelect || (() => {});
     this.onVodResume = onVodResume || (() => {});
     // MultiView launcher (top of Home, replaces the carousel when favorites are live), see buildMultiViewLauncher
     this.getLiveFavorites = getLiveFavorites || (() => []);
+    this.getLiveFollowed = getLiveFollowed || (() => []);
     this.getLiveLogins = getLiveLogins || (() => new Set());
     this.onOpenMultiView = onOpenMultiView || (() => {});
     this._mvExcluded = new Set();   // favorites unticked in the launcher (kept across refreshes)
@@ -59,10 +66,21 @@ export class HomeFeed {
     this.videoFrameEl = document.getElementById("video-frame");
     // re-render when a channel is hidden/unhidden so it drops out of / returns to the feed live
     window.addEventListener("mosaic:live-favorites-changed", () => {
-      if (this.loaded && this.topLive && this.containerEl.style.display !== "none") this._refreshLauncher();
+      if (!this.loaded || !this.topLive || this.containerEl.style.display === "none") return;
+      // followed-only Home lists live follows, which this event is about: redraw the whole feed
+      if (followedOnly()) this.render();
+      else this._refreshLauncher();
     });
     onHiddenChange(() => {
       if (this.loaded && this.containerEl.style.display !== "none") this._loadContinue().then(() => this.render());
+    });
+    // starting or stopping a stream changes whether the live-favorite banner has anything to point you to
+    this._lastWatching = this._watchingLogin();
+    onSessionViewChange(() => {
+      const now = this._watchingLogin();
+      if (now === this._lastWatching) return;
+      this._lastWatching = now;
+      if (this.loaded) this._refreshLauncher();
     });
   }
 
@@ -127,7 +145,8 @@ export class HomeFeed {
     // rows below the grid are platform-shaped: Twitch keeps its hand-picked RPGs row (exact
     // Helix names), Kick builds rows from whatever's biggest now (a Twitch game list resolved
     // to nothing on Kick)
-    const [topLive, extraRows] = await Promise.all([
+    // Settings > Home > Only channels you follow: none of the recommended streams are shown, so none are fetched
+    const [topLive, extraRows] = followedOnly() ? [[], []] : await Promise.all([
       this.fetchTopLive(),
       isKick()
         ? this.fetchKickCategoryRows()
@@ -189,11 +208,12 @@ export class HomeFeed {
         it.positionSecs < it.totalSecs - END_THRESHOLD &&
         !isHidden(it.channelLogin))
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 30); // 10 shown (2 rows of 5), the rest behind "Show more"
+      .slice(0, 30); // two rows shown, the rest behind "Show more"
   }
 
-  // same wrapping grid + "Show more" toggle as the other Home sections (was a horizontal scroller)
-  buildContinueSection() {
+  // same wrapping grid + "Show more" toggle as the other Home sections (was a horizontal scroller). rerender: what
+  // Show more redraws (Home itself, or the Videos tab, which shows this row too)
+  buildContinueSection(rerender = () => this.render()) {
     const key = "grid-expanded-continue";
     const items = this.continueItems;
     const section = document.createElement("div");
@@ -206,11 +226,14 @@ export class HomeFeed {
     const grid = document.createElement("div");
     grid.className = "home-grid home-continue-grid";
     const expanded = this._expandedSections?.has(key);
-    const visible = expanded ? items : items.slice(0, CONTINUE_COLLAPSED_COUNT);
-    for (const it of visible) grid.appendChild(this.buildContinueCard(it));
+    // collapsed: two full rows, however many cards that is at this width and card size
+    const visible = expanded ? items : items.slice(0, MAX_FIT);
+    for (const it of visible) grid.appendChild(this.buildContinueCard(it, rerender));
     section.appendChild(grid);
 
-    if (items.length > CONTINUE_COLLAPSED_COUNT) {
+    let more = null;
+    if (!expanded) fitFullRows(grid, { minRows: 2, onFit: (n) => { if (more) more.hidden = items.length <= n; } });
+    if (expanded || items.length > 2) {
       const showMore = document.createElement("button");
       showMore.className = "home-show-more";
       showMore.innerHTML = expanded
@@ -220,14 +243,15 @@ export class HomeFeed {
         if (!this._expandedSections) this._expandedSections = new Set();
         if (expanded) this._expandedSections.delete(key);
         else this._expandedSections.add(key);
-        this.render();
+        rerender();
       });
+      if (!expanded) { showMore.hidden = true; more = showMore; } // until the fit says something is hidden
       section.appendChild(showMore);
     }
     return section;
   }
 
-  buildContinueCard(it) {
+  buildContinueCard(it, rerender = () => this.render()) {
     const card = document.createElement("button");
     card.className = "home-grid-card home-continue-card";
     card.title = it.updatedAt
@@ -244,10 +268,8 @@ export class HomeFeed {
     const url = it.thumbnailUrl || "";
     // Helix hands back a "_404_processing" URL for VODs still transcoding, treat as no thumbnail
     if (url && !url.includes("404_processing")) {
-      thumb.src = url
-        .replace("%{width}", "440").replace("%{height}", "248")
-        .replace("{width}", "440").replace("{height}", "248");
       thumb.onerror = () => { thumb.removeAttribute("src"); thumb.classList.add("no-thumb"); };
+      sizeThumb(thumb, url);
     } else {
       thumb.classList.add("no-thumb");
     }
@@ -284,7 +306,7 @@ export class HomeFeed {
       e.preventDefault();
       try { await invoke("dismiss_vod_from_continue", { videoId: it.videoId }); } catch { /* ignore */ }
       this.continueItems = this.continueItems.filter((x) => x.videoId !== it.videoId);
-      this.render();
+      rerender();
     });
     thumbWrap.appendChild(remove);
     card.appendChild(thumbWrap);
@@ -399,6 +421,15 @@ export class HomeFeed {
     if (this.continueItems.length > 0 && getSetting("homeContinueRow")) {
       this.containerEl.appendChild(this.buildContinueSection());
     }
+    // Settings > Home > Only channels you follow (issue #5): the live channels you follow take the place of the
+    // recommended grid and the category rows
+    if (followedOnly()) {
+      const live = this._liveFollowedStreams();
+      this.containerEl.appendChild(live.length
+        ? this.buildSection("Live channels you follow", live, GRID_COLLAPSED_COUNT, "grid-expanded-followed")
+        : this._emptyFollowedNote());
+      return;
+    }
     if (getSetting("homeRecommendedRow")) {
       this.containerEl.appendChild(
         this.buildSection(
@@ -417,8 +448,40 @@ export class HomeFeed {
     }
   }
 
+  // the sidebar's live follows, shaped like the Helix streams the grid cards are built from
+  _liveFollowedStreams() {
+    let list = [];
+    try { list = this.getLiveFollowed() || []; } catch { list = []; }
+    return list.filter((c) => !isHidden(c.login)).map((c) => {
+      if (c.avatar && !this.avatars.has(c.id)) this.avatars.set(c.id, c.avatar);
+      return {
+        user_id: c.id, user_login: c.login, user_name: c.name || c.login, title: c.title || "",
+        viewer_count: c.viewers || 0, game_name: c.game || "", thumbnail_url: c.thumbnail || "", tags: [],
+      };
+    });
+  }
+
+  _emptyFollowedNote() {
+    const section = document.createElement("div");
+    section.className = "home-section";
+    const head = document.createElement("div");
+    head.className = "home-section-title";
+    head.textContent = "Live channels you follow";
+    const note = document.createElement("p");
+    note.className = "home-followed-empty";
+    note.textContent = "None of the channels you follow are live right now.";
+    section.append(head, note);
+    return section;
+  }
+
   _liveFavorites() {
     try { return (this.getLiveFavorites() || []).filter((f) => !isHidden(f.login)); } catch { return []; }
+  }
+
+  // the channel playing right now (mini-player or the page behind), if any
+  _watchingLogin() {
+    const ch = session.playing ? String(session.intendedChannel || "") : "";
+    return ch && !ch.startsWith("vod:") ? ch.toLowerCase() : "";
   }
 
   _buildTopSection() {
@@ -426,7 +489,8 @@ export class HomeFeed {
     const favs = isKick() || !getSetting("homeLauncher") ? [] : this._liveFavorites();
     let el = null;
     if (favs.length >= 2) el = this.buildMultiViewLauncher(favs);
-    else if (favs.length === 1) el = this.buildSingleFavorite(favs[0]);
+    // one live favorite that you're already watching: nothing to point you to, so the usual top streams instead
+    else if (favs.length === 1 && favs[0].login?.toLowerCase() !== this._watchingLogin()) el = this.buildSingleFavorite(favs[0]);
     else if ((this.topLive || []).length > 0) el = this.buildCarousel(this.topLive.slice(0, CAROUSEL_SIZE));
     if (el) el.dataset.homeTop = "1";
     return el;
@@ -842,7 +906,7 @@ export class HomeFeed {
 
     const tags = document.createElement("div");
     tags.className = "home-card-tags";
-    for (const t of (s.tags || []).slice(0, 2)) {
+    for (const t of tagsWithoutDrops(s).slice(0, 2)) {
       const tag = document.createElement("span");
       tag.className = "home-card-tag";
       tag.textContent = t;
@@ -875,13 +939,16 @@ export class HomeFeed {
     grid.className = "home-grid";
 
     const expanded = this._expandedSections?.has(key);
-    const visible = expanded ? streams : streams.slice(0, collapsedCount);
+    // collapsed: full rows with at least collapsedCount cards between them
+    const visible = expanded ? streams : streams.slice(0, MAX_FIT);
     for (const s of visible) {
       grid.appendChild(this.buildGridCard(s));
     }
     section.appendChild(grid);
 
-    if (streams.length > collapsedCount) {
+    let more = null;
+    if (!expanded) fitFullRows(grid, { minCards: collapsedCount, onFit: (n) => { if (more) more.hidden = streams.length <= n; } });
+    if (expanded || streams.length > collapsedCount) {
       const showMore = document.createElement("button");
       showMore.className = "home-show-more";
       showMore.innerHTML = expanded
@@ -893,6 +960,7 @@ export class HomeFeed {
         else this._expandedSections.add(key);
         this.render();
       });
+      if (!expanded) { showMore.hidden = true; more = showMore; }
       section.appendChild(showMore);
     }
 
@@ -915,7 +983,7 @@ export class HomeFeed {
     const thumb = document.createElement("img");
     thumb.className = "home-grid-thumb";
     thumb.loading = "lazy"; thumb.decoding = "async";
-    thumb.src = thumbnailUrl(s.thumbnail_url, 320, 180);
+    if (s.thumbnail_url) sizeThumb(thumb, s.thumbnail_url); else thumb.src = blankAvatarDataUri();
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover
@@ -936,7 +1004,9 @@ export class HomeFeed {
 
     const viewers = document.createElement("span");
     viewers.className = "home-grid-viewers";
-    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers`;
+    // and how long it's been live
+    const upFor = liveForShort(s.started_at);
+    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers${upFor ? ` · ${upFor}` : ""}`;
     thumbWrap.appendChild(viewers);
 
     card.appendChild(thumbWrap);
@@ -972,7 +1042,7 @@ export class HomeFeed {
 
     const tags = document.createElement("div");
     tags.className = "home-card-tags";
-    for (const t of (s.tags || []).slice(0, 3)) {
+    for (const t of tagsWithoutDrops(s).slice(0, 3)) {
       const tag = document.createElement("span");
       tag.className = "home-card-tag";
       tag.textContent = t;

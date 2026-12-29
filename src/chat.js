@@ -14,6 +14,7 @@ import { chatEmotePickerMixin } from "./chat/chat-emote-picker.js";
 import { chatVodReplayMixin } from "./chat/chat-vod-replay.js";
 import { chatBadgesMixin } from "./chat/chat-badges.js";
 import { chatAutomodMixin } from "./chat/chat-automod.js";
+import { chatMentionsMixin } from "./chat/chat-mentions.js";
 import { chatUserCardMixin } from "./chat/chat-usercard.js";
 import { chatModActionsMixin } from "./chat/chat-mod-actions.js";
 import { chatLinkPreviewMixin } from "./chat/chat-link-preview.js";
@@ -97,8 +98,10 @@ function observeArtFit(outer, inner) {
 export class TwitchChat {
   constructor({ container, statusEl, inputEl, sendBtn, emoteBtn, emotePickerMenu, inputBadge, jumpToLatestBtn, jumpToLatestCount } = {}) {
     this.container = container;
+    this._mentionsInit(); // the header's Mentions button (chat-mentions.js)
     this.statusEl = statusEl;
     this.inputEl = inputEl;
+    this._watchInputRow();
     this.sendBtn = sendBtn;
     // passed in so a second chat (MultiView) owns its own set instead of fighting over global IDs. falls back to the main chat's elements by ID
     this._emoteBtnEl = emoteBtn ?? document.getElementById("chat-emote-btn");
@@ -391,7 +394,8 @@ export class TwitchChat {
 
   // shows/hides the whole chat-input-row, not just disabling it, VOD replay has no connection to send to. matches Twitch's VOD player (no chat box in replay)
   _setInputRowVisible(visible) {
-    const inputRow = this.inputEl?.closest(".chat-input-row");
+    // MultiView's chat box has its own row class
+    const inputRow = this.inputEl?.closest(".chat-input-row, .multiview-chat-input-row");
     if (inputRow) inputRow.style.display = visible ? "" : "none";
   }
 
@@ -409,6 +413,28 @@ export class TwitchChat {
     const lineHeight = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * 1.2;
     const padding = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     return el.scrollHeight - padding < lineHeight * 1.5;
+  }
+
+  // the jump-to-latest pill sits just above the input row (bottom: calc(--chat-input-row-h + 8px)), so the row's
+  // real height is published on the chat pane. watched from the start rather than measured only while typing:
+  // chat now starts hidden (on Home), the measuring here returned early while hidden, nothing set the height,
+  // and the pill fell back to a guess that put it over the points/mod buttons above the message box
+  _watchInputRow() {
+    const row = this.inputEl?.closest?.(".chat-input-row");
+    if (!row || this._inputRowObserver) return;
+    if ("ResizeObserver" in window) {
+      this._inputRowObserver = new ResizeObserver(() => this._publishInputRowHeight());
+      this._inputRowObserver.observe(row);
+    }
+    this._publishInputRowHeight();
+  }
+
+  // only while the row is on screen: measured hidden (chat collapsed, or on a page) it reads 0
+  _publishInputRowHeight() {
+    const row = this.inputEl?.closest?.(".chat-input-row");
+    if (row?.parentElement && row.offsetHeight > 0) {
+      row.parentElement.style.setProperty("--chat-input-row-h", `${row.offsetHeight}px`);
+    }
   }
 
   _autosizeChatInput() {
@@ -449,10 +475,7 @@ export class TwitchChat {
     el.style.height = `${Math.min(el.scrollHeight, CHAT_INPUT_MAX_HEIGHT_PX)}px`;
     el.style.overflowY = overflowing ? "auto" : "hidden";
     // publish the input row's real height so the jump-to-latest pill sits above it via calc(), its old hardcoded offset assumed a one-line input
-    const row = el.closest(".chat-input-row");
-    if (row?.parentElement) {
-      row.parentElement.style.setProperty("--chat-input-row-h", `${row.offsetHeight}px`);
-    }
+    this._publishInputRowHeight();
     if (wasPinned && this.container) {
       // same programmatic-scroll marker every other pinned write uses, so the scroll handler doesn't misattribute this to the user
       this._suppressNextScrollEvent = true;
@@ -807,6 +830,7 @@ export class TwitchChat {
     this._messageHistoryByUserId = new Map();
     this._closeUserCard();
     this.container.innerHTML = "";
+    this._resetMentions(); // this channel's mentions start from nothing (chat-mentions.js)
     this.newMessageCountWhileScrolledUp = 0;
     if (this.jumpToLatestBtn) this.jumpToLatestBtn.classList.remove("visible");
 
@@ -914,6 +938,7 @@ export class TwitchChat {
   // fresh window doesn't show the previous channel's stale messages. Safe to call anytime.
   clearChatMessages() {
     if (this.container) this.container.innerHTML = "";
+    this._resetMentions();
     if (this._msgStore) this._msgStore.clear();
     this.userScrolledUp = false;
     this.newMessageCountWhileScrolledUp = 0;
@@ -960,6 +985,7 @@ export class TwitchChat {
     this._kickSubscriberBadges = Array.isArray(subscriberBadges) ? subscriberBadges : [];
     // the lines in the pane ("Connecting to chat...", emote notices) belong to the torn-down Twitch connection, not the Kick chat starting
     this.container.innerHTML = "";
+    this._resetMentions();
     // own-identity leftovers from the Twitch session: USERSTATE's badge tag renders next to the input and on local echoes. it's Twitch state with no Kick equivalent and nothing on a Kick connection overwrites it, so without this your Twitch badges followed you into Kick chat
     this._ownBadgesTag = null;
     this._renderInputBadges(null);
@@ -2343,6 +2369,11 @@ export class TwitchChat {
       threadRootId: replyThreadParentMsgId || replyParentMsgId || null,
     };
 
+    // a message that mentions you (your name, a reply to you, or a highlight keyword): counted on the header's
+    // Mentions pill until you've seen it (chat-mentions.js)
+    if (!isOwnMsg && (line.classList.contains("is-mention") || line.classList.contains("chat-mention"))) {
+      this._trackMention(line, username, message);
+    }
     this.container.appendChild(line);
     this.trimAndScroll();
   }
@@ -2806,7 +2837,7 @@ export class TwitchChat {
 }
 
 // mixed in here rather than inline to keep this file manageable. all run with the same `this` as everything above; no behavioral difference from one giant class body
-Object.assign(TwitchChat.prototype, chatEmotesMixin, chatEmotePickerMixin, chatVodReplayMixin, chatBadgesMixin, chatAutomodMixin, chatUserCardMixin, chatModActionsMixin, chatLinkPreviewMixin, chatAutocompleteMixin, chatEventsMixin, chatLiveEventsMixin, chatBadgePickerMixin);
+Object.assign(TwitchChat.prototype, chatEmotesMixin, chatEmotePickerMixin, chatVodReplayMixin, chatBadgesMixin, chatAutomodMixin, chatUserCardMixin, chatModActionsMixin, chatLinkPreviewMixin, chatAutocompleteMixin, chatEventsMixin, chatLiveEventsMixin, chatBadgePickerMixin, chatMentionsMixin);
 
 // compact number formatter for prediction point/vote totals (12500 -> "12.5K")
 function fmtCount(n) {

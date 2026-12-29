@@ -1,11 +1,12 @@
-import { smallAvatar, sizedImage } from "./format.js";
+import { smallAvatar, liveForShort } from "./format.js";
+import { sizeThumb } from "./thumb-size.js";
 import { themedSelect } from "./themed-select.js";
 // browse/directory page (twitch.tv/directory-style): pills, a Categories/Live switcher,
 // search, sort, grid. routed through Rust like home.js/sidebar.js
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
-import { streamHasDropsEnabled } from "./drops.js";
+import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { attachLivePreview } from "./live-preview.js";
 import { browseLanguages, inBrowseLanguages, languageFilterButton } from "./language-filter.js";
@@ -938,7 +939,7 @@ export class BrowsePage {
     const art = document.createElement("img");
     art.className = "browse-game-art";
     art.loading = "lazy"; art.decoding = "async";
-    art.src = boxArtUrl(game.box_art_url, 188, 250);
+    if (game.box_art_url) sizeThumb(art, game.box_art_url, { tall: true }); else art.src = blankAvatarDataUri();
     art.alt = "";
     card.appendChild(art);
 
@@ -977,7 +978,7 @@ export class BrowsePage {
     const thumb = document.createElement("img");
     thumb.className = "home-grid-thumb";
     thumb.loading = "lazy"; thumb.decoding = "async";
-    thumb.src = thumbnailUrl(s.thumbnail_url, 320, 180);
+    if (s.thumbnail_url) sizeThumb(thumb, s.thumbnail_url); else thumb.src = blankAvatarDataUri();
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover
@@ -998,7 +999,9 @@ export class BrowsePage {
 
     const viewers = document.createElement("span");
     viewers.className = "home-grid-viewers";
-    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers`;
+    // and how long it's been live
+    const upFor = liveForShort(s.started_at);
+    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers${upFor ? ` · ${upFor}` : ""}`;
     thumbWrap.appendChild(viewers);
 
     card.appendChild(thumbWrap);
@@ -1034,7 +1037,7 @@ export class BrowsePage {
 
     const tags = document.createElement("div");
     tags.className = "home-card-tags";
-    for (const t of (s.tags || []).slice(0, 3)) {
+    for (const t of tagsWithoutDrops(s).slice(0, 3)) {
       const tag = document.createElement("span");
       tag.className = "home-card-tag";
       tag.textContent = t;
@@ -1059,18 +1062,6 @@ function dedupeGamesById(list) {
     seen.add(id);
     return true;
   });
-}
-
-// sized for the display's scaling, and works for search results too (their art URLs come with a tiny fixed
-// size baked in instead of a {width}x{height} template; see format.js sizedImage)
-function boxArtUrl(template, width, height) {
-  if (!template) return blankAvatarDataUri();
-  return sizedImage(template, width, height);
-}
-
-function thumbnailUrl(template, width, height) {
-  if (!template) return blankAvatarDataUri();
-  return sizedImage(template, width, height);
 }
 
 function formatViewerCount(n) {

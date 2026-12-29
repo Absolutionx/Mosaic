@@ -15,6 +15,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { attachHlsVod, Hls } from "./vod-player.js";
 import { getSetting } from "./settings.js";
 import { isKick } from "./platform.js";
+import { session } from "./session.js";
 
 // rest on a card this long before video starts loading, so a fast sweep across a grid loads no video
 const HOVER_DELAY_MS = 200;
@@ -88,6 +89,10 @@ export function stopLivePreview() {
 // 16:9 area, inserted right after `after` so badges that follow stay on top). delay = ms to wait first
 function startPreview(host, src, { after = null, delay = HOVER_DELAY_MS } = {}) {
   if (!host || !getSetting("livePreviews")) return;
+  // the stream you're already watching (in the mini-player or behind this page): a second copy would only
+  // download and decode it twice
+  if (src.kind !== "vod" && src.login && session.playing
+      && String(session.intendedChannel || "").toLowerCase() === String(src.login).toLowerCase()) return;
   if (active && active.host === host) return; // already previewing this card
   stopLivePreview();
   const key = sourceKey(src);

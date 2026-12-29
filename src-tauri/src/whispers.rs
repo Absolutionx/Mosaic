@@ -15,6 +15,9 @@ pub async fn send_whisper(
     message: String,
 ) -> Result<(), String> {
     let (token, from_user_id) = crate::helix::require_auth(&state)?;
+    if !crate::helix::twitch_id_ok(&to_user_id) {
+        return Err("That user couldn't be found.".into());
+    }
     if to_user_id == from_user_id {
         return Err("You can't whisper yourself.".into());
     }
@@ -57,10 +60,14 @@ fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.path().app_local_data_dir().ok().map(|d| d.join("whispers.json"))
 }
 
+// whisper history is private messages: kept encrypted for your Windows account (readable only by your user
+// on other systems), like the login tokens (secret_store::seal). a plain file from an earlier version is read
+// as before and encrypted the next time it's saved
 fn load(app: &AppHandle) -> serde_json::Value {
     path(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| crate::secret_store::unseal(&b))
+        .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_else(|| json!({}))
 }
 
@@ -71,7 +78,7 @@ fn save(app: &AppHandle, data: &serde_json::Value) -> Result<(), String> {
     }
     let s = serde_json::to_string(data).map_err(|e| e.to_string())?;
     let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, s).map_err(|e| e.to_string())?;
+    crate::secret_store::write_private(&tmp, &crate::secret_store::seal(s.as_bytes())).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
 

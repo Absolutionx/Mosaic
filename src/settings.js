@@ -13,6 +13,8 @@ export const DEFAULTS = {
   // chat
   chatFontSize: "auto",      // "auto" (13px, 15px on large windows, as before) or a px size
   emoteScale: 1,             // 0.8 / 1 / 1.3 / 1.6
+  chatOnPages: "hide",       // chat on Home, Browse, Videos...: "hide" | "keep" (while a stream or VOD plays in the mini-player)
+  collapsedChat: "button",   // chat collapsed: "button" (a Show chat button over the video) | "strip" (36px side rail)
   showTimestamps: false,
   emotes7tv: true,
   emotesBttv: true,
@@ -23,7 +25,7 @@ export const DEFAULTS = {
   chatSpellcheck: true,      // red underlines on misspelled words in the chat box; right-click one for suggestions
   sevenTvPaintsAnimate: false, // the paints' colors slowly flowing. off: each repaint of an animated name costs CPU every frame
   clipCards: true,           // Twitch clip links -> playable cards
-  linkPreviews: true,        // hover previews on links
+  linkPreviews: "known",     // hover previews on chat links: "off" | "known" (well-known sites only) | "all" (any site, which sees your IP)
   predictionsPolls: true,
   hypeGiftBanners: true,
   hypeTrainCelebrate: true,  // "LEVEL N!" burst with confetti over the video on level-up
@@ -31,6 +33,7 @@ export const DEFAULTS = {
   hypeTrainNotify: false,    // desktop notification when a followed channel starts a hype train
   ambientGlow: "off",        // "off" | "subtle" | "normal" | "strong": glow around the video from its colors
   pinnedBanner: true,
+  mentionsButton: "always",  // the "@ 3" Mentions pill in the chat header: "always" | "mentioned" (only once someone mentions you) | "hidden" (chat/chat-mentions.js)
   highlightMentions: true,   // messages that mention you (or a keyword) get highlighted
   highlightKeywords: "",     // comma-separated extra words to highlight
   highlightSound: false,     // chime on a highlighted message
@@ -55,6 +58,9 @@ export const DEFAULTS = {
   catchUpToLive: true,
   autoPipOnBlur: false,
   lurkMode: "off",           // "off" | "audio" | "muted": minimized / in the tray, keep the stream as audio only (lurk-mode.js)
+  vodsUnderPlayer: false,    // a row of the channel's latest past broadcasts under the player, above its About
+  offlineView: "videos",     // an offline channel: its past broadcasts ("videos") or just the "is offline" box ("message")
+  theaterTopBar: "hide",     // theater mode: "hide" the top bar (default) or "keep" it
   autoTheater: true,
   browseLanguages: [],       // Browse > Language: stream languages to show ([] = all), language-filter.js
   rememberLayout: false,     // chat collapse, F11 full screen and theater, as you left them (layout.js)
@@ -63,8 +69,14 @@ export const DEFAULTS = {
   vodTopClips: true,
   defaultVolume: 100,        // 0-100, for channels without a remembered volume
   rememberVolume: true,      // per-channel volume
-  miniPlayer: true,          // floating mini player when you leave the stream for Home/Browse
+  leavePlayer: "mini",       // leaving the stream for Home/Browse/Videos: "mini" (corner player) | "keep" (plays on, out of sight) | "stop" (issue #5)
   seekStep: 5,               // seconds per arrow key (Shift doubles it)
+  followedShown: 8,          // followed channels listed before Show More: 8 | 15 | 25 | 0 (all) (issue #5)
+  videosContinue: true,      // the Videos tab starts with Home's "Continue where you left off" row (issue #5)
+  cardSize: 100,             // stream/VOD/category cards, % of their normal size (card-size.js; issue #5)
+  mediaKeys: true,           // the keyboard's media keys (play/pause) control the player (issue #5)
+  clickToPause: "vods",      // click the video to pause: "off" | "vods" | "always"
+  wheelVolume: "off",        // mouse wheel over the player changes volume: "off" | "theater" | "always"
   streamInfoOverlay: true,
   mutedSegments: true,       // muted-audio markers on the VOD seek bar
   skipMutedSegments: "off",  // VOD ranges muted for copyright: "off" play / "ask" prompt / "auto" skip (muted-skip.js)
@@ -97,17 +109,20 @@ export const DEFAULTS = {
   quietStart: 23,            // hour (0-23)
   quietEnd: 8,
   // sidebar
-  liveChannelsCount: 10,     // 0 = all
+  liveChannelsCount: 10,     // 0 = all, -1 = none (the section is hidden)
   showOfflineFollowed: true,
   followedSort: "viewers",   // "viewers" | "name"
   favoritesOrder: "live",    // "live" (live first, most viewers first) | "custom" (the order you dragged them into)
   hoverPreviews: true,
   hoverPreviewDelay: 350,    // ms
+  offlineHoverVod: true,     // the hover card of an offline followed channel shows its latest past broadcast
+  sidebarVideosBtn: true,    // a Videos button on a hovered followed channel, to its past broadcasts
   hypeGlow: true,
   richGlow: false,           // Animated glows: pulsing hype glows + the softest ambient glow (more CPU / GPU)
   // home
   homeLauncher: true,        // MultiView launcher for live favorites (else the top-streams carousel)
   homeContinueRow: true,     // "Continue where you left off"
+  homeFollowedOnly: false,   // Home shows only channels you follow (no carousel, recommended or category rows)
   homeRecommendedRow: true,  // "Live channels we think you'll like"
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
@@ -118,6 +133,13 @@ export const DEFAULTS = {
   autoClaimBonus: true,      // claim the channel points bonus chest automatically while watching
   dropsAutopilot: "ask",     // stream ended mid-campaign: "ask" to switch, "auto" (10s countdown) or "off" (drops-autopilot.js)
   autostart: false,          // start Mosaic with your computer
+  videosView: "list",        // the Videos tab: one "list" newest first, or by "channels" (videos-page.js)
+  startTab: "home",          // the page Mosaic opens on: "home", "browse" or "videos"
+  showBrowseTab: true,       // which tabs the header shows (Home always does)
+  showVideosTab: true,
+  showMultiViewTab: true,
+  showDropsTab: true,
+  rememberWindow: true,      // reopen at the last window size, position and monitor (window-memory.js)
   startMinimized: false,     // ...and go straight to the tray when it does
   uiZoom: 1,
   reduceMotion: false,
@@ -149,6 +171,12 @@ function load() {
   } catch { store = {}; }
   // "Muted sections" began as an on/off switch (skipMutedSegments: true/false): on means "auto"
   if (typeof store.skipMutedSegments === "boolean") store.skipMutedSegments = store.skipMutedSegments ? "auto" : "off";
+  // "Mini player" was an on/off switch: on is the corner player, off kept the stream playing out of sight
+  if (typeof store.miniPlayer === "boolean" && store.leavePlayer === undefined) store.leavePlayer = store.miniPlayer ? "mini" : "keep";
+  if (typeof store.cardSize === "string") delete store.cardSize; // three buttons for a few days in dev builds, never released
+  // "Link previews" began as an on/off switch: on becomes well-known sites only (previews from any site let whoever
+  // posted a link see your IP address when you hover it), off stays off
+  if (typeof store.linkPreviews === "boolean") store.linkPreviews = store.linkPreviews ? "known" : "off";
   return store;
 }
 

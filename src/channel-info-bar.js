@@ -87,6 +87,13 @@ export function updateStreamInfoOverlay(channel, stream, avatarUrl, broadcasterT
     gamePart && viewerPart ? `${gamePart} for ${viewerPart}` :
     gamePart || viewerPart;
   streamInfoOverlay.classList.remove("empty");
+  // and in Windows' media flyout (media keys, playback-controls.js), while something is loaded there
+  try {
+    if (navigator.mediaSession?.metadata) {
+      const name = stream.user_name || channel;
+      navigator.mediaSession.metadata = new MediaMetadata({ title: stream.title || name, artist: name });
+    }
+  } catch { /* best effort */ }
 }
 
 // stream may be null (offline or a failed lookup): the bar still shows what's knowable
@@ -99,6 +106,7 @@ export async function updateChannelInfoBar(channel, stream) {
 
   channelInfoName.textContent = (stream && stream.user_name) || channel;
   channelInfoTitle.textContent = (stream && stream.title) || "";
+  channelInfoTitle.title = channelInfoTitle.textContent; // the full title, when the line cuts it short
   channelInfoViewers.textContent =
     stream && typeof stream.viewer_count === "number"
       ? `${formatViewerCount(stream.viewer_count)} viewers`
@@ -213,6 +221,7 @@ export function updateKickChannelInfoBar(channel, info) {
     channelInfoName.appendChild(v);
   }
   channelInfoTitle.textContent = info.title || "";
+  channelInfoTitle.title = channelInfoTitle.textContent;
 
   // viewer count only, Kick's follower count was noise next to the live number
   channelInfoViewers.textContent =
@@ -356,6 +365,7 @@ export function showVodInInfoBar(channel, { title = "", channelName = "" } = {})
   if (!channel || !lastChannelInfo || lastChannelInfo.kick || !sameLogin(lastChannelInfo.channel, channel)) return;
   lastChannelInfo.vod = { title, name: channelName || channelInfoName.textContent || channel };
   channelInfoTitle.textContent = title;
+  channelInfoTitle.title = title;
   channelInfoViewers.textContent = "";
   channelInfoTags.innerHTML = "";
   const shown = lastChannelInfo.channel; // the bar's own spelling of the login

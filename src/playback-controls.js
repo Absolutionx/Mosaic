@@ -227,13 +227,53 @@ export class PlaybackControls {
   bindEvents() {
     // bound to videoFrame (parent of both #video-region and .controls-bar), not just videoRegion: binding to videoRegion alone made moving onto the controls bar count as leaving, firing hideControls() with the cursor on the seek bar
     this.videoFrame.addEventListener("mousemove", () => this.showControls());
-    this.videoFrame.addEventListener("mouseleave", () => this.hideControls());
+    this.videoFrame.addEventListener("mouseleave", (e) => {
+      // leaving upward into theater mode's window-drag strip (the top 18px, which the page doesn't get pointer events
+      // for) isn't leaving the player: overshooting the back button by a few pixels hid it on the way there. the
+      // usual 2 s timer still hides everything if the pointer stays up there
+      if (e.clientY <= 20 && document.getElementById("app")?.classList.contains("theater-mode")) return;
+      // paused: the controls stay, like other players (the picture isn't moving, so they hide nothing)
+      if (this._holdControls()) return;
+      this.hideControls();
+    });
 
     this.playPauseBtn.addEventListener("click", () => this.togglePause());
-    // clicking the video intentionally does NOT toggle pause: live has no meaningful pause (it just
-    // freezes on the last frame while the broadcast continues), so accidental clicks are a nuisance.
-    // the controls-bar button covers the rare intentional case
     this.centerPlayBtn.addEventListener("click", () => this.togglePause());
+    this._setupMediaKeys();
+
+    // clicking the picture itself pauses, per Settings > Player (issue #5). VODs only by default: live has no
+    // meaningful pause (it freezes on the last frame while the broadcast goes on), so a stray click there was a
+    // nuisance. only a click on the video or the bare region counts, never one on a button or overlay over it
+    this.videoRegion.addEventListener("click", (e) => {
+      if (e.button !== 0 || (e.target !== this.videoEl && e.target !== this.videoRegion)) return;
+      const mode = getSetting("clickToPause");
+      if (isAndroid || mode === "off" || (mode !== "always" && !this.isVod)) return;
+      if (this.videoRegionEl?.classList.contains("in-pip")) return;
+      this.togglePause();
+    });
+
+    // the mouse wheel over the player changes the volume, per Settings > Player (off by default, since it would
+    // also catch scrolling the page; "Theater only" is for when the page has nothing else to scroll). 5% a notch,
+    // through the same path as the slider, so the slider and the channel's remembered volume follow
+    this.videoFrame.addEventListener("wheel", (e) => {
+      const mode = getSetting("wheelVolume");
+      if (mode === "off" || !e.deltaY || e.ctrlKey) return;
+      if (mode === "theater" && !document.getElementById("app")?.classList.contains("theater-mode")) return;
+      if (e.target.closest?.("input, textarea, select, [role='menu'], .controls-menu")) return;
+      e.preventDefault();
+      // 5% a notch: a mouse notch is 100px of deltaY (a fast flick sends several notches in one event, which
+      // counted as one), and a trackpad's small deltas add up until they make a notch
+      const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+      this._wheelAcc = (this._wheelAcc || 0) + px;
+      const notches = Math.trunc(this._wheelAcc / 100);
+      if (!notches) return;
+      this._wheelAcc -= notches * 100;
+      const now = this.isMuted ? 0 : Math.round(this.videoEl.volume * 100);
+      const next = Math.min(100, Math.max(0, now - notches * 5));
+      this.setVolume(next);
+      this._rememberChannelVolume(next);
+      this.showControls();
+    }, { passive: false });
 
     this.muteBtn.addEventListener("click", () => this.toggleMute());
 
@@ -290,7 +330,7 @@ export class PlaybackControls {
 
     // keep the play/pause icon and center button in sync with whatever changed video.paused, not just our clicks but the element's own changes (autoplay, or a shortcut calling video.play()/.pause() directly)
     this.videoEl.addEventListener("play", () => { this.setPauseIcon(false); invoke("heartbeat_set_playing", { playing: true }).catch(() => {}); });
-    this.videoEl.addEventListener("pause", () => { this.setPauseIcon(true); invoke("heartbeat_set_playing", { playing: false }).catch(() => {}); });
+    this.videoEl.addEventListener("pause", () => { this.setPauseIcon(true); invoke("heartbeat_set_playing", { playing: false }).catch(() => {}); if (this.active) this.showControls(); });
     // catch up to live: a seek that lands well behind the live edge is a deliberate rewind, so pause
     // catch-up; one that lands near the edge (Live button, auto edge-seek, clicking near the end) resumes
     // it. judged by where the seek LANDS, so every source of seeking is handled the same way
@@ -324,6 +364,8 @@ export class PlaybackControls {
     // macOS native-HLS live path: live m3u8 via hls.js instead of the MSE relay, but all of start()'s control/UI setup is identical, which is why this must go THROUGH start() (going around it left PiP, the overlay, and cursor auto-hide uninitialized)
     this._nativeHlsLive = Boolean(opts.nativeHlsLive);
     this.active = true;
+    this.videoFrame.classList.add("has-stream"); // something is playing (styles.css: where Show chat goes)
+    this._setMediaTitle(channel);
     // clear the quality cache on a channel switch so the new channel re-probes. keep it for
     // same-channel calls (a quality switch restarts the stream but the available qualities don't
     // change). also exit auto mode on a real switch; keep it for same-channel step restarts
@@ -348,6 +390,7 @@ export class PlaybackControls {
     this._resetCatchUp();
     // channels prefixed with "vod:" are past broadcasts, fixed duration and no live edge, so live-specific UI is hidden
     this.isVod = channel.startsWith("vod:");
+    this._applyMediaKeys();
     this._syncSpeed();
     this.vodTotalSeconds = vodTotalSeconds;
     this._chapters = [];
@@ -438,6 +481,8 @@ export class PlaybackControls {
   startKick(channel, url) {
     sleepTimerNewSession(false); // Kick here is always live
     this.active = true;
+    this._setMediaTitle(channel);
+    this.videoFrame.classList.add("has-stream");
     this._applyChannelVolume(channel);
     this._resetCatchUp();
     // Kick has no audio-only rendition: make sure the Audio only panel isn't left up from a Twitch stream
@@ -454,6 +499,7 @@ export class PlaybackControls {
     }
     this.currentChannel = channel;
     this.isVod = false;
+    this._applyMediaKeys();
     this._syncSpeed();
     // drives Kick-specific clamp-instead-of-DVR-swap handling in seekToClickPosition/seekRelative
     this._isKickSession = true;
@@ -821,7 +867,7 @@ export class PlaybackControls {
         <svg class="docpip-vol-icon" viewBox="0 0 24 24" width="16" height="16"><path d="M3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/></svg>
         <svg class="docpip-mute-icon" viewBox="0 0 24 24" width="16" height="16" style="display:none"><path d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4-2.7-2.7z" fill="currentColor"/></svg>
       </button>
-      <input class="docpip-volume volume-slider" type="range" min="0" max="130" title="Volume" />
+      <input class="docpip-volume volume-slider" type="range" min="0" max="100" title="Volume" />
     `;
     doc.body.appendChild(bar);
 
@@ -875,7 +921,7 @@ export class PlaybackControls {
     if (!this._pipEls) return;
     this._pipEls.volIcon.style.display = muted ? "none" : "block";
     this._pipEls.muteIcon.style.display = muted ? "block" : "none";
-    // tooltip carries the actual level, not just "Volume". the slider runs 0-130 (above 100 is boost), so the percentage is the raw value. keeps the tooltip truthful for drags on either slider and for mute toggles
+    // tooltip carries the actual level, not just "Volume". the slider runs 0-100, so the percentage is the raw value. keeps the tooltip truthful for drags on either slider and for mute toggles
     this._pipEls.slider.title = muted
       ? "Muted"
       : `${Math.round(Number(this._pipEls.slider.value))}%`;
@@ -924,6 +970,7 @@ export class PlaybackControls {
       document.exitPictureInPicture().catch(() => {});
     }
     this.active = false;
+    this.videoFrame.classList.remove("has-stream");
     if (this.progressInterval) {
       clearInterval(this.progressInterval);
       this.progressInterval = null;
@@ -942,6 +989,7 @@ export class PlaybackControls {
     }
     this.videoEl.removeAttribute("src");
     this.videoEl.load();
+    try { if (navigator.mediaSession) navigator.mediaSession.metadata = null; } catch { /* best effort */ }
     this.videoFrame.classList.remove("controls-visible", "cursor-idle");
     this.setPauseIcon(false);
     this.seekBarFill.style.width = "0%";
@@ -949,12 +997,13 @@ export class PlaybackControls {
     this.renderChatHeatmap(null);
     this.setTopClips(null);
     this.isVod = false;
+    this._applyMediaKeys();
     this._syncSpeed();
     this.vodTotalSeconds = 0;
     this._liveDvr = null;
     this.liveDvrStreamStartedAt = null;
     this.liveBtn.style.display = "";
-    this.timeDisplay.textContent = "live";
+    this.timeDisplay.textContent = ""; // the Live button says it
     this.liveBtn.classList.remove("at-live-edge");
     this.lastKnownPosition = 0;
     this.lastKnownDuration = 0;
@@ -1982,7 +2031,20 @@ export class PlaybackControls {
     if (!this.active) return;
     this.videoFrame.classList.add("controls-visible");
     if (this.hideTimer) clearTimeout(this.hideTimer);
-    this.hideTimer = setTimeout(() => this.hideControls(), HIDE_DELAY_MS);
+    this.hideTimer = setTimeout(() => {
+      // the pointer resting on the controls bar (the seek bar, the buttons), theater mode's back button or Show
+      // chat keeps them up, and so does a paused video: they used to fade after 2 s with the pointer right on them
+      if (this._holdControls() || this.videoFrame.querySelector(".controls-bar:hover, .exit-theater-btn:hover, .show-chat-btn:hover")) {
+        this.showControls();
+        return;
+      }
+      this.hideControls();
+    }, HIDE_DELAY_MS);
+  }
+
+  // a paused video keeps its controls on screen (not once it has ended, nor with no stream)
+  _holdControls() {
+    return !!this.active && this.videoEl.paused && !this.videoEl.ended && !this.inPip;
   }
 
   hideControls() {
@@ -1994,6 +2056,62 @@ export class PlaybackControls {
       clearTimeout(this.hideTimer);
       this.hideTimer = null;
     }
+  }
+
+  // the keyboard's media keys (play/pause, and on a VOD the skip keys) and Windows' media flyout, through the
+  // browser's Media Session. Settings > Player > Media keys turns them off: then the keys do nothing here,
+  // rather than the browser's own default of pausing the video (issue #5)
+  _setupMediaKeys() {
+    if (isAndroid || !navigator.mediaSession) return; // Android's media notification has its own (PlaybackService)
+    this._applyMediaKeys();
+    onSettingChange((id) => { if (id === "mediaKeys") this._applyMediaKeys(); });
+    // some keyboards' skip keys reach the page only as key presses, not through Windows' media controls
+    window.addEventListener("keydown", (e) => {
+      if (!String(e.key).startsWith("Media")) return;
+      const secs = e.key === "MediaTrackNext" || e.key === "MediaFastForward" ? 10
+        : e.key === "MediaTrackPrevious" || e.key === "MediaRewind" ? -10 : 0;
+      if (secs && getSetting("mediaKeys") !== false) this._mediaSkip(secs);
+    });
+  }
+
+  // one press can arrive both ways: the second within a moment is the same press
+  _mediaSkip(secs) {
+    if (!this.active || !this.isVod) return;
+    const now = performance.now();
+    if (now - (this._mediaSkipAt || 0) < 150) return;
+    this._mediaSkipAt = now;
+    this.seekRelative(secs);
+    this.showControls(); // so the jump shows on the seek bar
+  }
+
+  // again whenever isVod changes: the skip keys are only claimed on a VOD, so on a live stream Windows' media
+  // flyout shows its skip buttons greyed out
+  _applyMediaKeys() {
+    const ms = navigator.mediaSession;
+    if (isAndroid || !ms) return;
+    const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported here */ } };
+    const on = getSetting("mediaKeys") !== false;
+    const noop = () => {};
+    set("play", on ? () => { if (this.active) this.videoEl.play().catch(() => {}); } : noop);
+    set("pause", on ? () => { if (this.active) this.videoEl.pause(); } : noop);
+    set("stop", null);
+    // J/L's 10 s. a keyboard's skip keys send next/previous track; seekforward/backward is the rarer
+    // fast-forward and rewind pair
+    const skip = (secs) => (on && this.isVod ? () => this._mediaSkip(secs) : null);
+    set("previoustrack", skip(-10));
+    set("seekbackward", skip(-10));
+    set("nexttrack", skip(10));
+    set("seekforward", skip(10));
+  }
+
+  // what Windows' media flyout shows until the stream's title is known (channel-info-bar.js
+  // updateStreamInfoOverlay puts in the title and the streamer's name)
+  _setMediaTitle(channel) {
+    try {
+      if (navigator.mediaSession && typeof MediaMetadata === "function") {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: String(channel).startsWith("vod:") ? "Past broadcast" : String(channel || ""), artist: "Mosaic" });
+      }
+    } catch { /* best effort */ }
   }
 
   togglePause() {
@@ -2059,11 +2177,14 @@ export class PlaybackControls {
     }, 400);
   }
 
-  // volume is 0 to 130, matching the slider. HTMLMediaElement.volume only accepts 0..1, so values above 100 (the old mpv --volume-max=130 boost) clamp to 100, the web <video> has no equivalent of mpv's amplification past unity
+  // volume is 0 to 100, matching the slider. it used to run to 130 (the old mpv --volume-max=130 boost), but the
+  // web <video> can't amplify past 100, so the top quarter of the slider did nothing and scrolling up stopped
+  // at 100 three quarters of the way along (issue #5)
   setVolume(volume) {
     const clamped = Math.min(100, Math.max(0, volume));
+    volume = clamped;
     this.videoEl.volume = clamped / 100;
-    // mirror the raw (pre-clamp) value onto both sliders so the main and Document PiP volume UIs agree whichever was dragged, assigning .value doesn't re-fire 'input', so no feedback loop
+    // the same value onto both sliders so the main and Document PiP volume UIs agree whichever was dragged, assigning .value doesn't re-fire 'input', so no feedback loop
     this.volumeSlider.value = volume;
     if (this._pipEls) {
       this._pipEls.slider.value = volume;
@@ -2607,7 +2728,7 @@ export class PlaybackControls {
       if (this._liveDvr) {
         const behindLive = Math.max(0, duration - position);
         this.timeDisplay.textContent = behindLive < 5
-          ? "live"
+          ? "" // at the live edge the Live button says it; the readout only shows how far behind
           : `-${this.formatDuration(Math.round(behindLive))}`;
         this.liveBtn.classList.toggle("at-live-edge", behindLive < 5);
       } else {
@@ -2636,7 +2757,7 @@ export class PlaybackControls {
           : 1;
         this.seekBarFill.style.width = `${ratio * 100}%`;
         this.timeDisplay.textContent = behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS
-          ? "live"
+          ? "" // at the live edge the Live button says it; the readout only shows how far behind
           : `-${this.formatDuration(behindSeconds)}`;
         this.liveBtn.classList.toggle("at-live-edge", behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS);
       } else {
@@ -2649,7 +2770,7 @@ export class PlaybackControls {
         const ratio = duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 1;
         this.seekBarFill.style.width = `${ratio * 100}%`;
         this.timeDisplay.textContent = behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS
-          ? "live"
+          ? "" // at the live edge the Live button says it; the readout only shows how far behind
           : `-${this.formatDuration(behindSeconds)}`;
         this.liveBtn.classList.toggle("at-live-edge", behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS);
       }

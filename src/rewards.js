@@ -110,39 +110,21 @@ function openComposer(row, btn, { placeholder, cost, onSend }) {
   });
 }
 
-// why a claim didn't go through, in words (Twitch's reason comes from helix.rs claim_result)
-function claimMessage(err) {
-  const e = String(err || "");
-  if (/link|ACCOUNT|ELIGIB/i.test(e)) return "Twitch won't hand this over until your game account is linked.";
-  if (/window has closed|EXPIRED|ENDED/i.test(e)) return "The time to claim this has run out.";
-  if (/Not connected/i.test(e)) return "This needs the Twitch connection (Settings › Account).";
-  return `Couldn't claim: ${e.replace(/^Error:\s*/, "")}`;
-}
-// that message under the reward's line, with the link to connect the game account when there is one
-function claimNote(btn, text, link) {
-  const row = btn.closest(".rw-drop");
-  if (!row) return;
-  row.querySelector(".rw-claim-note")?.remove();
-  const note = document.createElement("div");
-  note.className = "rw-claim-note";
-  note.appendChild(document.createElement("span")).textContent = text;
-  if (link && /linked/.test(text)) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "rw-link-btn";
-    b.textContent = "Link account";
-    b.addEventListener("click", () => openUrl(link).catch(() => {}));
-    note.appendChild(b);
-  }
-  row.querySelector(".rw-drop-main")?.appendChild(note);
-}
-
 // one reward line in a drops card: picture, name, status on the right, progress bar under
+// what the last Claim press on a reward came to, by drop instance id: { text, error, link } (shown under the
+// reward, and kept through the panel's refreshes until the reward is gone)
+const claimNotes = new Map();
+
 function dropRow(d, status, pct, cls = "") {
   const img = d.image ? `<img class="rw-drop-img" src="${esc(d.image)}" alt="">` : `<span class="rw-drop-img"></span>`;
+  const note = d.drop_instance_id && claimNotes.get(d.drop_instance_id);
+  const noteHtml = note
+    ? `<div class="rw-claim-note${note.error ? " error" : ""}" role="status">${esc(note.text)}${note.link ? ` <button type="button" class="rw-link-btn" data-url="${esc(note.link)}">Link account</button>` : ""}</div>`
+    : "";
   return `<div class="rewards-drop rw-drop ${cls}">${img}<div class="rw-drop-main">
     <div class="rewards-drop-top"><span class="rewards-drop-name">${esc(d.name)}</span>${status}</div>
     <div class="rewards-bar"><div class="rewards-bar-fill${d.claimed ? " done" : ""}" style="width:${pct}%"></div></div>
+    ${noteHtml}
   </div></div>`;
 }
 
@@ -245,7 +227,11 @@ function header(modal, title) {
 }
 
 async function render(body, channelLogin, channelId, flash) {
-  body.innerHTML = `<div class="chat-filter-intro"><span class="track-id-spinner"></span> Loading…</div>`;
+  // the first load shows a spinner; a refresh (after a claim, a redeem, hiding a campaign) keeps what's on screen
+  // until the new content is ready, then swaps it in place at the same scroll position, instead of blanking the
+  // panel to "Loading…" and back (the flash)
+  const refreshing = !!body.querySelector(".rw-cols");
+  if (!refreshing) body.innerHTML = `<div class="chat-filter-intro"><span class="track-id-spinner"></span> Loading…</div>`;
   // each part loads on its own: one that fails (a channel's points, say) shows a note in its place
   // instead of blanking the whole panel
   const settled = await Promise.allSettled([
@@ -342,7 +328,7 @@ async function render(body, channelLogin, channelId, flash) {
       const next = left.filter((d) => !d.claimable).sort((a, b) => (a.required - a.current) - (b.required - b.current))[0];
       const done = all.filter((d) => d.claimed).length;
       const meta = [c.campaign, fmtEnds(c.end)].filter(Boolean).map(esc).join(" · ");
-      html += `<div class="rewards-campaign rw-camp${earn ? " earning" : ""}">
+      html += `<div class="rewards-campaign rw-camp${earn ? " earning" : ""}" data-cid="${esc(c.id)}">
         <div class="rw-camp-head">
           ${c.box_art ? `<img class="rw-camp-art" src="${esc(boxArt(c.box_art))}" alt="">` : `<span class="rw-camp-art"></span>`}
           <div class="rw-camp-info">
@@ -352,19 +338,12 @@ async function render(body, channelLogin, channelId, flash) {
           <span class="rw-camp-count" title="Rewards claimed">${done}/${all.length}</span>
           <button class="rewards-drop-hide" data-cid="${esc(c.id)}" title="Hide these drops">×</button>
         </div>`;
-      // Twitch won't hand over this campaign's rewards until your account with the game's maker is linked:
-      // say so, with the link, instead of a Claim button that can't work
-      const unlinked = c.connected === false;
-      if (unlinked) {
-        html += `<div class="rw-link-note"><span>Link your ${esc(c.game || "game")} account to get these drops.</span>${
-          c.link_url ? `<button type="button" class="rw-link-btn" data-url="${esc(c.link_url)}">Link account</button>` : ""}</div>`;
+      // most rewards only reach you with the game account linked; Twitch says when it isn't
+      if (c.connected === false && c.link_url) {
+        html += `<div class="rw-unlinked">Your ${esc(c.game || "game")} account isn't linked, so these rewards can't be claimed yet. <button type="button" class="rw-link-btn" data-url="${esc(c.link_url)}">Link account</button></div>`;
       }
       // rewards ready to claim come first, each with its own button
-      for (const d of ready) {
-        html += dropRow(d, unlinked && c.link_url
-          ? `<button class="rw-link-btn rw-link-claim" data-url="${esc(c.link_url)}">Link to claim</button>`
-          : `<button class="rewards-claim" data-id="${esc(d.drop_instance_id)}" data-link="${esc(c.link_url || "")}">Claim</button>`, 100);
-      }
+      for (const d of ready) html += dropRow(d, `<button class="rewards-claim" data-id="${esc(d.drop_instance_id)}" data-cid="${esc(c.id)}">Claim</button>`, 100);
       if (next) {
         const pct = next.required > 0 ? Math.min(100, Math.round((next.current / next.required) * 100)) : 0;
         html += dropRow(next, `<span class="rw-left">${fmtLeft(next.required - next.current)} left</span>`, pct, "rw-next");
@@ -399,16 +378,32 @@ async function render(body, channelLogin, channelId, flash) {
     }
   }
   html += `</div></div>`; // .rw-col-drops, .rw-cols
+  // claim notes for rewards that are no longer listed (claimed, expired) aren't needed any more
+  const listed = new Set(drops.flatMap((c) => (c.drops || []).map((d) => d.drop_instance_id)).filter(Boolean));
+  for (const id of [...claimNotes.keys()]) if (!listed.has(id)) claimNotes.delete(id);
+  const scrollers = [body, ...body.querySelectorAll(".rw-col, .rw-cols")];
+  const kept = scrollers.map((el) => [el.className, el.scrollTop]);
+  const openMore = [...body.querySelectorAll(".rw-more-btn[aria-expanded=\"true\"]")].map((b) => b.closest(".rw-camp")?.dataset.cid);
   body.innerHTML = html;
+  if (refreshing) {
+    for (const [cls, top] of kept) {
+      const el = cls === body.className ? body : body.querySelector(`.${cls.trim().split(/\s+/).join(".")}`);
+      if (el) el.scrollTop = top;
+    }
+  }
   body.querySelector(".rewards-drops-hub")?.addEventListener("click", () => { close(); openDropsHub(); });
   body.querySelectorAll(".rw-more-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const list = btn.previousElementSibling;
-      const open = btn.getAttribute("aria-expanded") !== "true";
-      list.hidden = !open;
+    const toggle = (open) => {
+      btn.previousElementSibling.hidden = !open;
       btn.setAttribute("aria-expanded", String(open));
       btn.querySelector(".rw-more-label").textContent = open ? "Show less" : btn.dataset.more;
-    });
+    };
+    btn.addEventListener("click", () => toggle(btn.getAttribute("aria-expanded") !== "true"));
+    // a refresh keeps a card's extra rewards open if they were
+    if (refreshing && openMore.includes(btn.closest(".rw-camp")?.dataset.cid)) toggle(true);
+  });
+  body.querySelectorAll(".rw-link-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openUrl(btn.dataset.url).catch(() => {}));
   });
 
   if (flash) {
@@ -526,26 +521,39 @@ async function render(body, channelLogin, channelId, flash) {
       btn.textContent = btn.textContent.replace(open ? "hide" : "show", open ? "show" : "hide");
     });
   });
-  body.querySelectorAll(".rw-link-btn").forEach((btn) => {
-    btn.addEventListener("click", () => openUrl(btn.getAttribute("data-url")).catch(() => {}));
-  });
   body.querySelectorAll(".rewards-claim:not(.rewards-share)").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-id");
-      const link = btn.getAttribute("data-link") || "";
+      const camp = drops.find((c) => c.id === btn.getAttribute("data-cid"));
+      const game = camp?.game || "game";
+      // not linked: Twitch can't hand the reward over, so say so instead of pressing on
+      if (camp && camp.connected === false) {
+        // the campaign's own note right above has the Link account button, so this one doesn't repeat it
+        claimNotes.set(id, { text: `Link your ${game} account first, then claim.`, error: true, link: "" });
+        await render(body, channelLogin, channelId);
+        return;
+      }
       btn.disabled = true;
       btn.textContent = "Claiming…";
       try {
         await invoke("claim_drop", { dropInstanceId: id });
+        claimNotes.delete(id);
         await render(body, channelLogin, channelId);
-        // Twitch said yes but still lists it as ready: say so rather than showing the same Claim again
-        const again = body.querySelector(`.rewards-claim[data-id="${CSS.escape(id)}"]`);
-        if (again) claimNote(again, "Twitch accepted the claim but still shows it as ready. It can take a minute; if it stays, check that your game account is linked.", link);
+        // Twitch said yes, but the reward is still waiting: it wasn't actually handed over. the usual reason is
+        // an unlinked game account
+        if (body.querySelector(`.rewards-claim[data-id="${CSS.escape(id)}"]`)) {
+          claimNotes.set(id, {
+            text: `Twitch didn't hand this over. Linking your ${game} account usually fixes it.`,
+            error: true,
+            link: camp?.link_url || "",
+          });
+          await render(body, channelLogin, channelId);
+        }
       } catch (err) {
-        btn.disabled = false;
-        btn.textContent = "Retry";
-        btn.title = `Couldn't claim: ${String(err)}`;
-        claimNote(btn, claimMessage(err), link);
+        // Twitch's reason (the claim window closed, not eligible...), shown under the reward
+        const msg = String(err).replace(/^Error:\s*/, "");
+        claimNotes.set(id, { text: `Couldn't claim: ${msg}`, error: true, link: /link/i.test(msg) ? (camp?.link_url || "") : "" });
+        await render(body, channelLogin, channelId);
       }
     });
   });

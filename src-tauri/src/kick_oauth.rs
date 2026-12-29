@@ -255,13 +255,24 @@ pub async fn start_kick_oauth_login(app: AppHandle) -> Result<(), String> {
             return Err(format!("Another program is using port {REDIRECT_PORT}, which Mosaic's Kick login needs. Close it and try again."));
         }
     };
+    // the redirect says "localhost", which a browser may reach over IPv6 ([::1]) first. listen there too, so the
+    // code can't land at another program sitting on [::1]:17544 while Mosaic waits on 127.0.0.1 only (the
+    // Twitch login does the same, oauth.rs). taken by someone else: stop. no IPv6 on this computer: fine
+    let listener_v6 = match TcpListener::bind(format!("[::1]:{REDIRECT_PORT}")).await {
+        Ok(l) => Some(l),
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return Err(format!("Another program is using port {REDIRECT_PORT}, which Mosaic's Kick login needs. Close it and try again."));
+        }
+        Err(_) => None,
+    };
     KICK_SERVER_RUNNING.store(true, std::sync::atomic::Ordering::SeqCst);
 
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let _ = tokio::time::timeout(
             std::time::Duration::from_secs(300),
-            run_redirect_server(listener, app2),
+            run_redirect_server(listener, listener_v6, app2),
         )
         .await;
         KICK_SERVER_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -296,10 +307,20 @@ fn pending_state_is(state: Option<&str>) -> bool {
     matches!((guard.as_ref(), state), (Some(p), Some(s)) if p.state == s)
 }
 
-async fn run_redirect_server(listener: TcpListener, app: AppHandle) {
+async fn run_redirect_server(listener: TcpListener, listener_v6: Option<TcpListener>, app: AppHandle) {
     // only one meaningful request: the browser hitting the redirect URI with ?code&state. loop so a stray favicon/preflight before it doesn't end the server early
     loop {
-        let Ok((mut socket, _)) = listener.accept().await else {
+        // whichever address the browser came in on (127.0.0.1, or [::1] when there is one)
+        let accepted = tokio::select! {
+            r = listener.accept() => r,
+            r = async {
+                match &listener_v6 {
+                    Some(l) => l.accept().await,
+                    None => std::future::pending().await,
+                }
+            } => r,
+        };
+        let Ok((mut socket, _)) = accepted else {
             break;
         };
         let mut buf = vec![0u8; 8192];

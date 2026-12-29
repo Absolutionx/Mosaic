@@ -71,6 +71,7 @@ pub async fn run(
                                 eprintln!(
                                     "[seventv-events] no heartbeat after {missed_heartbeats} intervals, reconnecting"
                                 );
+                                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                                 continue 'reconnect;
                             }
                             continue;
@@ -88,7 +89,9 @@ pub async fn run(
                             match env.op {
                                 OP_HELLO => {
                                     if let Some(ms) = env.d.get("heartbeat_interval").and_then(|v| v.as_u64()) {
-                                        heartbeat_interval_ms = ms;
+                                        // kept to a sane range: 0 would time out every read at once and spin
+                                        // through reconnects
+                                        heartbeat_interval_ms = ms.clamp(5_000, 120_000);
                                     }
                                     let sub = json!({
                                         "op": OP_SUBSCRIBE,
@@ -117,6 +120,8 @@ pub async fn run(
                                 OP_RECONNECT => {
                                     eprintln!("[seventv-events] server requested reconnect");
                                     let _ = write.send(Message::Close(None)).await;
+                                    // a short pause, so a server repeating this can't keep the app reconnecting
+                                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                                     continue 'reconnect;
                                 }
                                 OP_ACK => {

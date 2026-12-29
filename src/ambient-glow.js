@@ -114,7 +114,7 @@ function place() {
 
 // Home / Browse / the VOD page cover the column while open
 function inOtherPage() {
-  return ["home-feed", "browse-page", "vods-page"].some((id) => {
+  return ["home-feed", "browse-page", "vods-page", "videos-page"].some((id) => {
     const p = document.getElementById(id);
     return p && p.style.display !== "none" && p.getClientRects().length > 0;
   });
