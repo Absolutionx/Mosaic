@@ -3,6 +3,24 @@
 //   kind: "new" | "improved" | "fixed"   title: a few words   desc: one or two plain sentences
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
+  // Android's own entry: the phone app went from 1.8.6 straight to 1.16.0, and this lists what a phone has of the
+  // desktop's versions between them
+  {
+    version: "1.16.0",
+    items: [
+      { kind: "new", top: true, title: "Your mentions", desc: "Mentions in the chat's ⋮ menu lists the messages that mention you, and a red dot on ⋮ tells you there's a new one. Tap one to jump to it, or clear them. You can hide it in Settings › Chat." },
+      { kind: "new", title: "Language, sorting and Load more in Top", desc: "Show only streams in the languages you pick, sort a category by viewers or by who started last, and load more until you've seen every live channel." },
+      { kind: "new", title: "Find a past broadcast", desc: "A channel's videos have a filter box for the title or game, and Load more goes through the whole archive." },
+      { kind: "new", title: "Sleep timer", desc: "In the player's options, stop playback after a while. The volume fades out gently first." },
+      { kind: "improved", title: "Drops and linked accounts", desc: "Both drops pages tell you when a game account isn't linked and give you a button to link it." },
+      { kind: "improved", title: "Safer link previews", desc: "Tapping a link in chat only loads a preview from well-known sites, so a stranger's link can't see your IP address. You can change this in Settings › Chat." },
+      { kind: "improved", title: "Loading thumbnails", desc: "Pictures shimmer while they load instead of showing blank boxes." },
+      { kind: "improved", title: "Security improvements", desc: "Saved logins and whispers can only be read by Mosaic, shared themes and backups can't load anything from outside Mosaic, and nothing can send the app to another website." },
+      { kind: "fixed", title: "Drops shown as claimed", desc: "A drop Twitch didn't hand over no longer says Claimed. You see that it didn't go through instead." },
+      { kind: "fixed", title: "Points & Drops flicker", desc: "Claiming or redeeming no longer blanks the window while it refreshes." },
+      { kind: "fixed", title: "Prime Video and other protected streams", desc: "Instead of a confusing error, Mosaic explains that the stream is protected and offers to open it on twitch.tv." },
+    ],
+  },
   {
     version: "1.8.6",
     items: [
