@@ -3,14 +3,21 @@
 # The runner already has what Android builds need: Java 17, the Android SDK and the NDK. This adds Rust's
 # Android target, generates the Android project (`tauri android init`), builds a release APK and signs it.
 #
+# Two jobs, as in release-windows.yml: "build" runs the build scripts of every Rust crate and npm package Mosaic
+# uses and never sees the signing key; "sign" runs none of them, signs the APK, and attaches it to the release.
+#
 # SIGNING: Android only installs signed APKs, and an update only installs over the old one when both carry the
-# SAME key. Set these repository secrets once (Settings > Secrets and variables > Actions) so every build is
-# signed with your key:
-#   ANDROID_KEYSTORE            base64 of your .jks keystore file
-#   ANDROID_KEYSTORE_PASSWORD   its password (the key's password must be the same)
-#   ANDROID_KEY_ALIAS           the key's alias inside it
+# SAME key. Set these two secrets once, in Settings > Environments > "android" (its deployment branches: android):
+#   ANDROID_KEYSTORE            base64 of the keystore (.pfx/.p12 or .jks)
+#   ANDROID_KEYSTORE_PASSWORD   its password
+# KEEP A BACKUP OF BOTH: with the key lost, everyone has to uninstall before they can update again.
 # Without them the APK is signed with a throwaway key made for that one run: fine to try it out, but the next
 # build won't install over it (uninstall first). The artifact name says which it is.
+#
+# RELEASING: push the android branch with the version (tauri.conf.json) of a release that's already published.
+# A build signed with your key is attached to that release, vX.Y.Z, once: an APK that's already there is never
+# replaced. The app looks for it there and offers the update (src/phone-update.js). If the release wasn't out
+# yet, run this again from the Actions tab once it is (Re-run all jobs).
 
 name: Build Android
 
@@ -18,26 +25,23 @@ on:
   # Every push to the android branch while the port is being built, and by hand from the Actions tab
   push:
     branches: [android]
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Also attach the APK to this release (e.g. v1.9.0). Leave empty to skip."
-        required: false
-        default: ""
+  workflow_dispatch: {}
 
-permissions:
-  contents: read
+# nothing by default; each job asks for only what it needs
+permissions: {}
 
 jobs:
   build-android:
     name: Android (arm64)
     runs-on: ubuntu-latest
     permissions:
-      contents: write  # only used by the optional "attach to release" step
+      contents: read
 
     steps:
       - name: Check out the code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false  # no GitHub token left in .git/config for the build to find
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
@@ -392,35 +396,75 @@ jobs:
         env:
           KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
 
+      - name: Name the APK
+        id: apk
+        run: |
+          unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -n1)
+          if [ -z "$unsigned" ]; then echo "::error::no unsigned APK found"; find src-tauri/gen/android/app/build/outputs -name '*.apk'; exit 1; fi
+          echo "Built: $unsigned"
+          cp "$unsigned" unsigned.apk
+          echo "version=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the APK for the sign job
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: unsigned-apk
+          path: unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true  # so a re-run can replace it
+
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
+
+  sign:
+    name: Sign and publish
+    needs: build-android
+    runs-on: ubuntu-latest
+    environment: android
+    permissions:
+      contents: write  # attach the APK to the release
+    steps:
+      - name: Get the APK
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53  # v6.0.0
+        with:
+          name: unsigned-apk
+
+      # the key's alias is read from the keystore itself, so there's no third secret to get wrong
       - name: Sign the APK
         id: sign
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VERSION: ${{ needs.build-android.outputs.version }}
         run: |
           set -euo pipefail
-          unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -n1)
-          if [ -z "$unsigned" ]; then echo "::error::no unsigned APK found"; find src-tauri/gen/android/app/build/outputs -name '*.apk'; exit 1; fi
-          echo "Built: $unsigned"
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH" JAVA_HOME="$JAVA_HOME_17_X64"
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)"
+          ks="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$ks"' EXIT
           if [ -n "${KEYSTORE_B64:-}" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            if [ -z "${KEYSTORE_PASSWORD:-}" ]; then echo "::error::ANDROID_KEYSTORE is set but ANDROID_KEYSTORE_PASSWORD isn't"; exit 1; fi
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$ks"
             kind=signed
           else
             echo "::warning::No ANDROID_KEYSTORE secret: signing with a throwaway key. The next build won't install over this one."
-            KEYSTORE_PASSWORD=throwaway-$GITHUB_RUN_ID; KEY_ALIAS=mosaic
-            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
-              -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" -dname "CN=Mosaic test build"
+            export KEYSTORE_PASSWORD="throwaway-$GITHUB_RUN_ID"
+            keytool -genkeypair -keystore "$ks" -alias mosaic -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD -dname "CN=Mosaic test build"
             kind=test-signed
           fi
-          version=$(node -p "require('./package.json').version")
-          out="Mosaic-$version-android-arm64.apk"
-          "$tools/zipalign" -f -p 4 "$unsigned" aligned.apk
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" \
+          if ! keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD > list.txt 2>&1; then
+            echo "::error::Couldn't open the keystore. Check that both secrets were pasted whole."; exit 1
+          fi
+          alias=$(grep -m1 'PrivateKeyEntry' list.txt | sed -E 's/, [^,]+ [0-9]+, [0-9]{4}, PrivateKeyEntry.*$//')
+          rm -f list.txt
+          if [ -z "$alias" ]; then echo "::error::The keystore has no private key in it"; exit 1; fi
+          out="Mosaic-$VERSION-android-arm64.apk"
+          "$tools/zipalign" -f -p 4 unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$alias" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out "$out" aligned.apk
           "$tools/apksigner" verify --print-certs "$out"
-          rm -f "$RUNNER_TEMP/release.jks" aligned.apk
           echo "apk=$out" >> "$GITHUB_OUTPUT"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
 
@@ -430,10 +474,25 @@ jobs:
           name: Mosaic-android-arm64-${{ steps.sign.outputs.kind }}
           path: ${{ steps.sign.outputs.apk }}
           if-no-files-found: error
+          overwrite: true
 
       - name: Attach the APK to the release
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && steps.sign.outputs.kind == 'signed'
+        if: steps.sign.outputs.kind == 'signed' && github.ref == 'refs/heads/android'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag }}
-        run: gh release upload "$TAG" "${{ steps.sign.outputs.apk }}" --clobber
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.build-android.outputs.version }}
+          APK: ${{ steps.sign.outputs.apk }}
+        run: |
+          set -euo pipefail
+          if ! info=$(gh release view "$TAG" --json isDraft,assets); then
+            echo "::warning::There's no release $TAG to attach the APK to. Re-run this once it's published."; exit 0
+          fi
+          if [ "$(jq -r .isDraft <<< "$info")" = "true" ]; then
+            echo "::warning::$TAG is still a draft. Re-run this once it's published."; exit 0
+          fi
+          if jq -e --arg n "$APK" '.assets[] | select(.name == $n)' <<< "$info" > /dev/null; then
+            echo "::notice::$TAG already has $APK; leaving it as it is. Raise the version to release a new one."; exit 0
+          fi
+          gh release upload "$TAG" "$APK"
+          echo "Attached $APK to $TAG" >> "$GITHUB_STEP_SUMMARY"
