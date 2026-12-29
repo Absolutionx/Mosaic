@@ -50,6 +50,8 @@ const SECTIONS = [
       run: () => { setSetting("chatOverlayRect", null); return "Reset"; } },
     { kind: "group", title: "Highlights" },
     { kind: "toggle", id: "highlightMentions", title: "Highlight my name", desc: "Messages that mention you stand out." },
+    { kind: "segmented", id: "mentionsButton", title: "Mentions button", desc: "The @ button by the chat header counts the messages that mention you, and lists them.",
+      options: [{ value: "always", label: "Always" }, { value: "mentioned", label: "When mentioned" }, { value: "hidden", label: "Hidden" }] },
     { kind: "text", id: "highlightKeywords", title: "Highlight keywords", desc: "Also highlight these words (comma-separated).", placeholder: "e.g. drops, giveaway" },
     { kind: "toggle", id: "highlightSound", title: "Sound on highlight", desc: "A soft chime when a highlighted message arrives." },
     { kind: "toggle", id: "firstChatterGlow", title: "First-time chatter glow", desc: "A soft glow on someone's first message in the channel." },

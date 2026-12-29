@@ -14,6 +14,7 @@ import { chatEmotePickerMixin } from "./chat/chat-emote-picker.js";
 import { chatVodReplayMixin } from "./chat/chat-vod-replay.js";
 import { chatBadgesMixin } from "./chat/chat-badges.js";
 import { chatAutomodMixin } from "./chat/chat-automod.js";
+import { chatMentionsMixin } from "./chat/chat-mentions.js";
 import { chatUserCardMixin } from "./chat/chat-usercard.js";
 import { chatModActionsMixin } from "./chat/chat-mod-actions.js";
 import { chatLinkPreviewMixin } from "./chat/chat-link-preview.js";
@@ -97,6 +98,7 @@ function observeArtFit(outer, inner) {
 export class TwitchChat {
   constructor({ container, statusEl, inputEl, sendBtn, emoteBtn, emotePickerMenu, inputBadge, jumpToLatestBtn, jumpToLatestCount } = {}) {
     this.container = container;
+    this._mentionsInit(); // the header's Mentions button (chat-mentions.js)
     this.statusEl = statusEl;
     this.inputEl = inputEl;
     this._watchInputRow();
@@ -798,6 +800,7 @@ export class TwitchChat {
     this._messageHistoryByUserId = new Map();
     this._closeUserCard();
     this.container.innerHTML = "";
+    this._resetMentions(); // this channel's mentions start from nothing (chat-mentions.js)
     this.newMessageCountWhileScrolledUp = 0;
     if (this.jumpToLatestBtn) this.jumpToLatestBtn.classList.remove("visible");
 
@@ -905,6 +908,7 @@ export class TwitchChat {
   // fresh window doesn't show the previous channel's stale messages. Safe to call anytime.
   clearChatMessages() {
     if (this.container) this.container.innerHTML = "";
+    this._resetMentions();
     if (this._msgStore) this._msgStore.clear();
     this.userScrolledUp = false;
     this.newMessageCountWhileScrolledUp = 0;
@@ -951,6 +955,7 @@ export class TwitchChat {
     this._kickSubscriberBadges = Array.isArray(subscriberBadges) ? subscriberBadges : [];
     // the lines in the pane ("Connecting to chat...", emote notices) belong to the torn-down Twitch connection, not the Kick chat starting
     this.container.innerHTML = "";
+    this._resetMentions();
     // own-identity leftovers from the Twitch session: USERSTATE's badge tag renders next to the input and on local echoes. it's Twitch state with no Kick equivalent and nothing on a Kick connection overwrites it, so without this your Twitch badges followed you into Kick chat
     this._ownBadgesTag = null;
     this._renderInputBadges(null);
@@ -2334,6 +2339,11 @@ export class TwitchChat {
       threadRootId: replyThreadParentMsgId || replyParentMsgId || null,
     };
 
+    // a message that mentions you (your name, a reply to you, or a highlight keyword): counted on the header's
+    // Mentions pill until you've seen it (chat-mentions.js)
+    if (!isOwnMsg && (line.classList.contains("is-mention") || line.classList.contains("chat-mention"))) {
+      this._trackMention(line, username, message);
+    }
     this.container.appendChild(line);
     this.trimAndScroll();
   }
@@ -2797,7 +2807,7 @@ export class TwitchChat {
 }
 
 // mixed in here rather than inline to keep this file manageable. all run with the same `this` as everything above; no behavioral difference from one giant class body
-Object.assign(TwitchChat.prototype, chatEmotesMixin, chatEmotePickerMixin, chatVodReplayMixin, chatBadgesMixin, chatAutomodMixin, chatUserCardMixin, chatModActionsMixin, chatLinkPreviewMixin, chatAutocompleteMixin, chatEventsMixin, chatLiveEventsMixin, chatBadgePickerMixin);
+Object.assign(TwitchChat.prototype, chatEmotesMixin, chatEmotePickerMixin, chatVodReplayMixin, chatBadgesMixin, chatAutomodMixin, chatUserCardMixin, chatModActionsMixin, chatLinkPreviewMixin, chatAutocompleteMixin, chatEventsMixin, chatLiveEventsMixin, chatBadgePickerMixin, chatMentionsMixin);
 
 // compact number formatter for prediction point/vote totals (12500 -> "12.5K")
 function fmtCount(n) {

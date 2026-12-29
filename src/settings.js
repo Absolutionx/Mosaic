@@ -32,6 +32,7 @@ export const DEFAULTS = {
   hypeTrainNotify: false,    // desktop notification when a followed channel starts a hype train
   ambientGlow: "off",        // "off" | "subtle" | "normal" | "strong": glow around the video from its colors
   pinnedBanner: true,
+  mentionsButton: "always",  // the "@ 3" Mentions pill in the chat header: "always" | "mentioned" (only once someone mentions you) | "hidden" (chat/chat-mentions.js)
   highlightMentions: true,   // messages that mention you (or a keyword) get highlighted
   highlightKeywords: "",     // comma-separated extra words to highlight
   highlightSound: false,     // chime on a highlighted message

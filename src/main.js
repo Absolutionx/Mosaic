@@ -168,6 +168,9 @@ const chat = new TwitchChat({
   inputEl: chatInput,
   sendBtn: chatSendBtn,
 });
+// dev builds only (Vite drops this from releases): lets the DevTools console fake chat messages for testing,
+// e.g. a mention from someone else: __mosaicChat.renderMessage("friend", "#5ab0ff", "hi @you", "", 0, null, null, null, "t1", "1")
+if (import.meta.env.DEV) window.__mosaicChat = chat;
 // the AutoMod toggle button lives in static HTML, so its click handler is wired here; chat.js still owns its visibility/count badge
 const automodToggleBtn = document.getElementById("automod-toggle-btn");
 automodToggleBtn?.addEventListener("click", () => chat.toggleAutomodPanel());

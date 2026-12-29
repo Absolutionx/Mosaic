@@ -412,6 +412,7 @@
         -->
         <button id="chat-expand-strip" class="chat-expand-strip" title="Expand chat">
           <svg viewBox="0 0 24 24" width="14" height="14"><path d="M15 19l-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="chat-expand-mentions" class="chat-expand-mentions" style="display:none" title="New mentions"></span>
         </button>
         <div class="chat-header">
           <div class="chat-header-left">
@@ -421,6 +422,10 @@
             Chat
             <button id="automod-toggle-btn" class="automod-toggle-btn" style="display:none" title="AutoMod queue">
               AutoMod <span id="automod-queue-count" class="automod-queue-count"></span>
+            </button>
+            <!-- new mentions of you; click for the list (chat/chat-mentions.js) -->
+            <button id="mention-pill" class="mention-pill" style="display:none" title="Your mentions" aria-haspopup="dialog">
+              @ <span id="mention-pill-count" class="mention-pill-count"></span>
             </button>
           </div>
           <span id="chat-status" class="chat-status">connecting…</span>
