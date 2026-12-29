@@ -3,6 +3,12 @@
 //   kind: "new" | "improved" | "fixed"   title: a few words   desc: one or two plain sentences
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
+  {
+    version: "1.16.1",
+    items: [
+      { kind: "improved", title: "First update from the phone", desc: "If you're reading this, the Update button works. This version is only here to try it out, so nothing else has changed." },
+    ],
+  },
   // Android's own entry: the phone app went from 1.8.6 straight to 1.16.0, and this lists what a phone has of the
   // desktop's versions between them
   {
