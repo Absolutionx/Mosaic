@@ -1,6 +1,13 @@
 import { showAppToast } from "./app-toast.js";
 import { parseChannelInput } from "./channel-input.js";
 import "./titlebar.js";
+// card thumbnails (Home, Browse, Videos, a channel's videos) shimmer until their picture arrives (styles.css,
+// .home-grid-thumb:not(.loaded)); load and error don't bubble, so one listener catches them on the way down
+for (const ev of ["load", "error"]) {
+  document.addEventListener(ev, (e) => {
+    if (e.target instanceof HTMLImageElement && e.target.classList.contains("home-grid-thumb")) e.target.classList.add("loaded");
+  }, true);
+}
 import { invoke } from "@tauri-apps/api/core";
 import { initStreamlinkUpdate } from "./streamlink-update.js";
 import { listen } from "@tauri-apps/api/event";

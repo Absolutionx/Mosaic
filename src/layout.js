@@ -53,6 +53,16 @@ function syncPageChat() {
   appEl.classList.toggle("chat-page-hidden", hide);
 }
 onSessionViewChange(syncPageChat);
+
+// the page tabs light up only while that page is on screen: with the stream (or a channel) filling the window,
+// none of them is where you are
+function syncNavTabs() {
+  const page = session.pageVisible ? session.lastActivePage : null;
+  homeTab.classList.toggle("nav-tab-active", page === "home");
+  browseTab.classList.toggle("nav-tab-active", page === "browse");
+  videosTab?.classList.toggle("nav-tab-active", page === "videos");
+}
+onSessionViewChange(syncNavTabs);
 onSettingChange((id) => { if (id === "chatOnPages") syncPageChat(); });
 queueMicrotask(syncPageChat);
 
@@ -141,9 +151,11 @@ export function switchPage(page) {
   }
   session.lastActivePage = page;
   session.pageVisible = true;
-  homeTab.classList.toggle("nav-tab-active", page === "home");
-  browseTab.classList.toggle("nav-tab-active", page === "browse");
-  videosTab?.classList.toggle("nav-tab-active", page === "videos");
+  syncNavTabs();
+  // nothing playing: the channel box shouldn't keep the last channel you opened (an offline one, say) once
+  // you've moved on to a page. left alone while you're typing in it
+  const box = document.getElementById("channel-input");
+  if (box && !session.playing && document.activeElement !== box) box.value = "";
   // theater mode collapses the sidebar for video width, pointless once Home/Browse covers
   // the video (it just cuts off the channel list). only worth it while playing
   if (session.playing) setTheaterMode(false);

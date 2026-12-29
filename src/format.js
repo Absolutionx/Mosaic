@@ -99,3 +99,12 @@ export function fmtNum(n) {
   _numFormat ??= new Intl.NumberFormat();
   return _numFormat.format(Number(n));
 }
+
+// how long a stream has been live, short: "4h 13m", "38m". empty when the start time is unknown
+export function liveForShort(startedAt) {
+  const t = Date.parse(startedAt);
+  if (!t) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h}h ${m}m` : `${m}m`;
+}

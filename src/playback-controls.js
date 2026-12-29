@@ -1000,7 +1000,7 @@ export class PlaybackControls {
     this._liveDvr = null;
     this.liveDvrStreamStartedAt = null;
     this.liveBtn.style.display = "";
-    this.timeDisplay.textContent = "live";
+    this.timeDisplay.textContent = ""; // the Live button says it
     this.liveBtn.classList.remove("at-live-edge");
     this.lastKnownPosition = 0;
     this.lastKnownDuration = 0;
@@ -2674,7 +2674,7 @@ export class PlaybackControls {
       if (this._liveDvr) {
         const behindLive = Math.max(0, duration - position);
         this.timeDisplay.textContent = behindLive < 5
-          ? "live"
+          ? "" // at the live edge the Live button says it; the readout only shows how far behind
           : `-${this.formatDuration(Math.round(behindLive))}`;
         this.liveBtn.classList.toggle("at-live-edge", behindLive < 5);
       } else {
@@ -2703,7 +2703,7 @@ export class PlaybackControls {
           : 1;
         this.seekBarFill.style.width = `${ratio * 100}%`;
         this.timeDisplay.textContent = behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS
-          ? "live"
+          ? "" // at the live edge the Live button says it; the readout only shows how far behind
           : `-${this.formatDuration(behindSeconds)}`;
         this.liveBtn.classList.toggle("at-live-edge", behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS);
       } else {
@@ -2716,7 +2716,7 @@ export class PlaybackControls {
         const ratio = duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 1;
         this.seekBarFill.style.width = `${ratio * 100}%`;
         this.timeDisplay.textContent = behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS
-          ? "live"
+          ? "" // at the live edge the Live button says it; the readout only shows how far behind
           : `-${this.formatDuration(behindSeconds)}`;
         this.liveBtn.classList.toggle("at-live-edge", behindSeconds < LIVE_EDGE_THRESHOLD_SECONDS);
       }

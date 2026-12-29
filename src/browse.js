@@ -1,4 +1,4 @@
-import { smallAvatar } from "./format.js";
+import { smallAvatar, liveForShort } from "./format.js";
 import { sizeThumb } from "./thumb-size.js";
 import { themedSelect } from "./themed-select.js";
 // browse/directory page (twitch.tv/directory-style): pills, a Categories/Live switcher,
@@ -6,7 +6,7 @@ import { themedSelect } from "./themed-select.js";
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
-import { streamHasDropsEnabled } from "./drops.js";
+import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { attachLivePreview } from "./live-preview.js";
 import { browseLanguages, inBrowseLanguages, languageFilterButton } from "./language-filter.js";
@@ -976,7 +976,9 @@ export class BrowsePage {
 
     const viewers = document.createElement("span");
     viewers.className = "home-grid-viewers";
-    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers`;
+    // and how long it's been live
+    const upFor = liveForShort(s.started_at);
+    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers${upFor ? ` · ${upFor}` : ""}`;
     thumbWrap.appendChild(viewers);
 
     card.appendChild(thumbWrap);
@@ -1012,7 +1014,7 @@ export class BrowsePage {
 
     const tags = document.createElement("div");
     tags.className = "home-card-tags";
-    for (const t of (s.tags || []).slice(0, 3)) {
+    for (const t of tagsWithoutDrops(s).slice(0, 3)) {
       const tag = document.createElement("span");
       tag.className = "home-card-tag";
       tag.textContent = t;

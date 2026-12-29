@@ -1458,6 +1458,8 @@ header #login-btn.logged-in { border-radius: 7px; }
   min-width: 28px;
   text-align: center;
 }
+/* blank at the live edge (the Live button says it): no empty gap. catching up keeps its rate readout */
+.time-display:empty:not(.catching-up) { display: none; }
 .live-btn {
   border: 1px solid var(--m-border);
   font-size: 11px;
@@ -3024,9 +3026,15 @@ body.kick-mode .sidebar-channel-name {
 }
 .home-grid-title {
   font-weight: 600;
-  white-space: nowrap;
+  /* two lines before the ellipsis (one cut most titles off after a few words); the full one is the tooltip */
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 .home-grid-name {
   font-size: 13px;
@@ -11674,3 +11682,30 @@ body.no-stream-info-overlay .mv-tile-top { display: none; }
 }
 .drops-unlinked-note .drops-link-btn:hover { background: rgba(235, 87, 87, 0.12); border-color: rgba(235, 87, 87, 0.85); }
 .drops-reward-status.error { color: #ff9c9c; }
+/* card thumbnails shimmer while their picture loads (main.js marks them .loaded), instead of sitting as blank
+   boxes that look broken */
+.home-grid-thumb:not(.loaded):not(.no-thumb) {
+  background: linear-gradient(90deg, #1b2029 25%, #262d38 50%, #1b2029 75%);
+  background-size: 200% 100%;
+  animation: chat-clip-shimmer 1.3s ease-in-out infinite;
+}
+/* minimized: a small pill with the channel's name and its buttons; the stream keeps playing */
+#app.mini-player-active #video-frame.mini-player-minimized { width: 230px !important; }
+#app.mini-player-active #video-frame.mini-player-minimized #video-region { display: none !important; }
+#video-frame.mini-player-minimized .mini-player-overlay { position: relative; inset: auto; }
+#video-frame.mini-player-minimized .mini-player-bar { opacity: 1; background: none; padding: 6px 6px 6px 12px; }
+#video-frame.mini-player-minimized .mini-player-clickcatch { display: none; }
+.mini-player-pill-name {
+  display: none; align-items: center; gap: 7px; height: 100%;
+  color: #fff; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mini-player-pill-name::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #eb0400; flex-shrink: 0; }
+#video-frame.mini-player-minimized .mini-player-pill-name { display: flex; }
+#video-frame.mini-player-minimized .mini-player-drag { min-width: 0; }
+.mini-player-min .mp-restore-icon { display: none; }
+#video-frame.mini-player-minimized .mini-player-min .mp-min-icon { display: none; }
+#video-frame.mini-player-minimized .mini-player-min .mp-restore-icon { display: inline; }
+/* in a bottom corner it covers the end of the page: room to scroll the last row out from under it */
+#app.mini-player-bottom :is(#home-feed, #browse-page, #vods-page, #videos-page)::after {
+  content: ""; display: block; height: var(--mini-space, 0px); pointer-events: none;
+}

@@ -1,4 +1,4 @@
-import { smallAvatar, sizedImage } from "./format.js";
+import { smallAvatar, sizedImage, liveForShort } from "./format.js";
 import { sizeThumb } from "./thumb-size.js";
 import { getSetting } from "./settings.js";
 import { fitFullRows, MAX_FIT } from "./grid-rows.js";
@@ -8,11 +8,12 @@ import { fitFullRows, MAX_FIT } from "./grid-rows.js";
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
-import { streamHasDropsEnabled } from "./drops.js";
+import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
 import { attachLivePreview, attachVodPreview, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
+import { session, onSessionViewChange } from "./session.js";
 
 const REFRESH_INTERVAL_MS = 60_000;
 
@@ -72,6 +73,14 @@ export class HomeFeed {
     });
     onHiddenChange(() => {
       if (this.loaded && this.containerEl.style.display !== "none") this._loadContinue().then(() => this.render());
+    });
+    // starting or stopping a stream changes whether the live-favorite banner has anything to point you to
+    this._lastWatching = this._watchingLogin();
+    onSessionViewChange(() => {
+      const now = this._watchingLogin();
+      if (now === this._lastWatching) return;
+      this._lastWatching = now;
+      if (this.loaded) this._refreshLauncher();
     });
   }
 
@@ -469,12 +478,19 @@ export class HomeFeed {
     try { return (this.getLiveFavorites() || []).filter((f) => !isHidden(f.login)); } catch { return []; }
   }
 
+  // the channel playing right now (mini-player or the page behind), if any
+  _watchingLogin() {
+    const ch = session.playing ? String(session.intendedChannel || "") : "";
+    return ch && !ch.startsWith("vod:") ? ch.toLowerCase() : "";
+  }
+
   _buildTopSection() {
     // Settings > Home > MultiView launcher off: always the classic top-streams carousel
     const favs = isKick() || !getSetting("homeLauncher") ? [] : this._liveFavorites();
     let el = null;
     if (favs.length >= 2) el = this.buildMultiViewLauncher(favs);
-    else if (favs.length === 1) el = this.buildSingleFavorite(favs[0]);
+    // one live favorite that you're already watching: nothing to point you to, so the usual top streams instead
+    else if (favs.length === 1 && favs[0].login?.toLowerCase() !== this._watchingLogin()) el = this.buildSingleFavorite(favs[0]);
     else if ((this.topLive || []).length > 0) el = this.buildCarousel(this.topLive.slice(0, CAROUSEL_SIZE));
     if (el) el.dataset.homeTop = "1";
     return el;
@@ -890,7 +906,7 @@ export class HomeFeed {
 
     const tags = document.createElement("div");
     tags.className = "home-card-tags";
-    for (const t of (s.tags || []).slice(0, 2)) {
+    for (const t of tagsWithoutDrops(s).slice(0, 2)) {
       const tag = document.createElement("span");
       tag.className = "home-card-tag";
       tag.textContent = t;
@@ -988,7 +1004,9 @@ export class HomeFeed {
 
     const viewers = document.createElement("span");
     viewers.className = "home-grid-viewers";
-    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers`;
+    // and how long it's been live
+    const upFor = liveForShort(s.started_at);
+    viewers.textContent = `${formatViewerCount(s.viewer_count)} viewers${upFor ? ` · ${upFor}` : ""}`;
     thumbWrap.appendChild(viewers);
 
     card.appendChild(thumbWrap);
@@ -1024,7 +1042,7 @@ export class HomeFeed {
 
     const tags = document.createElement("div");
     tags.className = "home-card-tags";
-    for (const t of (s.tags || []).slice(0, 3)) {
+    for (const t of tagsWithoutDrops(s).slice(0, 3)) {
       const tag = document.createElement("span");
       tag.className = "home-card-tag";
       tag.textContent = t;
