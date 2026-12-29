@@ -61,6 +61,7 @@ jobs:
         with:
           workspaces: src-tauri
           key: ${{ matrix.target }}
+          cache-on-failure: true
 
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
@@ -109,7 +110,7 @@ jobs:
           app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Mosaic.app"
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           binary="$app/Contents/MacOS/$exe"
-          lipo -verify_arch "$(uname -m)" "$binary"
+          lipo "$binary" -verify_arch "$(uname -m)"
           "$binary" &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
