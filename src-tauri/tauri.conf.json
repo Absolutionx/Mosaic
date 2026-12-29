@@ -46,6 +46,20 @@
         "installerHooks": "./windows/installer-hooks.nsh"
       }
     },
+    "macOS": {
+      "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "streamlink",
+          "ffmpeg",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-libav"
+        ]
+      }
+    },
     "createUpdaterArtifacts": false
   },
   "plugins": {
