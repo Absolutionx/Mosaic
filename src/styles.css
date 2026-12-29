@@ -11639,3 +11639,38 @@ body.no-stream-info-overlay .mv-tile-top { display: none; }
 .mv-spot-handle:hover::after, .mv-spot-handle.dragging::after { opacity: 1; background: #fff; width: 88px; }
 .mv-spot-handle.side:hover::after, .mv-spot-handle.side.dragging::after { width: 6px; height: 88px; }
 .multiview-chat-hidden .multiview-chat { display: none; }
+/* Points & Drops: a campaign whose game account isn't linked, and what a Claim press came to (rewards.js) */
+.rw-unlinked {
+  margin: 2px 0 8px; padding: 7px 9px; border-radius: 7px;
+  background: none; border: 1px solid rgba(235, 87, 87, 0.6);
+  color: #fff; font-size: 12px; line-height: 1.4;
+}
+.rw-claim-note { margin-top: 5px; font-size: 11.5px; line-height: 1.4; color: var(--m-muted, #9aa5b4); }
+.rw-claim-note.error { color: #ff9c9c; }
+/* in the campaign's note: its own line, outlined in the note's color */
+.rw-unlinked .rw-link-btn {
+  display: block; margin-top: 7px; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  background: transparent; color: #fff;
+  border: 1px solid rgba(235, 87, 87, 0.6); border-radius: 6px; padding: 4px 11px;
+}
+.rw-unlinked .rw-link-btn:hover { background: rgba(235, 87, 87, 0.12); border-color: rgba(235, 87, 87, 0.85); }
+/* under a reward: a plain text link at the end of the sentence */
+.rw-claim-note .rw-link-btn {
+  font-family: inherit; font-size: inherit; font-weight: 700; cursor: pointer;
+  background: none; border: none; padding: 0; color: inherit;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.rw-claim-note .rw-link-btn:hover { color: #fff; }
+.rw-link-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); border-radius: 4px; }
+/* Drops hub, In progress: a campaign whose game account isn't linked, and a claim that didn't go through */
+.drops-unlinked-note {
+  margin: 6px 0 4px; padding: 7px 9px; border-radius: 7px;
+  background: none; border: 1px solid rgba(235, 87, 87, 0.6);
+  color: #fff; font-size: 12px; line-height: 1.4;
+}
+.drops-unlinked-note .drops-link-btn {
+  display: block; margin-top: 7px; color: #fff; background: transparent;
+  border: 1px solid rgba(235, 87, 87, 0.6);
+}
+.drops-unlinked-note .drops-link-btn:hover { background: rgba(235, 87, 87, 0.12); border-color: rgba(235, 87, 87, 0.85); }
+.drops-reward-status.error { color: #ff9c9c; }

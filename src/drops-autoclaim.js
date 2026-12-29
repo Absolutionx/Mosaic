@@ -30,7 +30,10 @@ async function tick() {
 
   const done = loadMap(DONE_KEY), retry = loadMap(RETRY_KEY);
   const now = Date.now();
+  const claimed = []; // Twitch said yes; announced only once the inventory agrees (below)
   for (const c of campaigns) {
+    // the game account isn't linked: Twitch won't hand these over, so don't claim (or announce) them
+    if (c.connected === false) continue;
     for (const d of c.drops || []) {
       const id = d.drop_instance_id;
       if (!d.claimable || d.claimed || !id) continue;
@@ -39,14 +42,31 @@ async function tick() {
       try {
         // resolves only when Twitch confirmed the claim (helix.rs claim_result)
         await invoke("claim_drop", { dropInstanceId: id });
-        done[id] = now;
-        delete retry[id];
-        console.log(`Auto-claimed drop: ${d.name}`);
-        notifyClaimed(d.name, c.game);
+        claimed.push({ id, name: d.name, game: c.game });
       } catch (err) {
         retry[id] = now;
         console.warn(`Twitch refused auto-claim of "${d.name}" (retrying in an hour):`, err);
       }
+    }
+  }
+  // Twitch's yes isn't proof: it can answer yes and keep the reward waiting. only what the inventory now shows as
+  // no longer waiting counts as claimed; the rest is retried in an hour like a refusal
+  if (claimed.length) {
+    let still = new Set();
+    try {
+      const after = await invoke("get_drops_inventory");
+      still = new Set((after || []).flatMap((c) => (c.drops || []).filter((d) => d.claimable && !d.claimed).map((d) => d.drop_instance_id)));
+    } catch { /* couldn't check: go by Twitch's answer */ }
+    for (const { id, name, game } of claimed) {
+      if (still.has(id)) {
+        retry[id] = now;
+        console.warn(`Twitch accepted the claim of "${name}" but didn't hand it over (retrying in an hour)`);
+        continue;
+      }
+      done[id] = now;
+      delete retry[id];
+      console.log(`Auto-claimed drop: ${name}`);
+      notifyClaimed(name, game);
     }
   }
   saveMap(DONE_KEY, done);
