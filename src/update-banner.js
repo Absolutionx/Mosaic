@@ -9,6 +9,8 @@ import { getSetting } from "./settings.js";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { platform } from "@tauri-apps/plugin-os";
+import { isAndroid } from "./mobile.js";
+import { checkPhoneUpdateNow } from "./phone-update.js";
 import { setAppUpdatePending, bundledStreamlinkUpdate, updateStreamlinkForBundle, bundledStreamlinkFinished } from "./streamlink-update.js";
 
 let _updating = false;      // an install is in progress — stop re-checking
@@ -52,6 +54,7 @@ export async function checkForUpdate() {
 
 // Settings > App > "Check now": runs regardless of the automatic setting, reports what it found
 export async function checkForUpdatesNow() {
+  if (isAndroid) return checkPhoneUpdateNow(); // from the GitHub releases (phone-update.js)
   if (platform() !== "windows") return "Updates come with new downloads on this platform";
   if (_shown) return "Update available: use the Update button";
   await _runCheck({ manual: true });

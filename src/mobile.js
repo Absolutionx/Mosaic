@@ -19,6 +19,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { escapeCount, onEscapeChange, closeTopEscape, pushEscape } from "./escape-stack.js";
 import { getSetting, setSetting } from "./settings.js";
+import { initPhoneUpdate } from "./phone-update.js";
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 
 export const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
@@ -29,6 +30,8 @@ const ICONS = {
   drops: '<path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   gavel: '<path d="m14 13-7.5 7.5a2.1 2.1 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>',
+  download: '<path d="M12 4v11"/><path d="m7 10.5 5 5 5-5"/><path d="M5 20h14"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 5.8"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
@@ -111,6 +114,7 @@ export function initMobile(d = {}) {
   wirePullToRefresh(followingEl, "following");
   wirePullToRefresh(document.getElementById("browse-page"), "top");
   wirePullToRefresh(document.getElementById("vods-page"), "videos");
+  initPhoneUpdate({ sheet: openSheet });
   setTab("following");
 }
 
@@ -277,12 +281,13 @@ function wireEmotePanel() {
 }
 
 // ---- a bottom sheet of choices (long-press on a stream, as in Frosty) ----
-function openSheet(title, items) {
+function openSheet(title, items, text = "") {
   const shade = el("div", "m-sheet-shade");
   const sheet = el("div", "m-sheet");
   sheet.setAttribute("role", "dialog");
   sheet.appendChild(el("div", "m-sheet-grip"));
   if (title) sheet.appendChild(el("div", "m-sheet-title", title));
+  if (text) sheet.appendChild(el("p", "m-sheet-text", text));
   let popEsc = null;
   const close = () => { shade.remove(); popEsc?.(); popEsc = null; };
   for (const it of items) {

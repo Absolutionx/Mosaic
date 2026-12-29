@@ -272,7 +272,7 @@ const SECTIONS = [
 // On Android, rows for things a phone doesn't have (a tray, starting with the computer, the desktop updater,
 // developer tools, pop-out windows, MultiView) are left out
 if (isAndroid) {
-  const desktopOnly = new Set(["autostart", "rememberLayout", "startMinimized", "closeToTray", "autoUpdateCheck", "devTools", "videoContextMenu",
+  const desktopOnly = new Set(["autostart", "rememberLayout", "startMinimized", "closeToTray", "devTools", "videoContextMenu",
     "autoPipOnBlur", "lurkMode", "autoTheater", "leavePlayer", "streamInfoOverlay",
     // the desktop's layout: its chat panel, pages, tabs, window and card grids
     "chatOnPages", "collapsedChat", "vodsUnderPlayer", "offlineView", "theaterTopBar", "rememberWindow", "cardSize",
@@ -283,7 +283,7 @@ if (isAndroid) {
     "lowLatency"]);
   // Customize parts works by pointing at parts of the desktop layout (the sidebar, Home, MultiView…), and the chat
   // overlay's handle is the desktop's; the phone draws its own versions of these
-  const desktopTitles = new Set(["Check for updates", "MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Welcome tour", "Keyboard shortcuts"]);
+  const desktopTitles = new Set(["MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Welcome tour", "Keyboard shortcuts"]);
   // a phone's wording: tap rather than click or hover, and no keys or right-clicking
   const phoneDesc = {
     vodSpeed: "Speed VODs play at, remembered between VODs.",
@@ -296,6 +296,7 @@ if (isAndroid) {
     hypeGiftBanners: "Banners for hype trains and big gift-sub drops. Tap the hype train banner for details.",
     skipMutedSegments: "When a VOD reaches a part whose audio was muted for copyright: play it, ask with a Skip button on the player, or skip it. Tapping into one on the seek bar always plays it. Needs the Twitch login.",
     seekThumbnails: "Preview images along the VOD seek bar.",
+    autoUpdateCheck: "An Update button shows at the top when there's a new version.",
     notifyWhispers: "When a whisper arrives while you're not in Mosaic.",
     customCss: "Your own CSS rules, applied on top of everything. Only paste CSS you understand: it can make Mosaic hard to use. Use custom CSS above is the quick way back, and if it hides Settings itself, hold two fingers still on the screen for 3 seconds to switch custom CSS off until you restart.",
     "Saved looks": "Your whole look (theme, colors, customized parts and custom CSS) saved under a name. Tap one to switch to it.",

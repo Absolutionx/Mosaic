@@ -11076,7 +11076,6 @@ body.mobile #kick-login-btn,
 body.mobile #luna-btn,
 body.mobile #settings-open-btn,
 body.mobile #status-text,
-body.mobile #update-btn,
 body.mobile #sl-update-btn,
 body.mobile #back-to-stream-btn,
 body.mobile #theater-drag-strip,
@@ -12662,3 +12661,6 @@ body.mobile .mention-item-del { opacity: 1; min-width: 40px; min-height: 40px; }
 body.mobile .mention-list-clear { min-height: 36px; }
 /* Settings' section list stays a plain list on a phone: no headings under a section you've been in */
 body.mobile .settings-nav-subs, body.mobile .settings-nav-sub { display: none !important; }
+/* the Update button in the header, and a sheet's line of explanation (phone-update.js) */
+body.mobile .header-update-btn { height: 34px; border-radius: 17px; font-size: 13.5px; font-weight: 650; margin-right: 2px; white-space: nowrap; }
+.m-sheet-text { margin: -4px 0 8px; padding: 0 20px; font-size: 13.5px; line-height: 1.5; color: var(--m-muted, #9aa5b4); }

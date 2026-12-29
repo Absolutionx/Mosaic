@@ -9,6 +9,7 @@ export const CHANGELOG = [
     version: "1.16.0",
     items: [
       { kind: "new", top: true, title: "Your mentions", desc: "Mentions in the chat's ⋮ menu lists the messages that mention you, and a red dot on ⋮ tells you there's a new one. Tap one to jump to it, or clear them. You can hide it in Settings › Chat." },
+      { kind: "new", title: "Updates", desc: "An Update button shows at the top when a new version is out. It downloads the update, and your login and settings stay. You can check any time in Settings › Other." },
       { kind: "new", title: "Language, sorting and Load more in Top", desc: "Show only streams in the languages you pick, sort a category by viewers or by who started last, and load more until you've seen every live channel." },
       { kind: "new", title: "Find a past broadcast", desc: "A channel's videos have a filter box for the title or game, and Load more goes through the whole archive." },
       { kind: "new", title: "Sleep timer", desc: "In the player's options, stop playback after a while. The volume fades out gently first." },
