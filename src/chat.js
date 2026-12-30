@@ -668,11 +668,14 @@ export class TwitchChat {
       if (excess > 0) {
         const heightBefore = c.scrollHeight;
         const viewTop = c.getBoundingClientRect().top;
-        while (c.children.length > this.maxLines) {
-          const first = c.firstElementChild;
-          if (!first || first.getBoundingClientRect().bottom > viewTop) break; // on screen: keep it
-          first.remove();
-        }
+        // count first, then remove them in one go: measuring after each removal laid chat out again every time
+        let n = 0;
+        while (n < excess && c.children[n].getBoundingClientRect().bottom <= viewTop) n++; // on screen: keep it
+        if (!n) { this.updateJumpToLatestVisibility(); return; }
+        const r = document.createRange();
+        r.setStartBefore(c.firstElementChild);
+        r.setEndAfter(c.children[n - 1]);
+        r.deleteContents();
         const removedHeight = heightBefore - c.scrollHeight;
         if (removedHeight > 0) {
           // suppress the scroll event this assignment fires, our adjustment, not the user scrolling
