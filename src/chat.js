@@ -2346,7 +2346,7 @@ export class TwitchChat {
     // a message that mentions you (your name, a reply to you, or a highlight keyword): counted on the header's
     // Mentions pill until you've seen it (chat-mentions.js)
     if (!isOwnMsg && (line.classList.contains("is-mention") || line.classList.contains("chat-mention"))) {
-      this._trackMention(line, username, message);
+      this._trackMention(line, username, message, emotesTag);
     }
     this.container.appendChild(line);
     this.trimAndScroll();

@@ -11708,6 +11708,7 @@ body.fav-reordering, body.fav-reordering * { cursor: grabbing !important; user-s
 .mention-item-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .mention-item-user { font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-item-time { color: var(--m-faint, #697386); flex: 0 0 auto; }
+.mention-item-text .chat-emote { height: 1.7em; width: auto; vertical-align: middle; }
 .mention-item-text { margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--m-text, #e7ebf2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* MultiView dock contents: layout buttons, one chip per stream, add, then the audio mode and window buttons */

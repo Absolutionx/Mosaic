@@ -27,7 +27,7 @@ export const chatMentionsMixin = {
   _mentionsInit() {
     if (this._mentionsReady) return;
     this._mentionsReady = true;
-    this._mentions = []; // { line, user, text, time, seen }
+    this._mentions = []; // { line, user, text, emotesTag, time, seen }
     // the button belongs to the main chat. MultiView's chat is a second TwitchChat with no such header: wired to
     // the same button, its mentions would show in the wrong place and a click would open two lists
     if (this.container?.closest?.("#multiview")) return;
@@ -39,11 +39,11 @@ export const chatMentionsMixin = {
     this._renderMentionPill();
   },
 
-  _trackMention(line, user, text) {
+  _trackMention(line, user, text, emotesTag = null) {
     this._mentionsInit();
     // VOD chat replay: old messages, nothing to alert about
     if (this._isVodMode || this._vodReplayStop) return;
-    const m = { line, user, text: String(text || ""), time: Date.now(), seen: false };
+    const m = { line, user, text: String(text || ""), emotesTag, time: Date.now(), seen: false };
     this._mentions.push(m);
     if (this._mentions.length > MAX_MENTIONS) this._mentions.shift();
     this._renderMentionPill();
@@ -156,7 +156,11 @@ export const chatMentionsMixin = {
       top.append(who, when);
       const body = document.createElement("div");
       body.className = "mention-item-text";
-      body.textContent = m.text;
+      // with its emotes, as chat shows it (and through the same filter). links are plain text here: the whole item
+      // is a button that jumps to the message
+      const content = this._filteredBody(m.text, m.emotesTag, m.user);
+      body.append(content);
+      for (const a of body.querySelectorAll("a, button")) a.replaceWith(a.textContent);
       open.append(top, body);
       const inChat = m.line.isConnected;
       open.title = inChat ? "Show it in chat" : "No longer in chat";
