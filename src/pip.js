@@ -22,7 +22,7 @@ const muted   = params.get("muted") === "1";
 const channel = params.get("channel") || "";
 const lowSrc  = params.get("lowsrc") || "";
 const mvChannel = params.get("mvchannel") || "";
-const mvQuality = params.get("mvquality") || "best";
+const mvQuality = params.get("mvquality") || "best"; // "auto": fits this window's size
 
 // the webview's own right-click menu (Back, Refresh, Save as, Print) does nothing useful in a PiP window, and
 // Refresh would drop the stream. it stays available while Settings > App > Developer tools is on, for Inspect
@@ -234,18 +234,24 @@ function attachLiveFeeder() {
 
 // MultiView PiP: resolve the live HLS m3u8 ourselves (channel/quality come as params, the
 // URL is too big to pass), then play via attachHlsVod like MultiView tiles
+let mvFastFailed = false; // Twitch directly didn't work out: streamlink from then on
 async function attachMvLiveFeeder() {
-  let url;
+  let url = null;
   try {
-    url = await invoke("get_live_m3u8_url", { channel: mvChannel, quality: mvQuality });
+    if (mvQuality === "auto" && !mvFastFailed) {
+      try { url = await invoke("get_live_preview_url", { channel: mvChannel, tile: true }); }
+      catch (err) { mvFastFailed = true; console.warn("[pip:mv] fast path failed, using streamlink:", err); }
+    }
+    url ||= await invoke("get_live_m3u8_url", { channel: mvChannel, quality: mvQuality === "auto" ? "best" : mvQuality });
   } catch (err) {
     console.error("[pip:mv] couldn't resolve stream:", err);
     return;
   }
   feeder = attachHlsVod(videoEl, url, {
     startPosition: -1, // live edge
-    onFatalError: () => handleFeederDeath("HLS pipeline failed"),
+    onFatalError: () => { mvFastFailed = true; handleFeederDeath("HLS pipeline failed"); },
     smallPlayer: true,
+    startHigh: true,
     logPrefix: "[pip:mv]",
   });
 }

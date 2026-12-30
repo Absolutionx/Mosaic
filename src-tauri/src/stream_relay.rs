@@ -1208,8 +1208,13 @@ fn m3u8_base(url: &str) -> &str {
 // whose playlist comes straight from Twitch rather than through streamlink) Twitch's stitched-ad segments
 // are dropped too, the job --twitch-disable-ads does for the other paths
 fn rewrite_m3u8_route(content: &str, base_url: &str, proxy_base: &str, route: &str) -> String {
-    if route == "hls-preview" {
+    if route == "hls-preview" || route == "hls-tile" {
         let filtered = strip_twitch_ad_segments(content);
+        // a MultiView tile stays on for hours: when an ad break fills the whole playlist it plays the break, as it
+        // did through streamlink's URL, instead of being left with nothing to load
+        if route == "hls-tile" && content.contains("#EXTINF") && !filtered.contains("#EXTINF") {
+            return rewrite_m3u8_lines(content, base_url, proxy_base, route);
+        }
         return rewrite_m3u8_lines(&filtered, base_url, proxy_base, route);
     }
     rewrite_m3u8_lines(content, base_url, proxy_base, route)
@@ -1352,7 +1357,14 @@ async fn handle_hls_proxy(
     path: &str,
 ) -> std::io::Result<()> {
     // /hls-preview is /hls-proxy plus ad-segment filtering (live hover previews), see rewrite_m3u8_route
-    let route = if path.starts_with("/hls-preview") { "hls-preview" } else { "hls-proxy" };
+    // (/hls-tile: the same for MultiView's tiles)
+    let route = if path.starts_with("/hls-preview") {
+        "hls-preview"
+    } else if path.starts_with("/hls-tile") {
+        "hls-tile"
+    } else {
+        "hls-proxy"
+    };
     // extract ?url= query parameter
     let raw_url = path.split('?').nth(1)
         .and_then(|q| q.split('&').find(|p| p.starts_with("url=")))
@@ -1661,7 +1673,7 @@ async fn handle_connection(
     }
 
     // route: /hls-proxy?url=... proxies a Twitch CDN request with CORS headers. all other paths fall through to the stream relay
-    if path.starts_with("/hls-proxy") || path.starts_with("/hls-preview") {
+    if path.starts_with("/hls-proxy") || path.starts_with("/hls-preview") || path.starts_with("/hls-tile") {
         return handle_hls_proxy(&mut socket, &state, path).await;
     }
     // route: /clip-proxy?url=... streams a Twitch clip MP4 (chat clip cards' in-app player)
@@ -2084,17 +2096,21 @@ pub async fn get_vod_preview_url(
 // playback token plus Twitch's usher URL, instead of starting streamlink (a Python process launch, then
 // the same token request) which made a first hover take seconds. served through /hls-preview, which drops
 // stitched ad segments the way --twitch-disable-ads does for the streamlink paths. the frontend falls back
-// to get_live_m3u8_url if this fails
+// to get_live_m3u8_url if this fails.
+// tile: for a MultiView tile (or its pop-out) rather than a hover: the token streamlink asks for (Twitch's embed
+// player), and the /hls-tile route. the playlist lists every quality, so the player can fit it to the tile
 #[tauri::command]
 pub async fn get_live_preview_url(
     channel: String,
+    tile: Option<bool>,
     state: tauri::State<'_, Arc<StreamRelayState>>,
 ) -> Result<String, String> {
     let login = channel.trim().to_ascii_lowercase();
     check_login(&login)?;
+    let tile = tile.unwrap_or(false);
     let (value, sig) = preview_token(
         PREVIEW_TOKEN_QUERY,
-        serde_json::json!({ "login": login, "playerType": "site" }),
+        serde_json::json!({ "login": login, "playerType": if tile { "embed" } else { "site" } }),
         "streamPlaybackAccessToken",
     )
     .await
@@ -2108,7 +2124,7 @@ pub async fn get_live_preview_url(
     );
     ensure_listener_running(&state).await?;
     let port = state.port.load(Ordering::Relaxed);
-    Ok(proxy_url(&format!("http://127.0.0.1:{port}"), "hls-preview", &usher))
+    Ok(proxy_url(&format!("http://127.0.0.1:{port}"), if tile { "hls-tile" } else { "hls-preview" }, &usher))
 }
 
 // builds a localhost hls-proxy URL for an arbitrary upstream HLS URL, starting the proxy listener first if it isn't running. that ensure step matters: on a fresh launch where playback starts through here without start_relay ever running, state.port is still 0 and any URL built from it is unusable (black screen). shared by get_vod_m3u8_url above and the Kick failover (kick.rs), the proxy itself is host-agnostic (it fetches whatever ?url= says with browser headers and rewrites playlist URIs recursively through itself), so non-Twitch HLS rides through it the same way
@@ -2590,6 +2606,17 @@ mod preview_ad_tests {
         assert!(out.contains("#EXT-X-MEDIA-SEQUENCE:5\n"));
         assert!(out.contains("l1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2.000,live\nl2.ts"), "{out}");
         assert!(!out.contains("ad.ts"));
+    }
+
+    #[test]
+    fn a_tile_plays_an_ad_break_that_fills_the_playlist() {
+        let all_ads = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2.000,Amazon\na.ts\n";
+        let mixed = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2.000,Amazon\na.ts\n#EXTINF:2.000,live\nb.ts\n";
+        let run = |p: &str, route: &str| super::rewrite_m3u8_route(p, "https://c/", "http://127.0.0.1:1", route);
+        assert!(run(all_ads, "hls-tile").contains("a.ts"));
+        assert!(!run(all_ads, "hls-preview").contains("a.ts"));
+        let out = run(mixed, "hls-tile");
+        assert!(!out.contains("a.ts") && out.contains("b.ts") && out.contains("/hls-tile?"), "{out}");
     }
 
     #[test]

@@ -125,6 +125,7 @@ export const DEFAULTS = {
   homeRecommendedRow: true,  // "Live channels we think you'll like"
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
+  multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)
   multiviewSound: "first",   // "first" stream audible | "muted" (all start muted)
   // app
   closeToTray: true,

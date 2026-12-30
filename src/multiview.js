@@ -3,10 +3,13 @@ import { showAppToast } from "./app-toast.js";
 import { smallAvatar, formatViewerCount } from "./format.js";
 import { getSetting } from "./settings.js";
 // MultiView: full-screen grid of several streams at once. built outside the single-stream
-// relay stack, each tile is a bare <video> fed by attachHlsVod + get_live_m3u8_url (native-HLS,
-// no relay). tiles get weaker ad-stripping than the main player, fine for a grid
+// relay stack, each tile is a bare <video> fed by attachHlsVod. the playlist comes straight from Twitch
+// (get_live_preview_url) and lists every quality, so a tile plays the one that fits its size and changes it
+// without reloading; streamlink (get_live_m3u8_url, one quality) is the fallback. tiles get weaker ad-stripping
+// than the main player, fine for a grid
 
-import { attachHlsVod } from "./vod-player.js";
+import { attachHlsVod, Hls } from "./vod-player.js";
+import { isAway } from "./lurk-mode.js";
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { TwitchChat } from "./chat.js";
@@ -24,8 +27,30 @@ const MV_ICONS = {
   close: MV_ICON('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
   chevron: MV_ICON('<path d="m6 9 6 6 6-6"/>', 'class="mv-q-chevron"'),
 };
-// quality choices, in menu order ("best" is shown as Source)
-const MV_QUALITY_LABELS = { best: "Source", "720p60": "720p60", "720p": "720p", "480p": "480p", "360p": "360p", "160p": "160p" };
+// quality choices, in menu order ("best" is shown as Source). auto: what fits the tile
+const MV_QUALITY_LABELS = { auto: "Auto", best: "Source", "720p60": "720p60", "720p": "720p", "480p": "480p", "360p": "360p", "160p": "160p" };
+
+// minimized this long: tiles you can't hear stop, the rest drop to their lowest quality (_syncAway)
+const AWAY_AFTER_MS = 30_000;
+// a tile Twitch's own playlist failed for uses streamlink this long before trying it again
+const FAST_RETRY_MS = 2 * 60_000;
+
+// hls.js's index for a picked quality ("720p60", "480p", "best"), lowest first. not offered: the closest below it
+export function levelFor(levels, quality) {
+  if (!levels.length) return -1;
+  if (quality === "best") return levels.length - 1;
+  const [, h, fps] = /^(\d+)p(\d+)?$/.exec(quality) || [];
+  const height = Number(h) || 0;
+  const wantHigh = Number(fps) > 30;
+  let pick = 0;
+  levels.forEach((l, i) => {
+    if (!(l.height <= height)) return;
+    const cur = levels[pick];
+    const high = (Number(l.frameRate) || 30) > 31;
+    if (l.height > cur.height || cur.height > height || (l.height === cur.height && high === wantHigh)) pick = i;
+  });
+  return pick;
+}
 
 // Focus layout sizes: the focused stream big, the rest in a row underneath (or a column beside it, when that
 // fits the window better), every box exactly 16:9 so there are no black bars. Tries each row height / column
@@ -575,13 +600,119 @@ export class MultiView {
 
   _prefetchDvr(rec) {
     if (!rec.dvrInfo || rec._dvrPrefetching) return;
-    const quality = rec.quality || "best";
-    if (rec.dvrM3u8?.quality === quality) return;
+    if (this._dvrReady(rec)) return;
     rec._dvrPrefetching = true;
-    invoke("get_vod_m3u8_url", { videoId: rec.dvrInfo.videoId, quality })
-      .then((url) => { if (rec.quality === quality || (!rec.quality && quality === "best")) rec.dvrM3u8 = { quality, url }; })
+    this._dvrSource(rec)
+      .then((src) => { if (src.multi || src.quality === rec.quality) rec.dvrM3u8 = src; })
       .catch(() => {})
       .finally(() => { rec._dvrPrefetching = false; });
+  }
+
+  // the recording's playlist looked up already, and usable at the tile's quality
+  _dvrReady(rec) { return !!rec.dvrM3u8 && (rec.dvrM3u8.multi || rec.dvrM3u8.quality === rec.quality); }
+
+  // straight from Twitch with every quality in it (multi), else streamlink's for one quality (sub-only recordings)
+  async _dvrSource(rec, { fast = true } = {}) {
+    const { quality } = rec;
+    const videoId = rec.dvrInfo.videoId;
+    if (fast && Hls.isSupported()) {
+      try {
+        return { quality, multi: true, url: await invoke("get_vod_preview_url", { videoId }) };
+      } catch (err) { console.warn(`[multiview] ${rec.channel}: recording via streamlink:`, err); }
+    }
+    return { quality, multi: false, url: await invoke("get_vod_m3u8_url", { videoId, quality: this._streamlinkQuality(rec) }) };
+  }
+
+  async _liveSource(rec) {
+    const { quality } = rec;
+    const failed = rec.fastFailedAt && Date.now() - rec.fastFailedAt < FAST_RETRY_MS;
+    if (!failed && Hls.isSupported()) {
+      try {
+        return { quality, multi: true, url: await invoke("get_live_preview_url", { channel: rec.channel, tile: true }) };
+      } catch (err) {
+        rec.fastFailedAt = Date.now();
+        console.warn(`[multiview] ${rec.channel}: using streamlink:`, err);
+      }
+    }
+    return { quality, multi: false, url: await invoke("get_live_m3u8_url", { channel: rec.channel, quality: this._streamlinkQuality(rec) }) };
+  }
+
+  // streamlink's playlist holds one quality: for Auto, the one that fits the tile as it is now (streamlink takes the
+  // first in the list that the channel has)
+  _streamlinkQuality(rec) {
+    if (rec.quality !== "auto") return rec.quality;
+    const h = rec.videoEl.clientHeight * (window.devicePixelRatio || 1);
+    if (h > 0 && h <= 500) return "480p,480p30,720p,720p60,best";
+    if (h > 0 && h <= 760) return "720p60,720p,best";
+    return "best";
+  }
+
+  // play the picked quality, or for Auto the best one that fits the tile (hls.js follows its size from then on)
+  _applyQuality(rec) {
+    const hls = rec.hls;
+    if (!hls || !rec.multi || !hls.levels?.length) return;
+    if (rec._awayLow) {
+      hls.loadLevel = 0; // before the cap goes, or it'd jump to Source first
+      hls.capLevelToPlayerSize = false;
+    } else if (rec.quality === "auto") {
+      hls.capLevelToPlayerSize = true;
+      if (!hls.autoLevelEnabled) hls.nextLevel = -1;
+    } else {
+      const i = levelFor(hls.levels, rec.quality);
+      if (hls.autoLevelEnabled || hls.loadLevel !== i) hls.nextLevel = i;
+      hls.capLevelToPlayerSize = false;
+    }
+  }
+
+  // hls.js for a tile. with every quality in the playlist, the tile's own choice goes on top
+  _attachTile(rec, src, opts) {
+    if (rec.hls) { rec.hls.destroy(); rec.hls = null; }
+    rec.multi = src.multi;
+    const hls = attachHlsVod(rec.videoEl, src.url, { smallPlayer: true, startHigh: true, ...opts });
+    rec.hls = hls;
+    if (hls && src.multi) {
+      const apply = () => { if (rec.hls === hls) this._applyQuality(rec); };
+      if (hls.levels?.length) apply(); else hls.once(Hls.Events.MANIFEST_PARSED, apply);
+      // the playlist itself won't load (an offline channel, say): on to streamlink at once. attachHlsVod's own
+      // retries are for a stream that was already playing
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal && !hls.levels?.length && rec.hls === hls) { rec.hls = null; hls.destroy(); opts.onFatalError?.(data); }
+      });
+    }
+  }
+
+  // minimized or in the tray for a while: nobody sees the tiles. the ones you can't hear stop downloading and
+  // decoding, the ones you can play on at their lowest quality. back: each picks up at the live edge
+  _syncAway() {
+    clearTimeout(this._awayTimer);
+    this._awayTimer = null;
+    if (this._open && isAway()) {
+      this._awayTimer = setTimeout(() => {
+        if (!this._open || !isAway()) return;
+        for (const rec of this.tiles.values()) {
+          const v = rec.videoEl;
+          if (rec._awayStopped || v.paused) continue; // paused by you: stays as it is
+          const live = !rec.dvr && this._tileTimeline(rec).behind < 15;
+          if ((v.muted || !v.volume) && live && rec.hls) {
+            rec._awayStopped = true;
+            v.pause();
+            rec.hls.stopLoad();
+          } else if (rec.multi) {
+            rec._awayLow = true;
+            this._applyQuality(rec);
+          }
+        }
+      }, AWAY_AFTER_MS);
+      return;
+    }
+    for (const rec of this.tiles.values()) {
+      if (rec._awayLow) { rec._awayLow = false; this._applyQuality(rec); }
+      if (rec._awayStopped) {
+        // what it had is long out of date: load it again rather than catch up
+        this._loadVideo(rec, rec.tileEl.querySelector(".multiview-tile-loading"))
+          .finally(() => { rec._awayStopped = false; this._restoreTileAudio(rec); });
+      }
+    }
   }
 
   // where a tile is, in seconds: total = the bar's length (the whole broadcast when there's a recording, else the
@@ -652,21 +783,24 @@ export class MultiView {
     await this._enterDvr(rec, behind);
   }
 
-  async _enterDvr(rec, behind) {
+  async _enterDvr(rec, behind, { fast = true } = {}) {
     if (!rec.dvrInfo) return;
-    const quality = rec.quality || "best";
     const loadingEl = rec.tileEl.querySelector(".multiview-tile-loading");
     try {
       if (loadingEl) { loadingEl.style.display = ""; loadingEl.textContent = "Rewinding..."; }
-      const url = rec.dvrM3u8?.quality === quality
-        ? rec.dvrM3u8.url
-        : await invoke("get_vod_m3u8_url", { videoId: rec.dvrInfo.videoId, quality });
-      rec.dvrM3u8 = { quality, url };
+      const src = this._dvrReady(rec) ? rec.dvrM3u8 : await this._dvrSource(rec, { fast });
+      rec.dvrM3u8 = src;
       if (this.tiles.get(rec.channel) !== rec) return; // removed meanwhile
       const elapsed = (Date.now() - rec.dvrInfo.startedAt) / 1000;
       const offset = Math.max(0, elapsed - behind - 45);
-      if (rec.hls) { rec.hls.destroy(); rec.hls = null; }
-      rec.hls = attachHlsVod(rec.videoEl, url, { startPosition: offset, smallPlayer: true });
+      this._attachTile(rec, src, {
+        startPosition: offset,
+        onFatalError: () => {
+          if (!src.multi || rec.dvrM3u8 !== src || !rec.dvr) return;
+          rec.dvrM3u8 = null;
+          this._enterDvr(rec, this._tileTimeline(rec).behind, { fast: false });
+        },
+      });
       rec.dvr = { videoId: rec.dvrInfo.videoId };
       this._restoreTileAudio(rec);
       if (loadingEl) loadingEl.style.display = "none";
@@ -728,7 +862,7 @@ export class MultiView {
 
   _updateTileBar(rec) {
     const el = rec.tileEl;
-    if (!el.isConnected) return;
+    if (!el.isConnected || rec._awayStopped) return; // stopped while minimized isn't "rewound"
     const v = rec.videoEl;
     const play = el.querySelector(".mv-tile-play");
     const paused = v.paused;
@@ -1097,6 +1231,11 @@ export class MultiView {
     requestAnimationFrame(() => this._refreshLayout());
     this._revealBar?.();
     // the tiles' seek bars and behind-live times move on their own
+    if (!this._onAway) {
+      this._onAway = () => this._syncAway();
+      document.addEventListener("mosaic:away", this._onAway);
+      document.addEventListener("visibilitychange", this._onAway);
+    }
     if (!this._barTick) this._barTick = setInterval(() => { for (const r of this.tiles.values()) this._updateTileBar(r); }, 500);
   }
 
@@ -1104,6 +1243,12 @@ export class MultiView {
     this._escArmedAt = 0;
     this._preferFocus = null;
     if (this._barTick) { clearInterval(this._barTick); this._barTick = null; }
+    if (this._onAway) {
+      document.removeEventListener("mosaic:away", this._onAway);
+      document.removeEventListener("visibilitychange", this._onAway);
+      this._onAway = null;
+    }
+    clearTimeout(this._awayTimer);
     this._open = false;
     // removes window listeners + ghost
     if (this._activeDragCleanup) this._activeDragCleanup();
@@ -1191,7 +1336,8 @@ export class MultiView {
     const videoEl = tileEl.querySelector("video");
     const loadingEl = tileEl.querySelector(".multiview-tile-loading");
 
-    const record = { channel, tileEl, videoEl, hls: null, quality: "best", volumeLevel: 0 };
+    const record = { channel, tileEl, videoEl, hls: null, quality: getSetting("multiviewQuality") === "best" ? "best" : "auto", volumeLevel: 0 };
+    tileEl.querySelector(".mv-q-label").textContent = MV_QUALITY_LABELS[record.quality];
     this.tiles.set(channel, record);
     this._renderDockChips(); // its chip shows while the stream loads
     this._refreshLayout();   // and the tile takes its place right away (the empty state goes now, not once it loads)
@@ -1365,18 +1511,22 @@ export class MultiView {
 
   async _loadVideo(record, loadingEl) {
     try {
-      const m3u8 = await invoke("get_live_m3u8_url", {
-        channel: record.channel,
-        quality: record.quality,
-      });
-      if (!this.tiles.has(record.channel)) return; // removed while resolving
-      if (record.hls) { record.hls.destroy(); record.hls = null; }
-      record.hls = attachHlsVod(record.videoEl, m3u8, {
+      const src = await this._liveSource(record);
+      if (this.tiles.get(record.channel) !== record) return; // removed while resolving
+      // picked another quality meanwhile: with one quality per playlist, that pick's own load plays
+      if (!src.multi && src.quality !== record.quality) return;
+      this._attachTile(record, src, {
         startPosition: -1,
         liveEdge: true,
-        smallPlayer: true, // grid tiles are small, cap quality/buffers
         onFatalError: () => {
-          if (loadingEl) loadingEl.textContent = `${record.channel} unavailable`;
+          if (this.tiles.get(record.channel) !== record || record.dvr) return;
+          // Twitch's own playlist gave up: streamlink's, before calling it unavailable
+          if (src.multi) {
+            record.fastFailedAt = Date.now();
+            this._loadVideo(record, loadingEl).then(() => this._restoreTileAudio(record));
+            return;
+          }
+          if (loadingEl) { loadingEl.style.display = ""; loadingEl.textContent = `${record.channel} unavailable`; }
         },
       });
       record.videoEl.play().catch(() => {});
@@ -1402,8 +1552,10 @@ export class MultiView {
     for (const q of Object.keys(MV_QUALITY_LABELS)) {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "mv-quality-item" + ((record.quality || "best") === q ? " active" : "");
-      item.textContent = MV_QUALITY_LABELS[q];
+      item.className = "mv-quality-item" + (record.quality === q ? " active" : "");
+      // Auto says what it's playing now
+      const now = q === "auto" && record.quality === "auto" && record.multi ? record.hls?.levels?.[record.hls.currentLevel]?.height : 0;
+      item.textContent = MV_QUALITY_LABELS[q] + (now ? ` (${now}p)` : "");
       item.addEventListener("click", (e) => {
         e.stopPropagation();
         this._closeQualityMenu();
@@ -1447,6 +1599,8 @@ export class MultiView {
     record.quality = quality;
     const label = record.tileEl.querySelector(".mv-q-label");
     if (label) label.textContent = MV_QUALITY_LABELS[quality] || quality;
+    // every quality is in the playlist already: just change over, live or rewound
+    if (record.multi && record.hls) { this._applyQuality(record); return; }
     // rewound: stay at the same point in the recording, at the new quality
     if (record.dvr) {
       const behind = this._tileTimeline(record).behind;
@@ -1667,7 +1821,7 @@ export class MultiView {
     const params = new URLSearchParams({
       mode: "mv",
       mvchannel: channel,
-      mvquality: rec.quality || "best",
+      mvquality: rec.quality,
       volume: String(pipVolume),
       muted: "0",
       channel,

@@ -186,6 +186,8 @@ const SECTIONS = [
     { kind: "group", title: "MultiView" },
     { kind: "segmented", id: "multiviewLayout", title: "Default layout", desc: "Focus puts one stream big once there are 3 or more. The Home launcher uses its own choice.",
       options: [{ value: "spotlight", label: "Focus" }, { value: "grid", label: "Grid" }] },
+    { kind: "segmented", id: "multiviewQuality", title: "Quality", desc: "Auto plays each stream at the quality that fits its size, which is much easier on your graphics card and connection. You can still pick one per stream.",
+      options: [{ value: "auto", label: "Auto" }, { value: "best", label: "Source" }] },
     { kind: "segmented", id: "multiviewSound", title: "Sound when opening", desc: "Which stream you hear when MultiView opens.",
       options: [{ value: "first", label: "First stream" }, { value: "muted", label: "All muted" }] },
   ]},
