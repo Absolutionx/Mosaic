@@ -11,7 +11,7 @@ import { feedInvoke, isKick } from "./platform.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
-import { attachLivePreview, attachVodPreview, vodPreviewStart } from "./live-preview.js";
+import { attachLivePreview, attachVodPreview, livePreviewActive, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
 import { session, onSessionViewChange } from "./session.js";
 
@@ -95,9 +95,10 @@ export class HomeFeed {
       this.loaded = true;
       this.refresh();
       if (!this.refreshTimer) {
-        // only while Home is actually on screen: refreshing in the background re-downloaded every
-        // thumbnail each minute (they carry a per-minute cache-buster) while you watched something else
+        // only while Home is actually on screen
         this.refreshTimer = setInterval(() => {
+          // a card is playing its video under the pointer: refreshing replaces the card and cut it off. next time
+          if (this._isShowing() && livePreviewActive()) return;
           if (this._isShowing()) this.refresh(); else this._stale = true;
         }, REFRESH_INTERVAL_MS);
         // brought back from the tray while Home is the page on screen
