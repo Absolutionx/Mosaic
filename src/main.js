@@ -820,6 +820,12 @@ const homeFeed = new HomeFeed({
 
 const browsePage = new BrowsePage({
   containerEl: document.getElementById("browse-page"),
+  following: {
+    loggedIn: () => sidebar.loggedIn,
+    ready: () => sidebar.followedReady,
+    list: () => sidebar.getFollowed(),
+    menuItems: (ch, el) => sidebar.followedMenuItems(ch, el),
+  },
   onChannelSelect: (login, stream) => {
     channelInput.value = login;
     // Kick-sourced cards carry platform:"kick"; route those to the Kick watch path. checked on the STREAM so an already-rendered Kick card routes right after a toggle flip

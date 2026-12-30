@@ -250,6 +250,7 @@ const SECTIONS = [
     { kind: "segmented", id: "startTab", title: "Open on", desc: "The page Mosaic shows when it starts.",
       options: [{ value: "home", label: "Home" }, { value: "browse", label: "Browse" }, { value: "videos", label: "Videos" }] },
     { kind: "toggle", id: "showBrowseTab", title: "Browse tab", desc: "Categories and live channels across Twitch." },
+    { kind: "toggle", id: "followingTab", title: "Following tab on Browse", desc: "The channels you follow that are live, the categories you follow, and everyone you follow, on one page." },
     { kind: "toggle", id: "showVideosTab", title: "Videos tab", desc: "New past broadcasts from the channels you follow, in one list or by channel." },
     { kind: "toggle", id: "videosContinue", title: "Continue watching on Videos", desc: "Start the Videos tab with the videos you're partway through, as on Home." },
     { kind: "toggle", id: "showMultiViewTab", title: "MultiView tab", desc: "Watch several streams at once. Still opens from the command palette (Ctrl+K) when hidden." },

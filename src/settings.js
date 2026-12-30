@@ -76,6 +76,8 @@ export const DEFAULTS = {
   mediaKeys: true,           // the keyboard's media keys (play/pause) control the player (issue #5)
   clickToPause: "vods",      // click the video to pause: "off" | "vods" | "always"
   dblclickFullscreen: false, // double-click the video for fullscreen (issue #6)
+  dblclickFullscreen: false, // double-click the video for fullscreen (issue #6)
+  followingTab: true,        // Browse's Following tab: live channels, categories and everyone you follow (issue #6)
   wheelVolume: "off",        // mouse wheel over the player changes volume: "off" | "theater" | "always"
   streamInfoOverlay: true,
   mutedSegments: true,       // muted-audio markers on the VOD seek bar

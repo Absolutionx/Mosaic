@@ -101,6 +101,7 @@ permissions = [
   "allow-get-pinned-chat-messages",
   "allow-get-hype-train",
   "allow-get-channel-prediction",
+  "allow-get-followed-games",
   "allow-get-channel-poll",
   "allow-make-prediction",
   "allow-vote-on-poll",
