@@ -123,6 +123,7 @@ const SECTIONS = [
     { kind: "toggle", id: "mediaKeys", title: "Media keys", desc: "The play/pause key on your keyboard (and Windows' media controls) plays and pauses the player. On a VOD, the skip keys jump 10 seconds." },
     { kind: "segmented", id: "clickToPause", title: "Click the video to pause", desc: "Clicking the picture plays or pauses it. Live streams only freeze on the last frame while the broadcast goes on, so VODs only by default.",
       options: [{ value: "off", label: "Off" }, { value: "vods", label: "VODs" }, { value: "always", label: "Always" }] },
+    { kind: "toggle", id: "dblclickFullscreen", title: "Double-click for fullscreen", desc: "Double-click the picture to go fullscreen, and again to leave. In MultiView it's the stream you double-click. While this is on, a single click to pause waits a moment to see if it's a double-click." },
     { kind: "segmented", id: "wheelVolume", title: "Scroll for volume", desc: "The mouse wheel over the player turns the volume up or down. Theater only leaves scrolling the page alone everywhere else.",
       options: [{ value: "off", label: "Off" }, { value: "theater", label: "Theater only" }, { value: "always", label: "Always" }] },
     { kind: "toggle", id: "streamInfoOverlay", title: "Stream info on hover", desc: "The channel, title and viewers over the video when you hover it." },

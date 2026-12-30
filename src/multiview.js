@@ -1357,6 +1357,12 @@ export class MultiView {
         if (this.focusedChannel === channel) return;
         this.focus(channel);
       });
+    // double-click: this stream fullscreen, and back
+    tileEl.querySelector(".multiview-tile-video").addEventListener("dblclick", (e) => {
+      if (!getSetting("dblclickFullscreen") || this._justDragged) return;
+      if (e.target.closest(".multiview-tile-actions, .mv-seek, .mv-tile-play, .mv-tile-live")) return;
+      tileEl.querySelector(".multiview-tile-fs").click();
+    });
     tileEl.querySelector(".multiview-tile-remove")
       .addEventListener("click", () => this.removeChannel(channel));
     tileEl.querySelector(".multiview-tile-mute")
