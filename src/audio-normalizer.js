@@ -1,5 +1,5 @@
 // Audio normalization (Settings > Player > Normalize volume, off by default): evens out loud and quiet
-// moments in the main player.
+// moments in the main player and the pop-out (pip.js).
 //
 //   video -> compressor -> make-up gain -> limiter -> speakers
 //
@@ -22,7 +22,9 @@ export const PRESETS = {
 
 let video = null, ctx = null, source = null, comp = null, makeup = null, limiter = null, wired = null;
 
-export function initAudioNormalizer(videoEl) {
+// tryNow: the pop-out opens playing, with nobody clicking in it. it checks whether sound may start without a
+// click first; if not, it waits for one like the main window
+export function initAudioNormalizer(videoEl, { tryNow = false } = {}) {
   video = videoEl;
   onSettingChange((id) => { if (id === "audioNormalize" || id === "audioNormalizeStrength") apply(); });
   // an AudioContext created without a click may start suspended; playback resumes it
@@ -39,6 +41,18 @@ export function initAudioNormalizer(videoEl) {
     };
     window.addEventListener("pointerdown", start, true);
     window.addEventListener("keydown", start, true);
+    if (tryNow) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const probe = AC && new AC();
+      if (!probe) return;
+      const settle = () => {
+        const ok = probe.state === "running";
+        probe.close().catch(() => {});
+        if (ok) start();
+      };
+      if (probe.state === "running") settle();
+      else setTimeout(settle, 400);
+    }
   }
 }
 

@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { attachMseStream } from "./stream-player.js";
 import { attachHlsVod } from "./vod-player.js";
 import { getSetting, applyAppearance } from "./settings.js";
+import { initAudioNormalizer } from "./audio-normalizer.js";
 
 const params  = new URLSearchParams(location.search);
 // body.kick-mode flips --accent to Kick green (the slider uses it). applied at parse time
@@ -48,6 +49,8 @@ if (channel) {
 videoEl.volume = volume;
 videoEl.muted = muted;
 volSlider.value = String(volume);
+// Settings > Player > Normalize volume. without it the pop-out was quieter than the player it came from
+initAudioNormalizer(videoEl, { tryNow: true });
 
 // reopen where last closed, else bottom-right of the current monitor. created hidden (see
 // enterNativePip) so this runs before anything shows. position/size persist via localStorage
