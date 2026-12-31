@@ -101,7 +101,7 @@ const SECTIONS = [
       options: [{ value: "light", label: "Light" }, { value: "balanced", label: "Balanced" }, { value: "strong", label: "Strong" }] },
     { kind: "select", id: "liveRewindSecs", title: "Live rewind", desc: "How far back you can rewind a live stream instantly. Each minute of 1080p is about 45 MB of memory. Applies to the next stream.",
       options: [{ value: 30, label: "30 seconds" }, { value: 60, label: "1 minute" }, { value: 120, label: "2 minutes" }] },
-    { kind: "toggle", id: "builtinLoader", title: "Built-in stream loader", desc: "Plays streams, past broadcasts and clips, and saves downloads, without Streamlink or FFmpeg. If something can't be done that way, they're used when they're installed. Applies to the next stream." },
+    { kind: "toggle", id: "builtinLoader", title: "Built-in stream loader", desc: "Mosaic plays streams, past broadcasts and clips, and saves downloads, by itself. Turn it off to go back to Streamlink and FFmpeg, which need to be installed. Applies to the next stream." },
     { kind: "action", title: "Built-in stream loader feedback", desc: "Tell me what works and what doesn't. Opens a page on GitHub in your browser.", button: "Send",
       run: () => actions.sendLoaderFeedback?.() },
     { kind: "toggle", id: "lowLatency", title: "Low latency", desc: "Closer to live, with more rebuffering on shaky connections. Applies to the next stream." },

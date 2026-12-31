@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
+static ENABLED: AtomicBool = AtomicBool::new(true); // the setting's default, until the page says
 
 pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)

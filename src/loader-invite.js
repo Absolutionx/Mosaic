@@ -1,12 +1,13 @@
-// after an update, once the What's new window is closed: says Mosaic can load streams by itself now
-// (native_live.rs, Settings > Player > Built-in stream loader), and asks whether to turn it on. asked once.
+// after an update, once the What's new window is closed: says Mosaic loads streams by itself now
+// (native_live.rs, Settings > Player > Built-in stream loader), with a way back to streamlink. shown once.
 // nothing is sent anywhere: feedback is a page on GitHub that opens in your browser
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getSetting, setSetting } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
+import { holdKeys } from "./whats-new.js";
 
-const ASKED_KEY = "mosaic.builtinLoaderAsked";
+const TOLD_KEY = "mosaic.builtinLoaderTold";
 const FEEDBACK = "https://github.com/Absolutionx/Mosaic/issues/new?title=" + encodeURIComponent("Built-in stream loader feedback")
   + "&body=" + encodeURIComponent("What worked well, or what went wrong (which channel, and what you saw or heard):\n\n");
 
@@ -16,10 +17,10 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 export function maybeInviteToLoader() {
   try {
-    if (localStorage.getItem(ASKED_KEY)) return;
-    localStorage.setItem(ASKED_KEY, "1");
-  } catch { return; } // can't remember the answer: don't ask every time
-  if (!getSetting("builtinLoader")) openLoaderInvite();
+    if (localStorage.getItem(TOLD_KEY)) return;
+    localStorage.setItem(TOLD_KEY, "1");
+  } catch { return; } // can't remember it: don't say it every time
+  if (getSetting("builtinLoader")) openLoaderInvite();
 }
 
 let backdrop = null;
@@ -44,21 +45,22 @@ export function openLoaderInvite() {
       actions.append(b);
     }
     box.replaceChildren(el("div", "dl-title", title), ...paragraphs.map((p) => el("p", "loader-invite-text", p)), actions);
-    actions.lastChild.focus({ preventScroll: true });
+    box.focus({ preventScroll: true });
   };
 
   document.body.append(backdrop);
-  show("Want to try faster streams?", [
-    "Mosaic can now load Twitch by itself, without Streamlink or FFmpeg. In testing, streams started in about half a second instead of two and a half.",
-    "It's new, so it's up to you. If something can't play the new way, Mosaic uses Streamlink like before. You can change this any time in Settings › Player.",
+  holdKeys(box);
+  show("Streams start faster now", [
+    "Mosaic loads Twitch by itself now, without Streamlink or FFmpeg. In testing, streams started in about half a second instead of two and a half.",
+    "If something doesn't play right, you can go back to Streamlink any time in Settings › Player. There's a button there to send feedback too, good or bad.",
   ], [
-    ["Not now", close],
-    ["Turn it on", () => {
-      setSetting("builtinLoader", true);
-      show("It's on", [
-        "The next stream you open will use it.",
-        "Once you've tried it, I'd love to hear how it went, good or bad. Feedback opens a page on GitHub, and there's a button for it in Settings › Player too.",
+    ["Use Streamlink instead", () => {
+      setSetting("builtinLoader", false);
+      show("Back to Streamlink", [
+        "The next stream you open will use Streamlink and FFmpeg, like before.",
+        "If the new way gave you trouble, I'd love to hear what went wrong. Feedback opens a page on GitHub.",
       ], [["Send feedback", () => { close(); sendLoaderFeedback(); }], ["Done", close, true]]);
-    }, true],
+    }],
+    ["Got it", close, true],
   ]);
 }

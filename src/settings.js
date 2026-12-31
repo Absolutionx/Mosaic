@@ -142,7 +142,7 @@ export const DEFAULTS = {
   showVideosTab: true,
   showMultiViewTab: true,
   showDropsTab: true,
-  builtinLoader: false,      // live streams without streamlink (native_live.rs)
+  builtinLoader: true,       // streams without streamlink (native_live.rs); off: streamlink and ffmpeg
   rememberWindow: true,      // reopen at the last window size, position and monitor (window-memory.js)
   startMinimized: false,     // ...and go straight to the tray when it does
   uiZoom: 1,

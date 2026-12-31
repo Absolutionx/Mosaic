@@ -77,6 +77,10 @@ fn resolve_streamlink_path() -> std::path::PathBuf {
 // before the "Install" banner was used), and Windows' own words for it ("program not found") said nothing useful
 pub(crate) fn launch_error(tool: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
+        if crate::native_live::enabled() {
+            // the built-in loader couldn't do it, and the banner only shows with that off
+            return format!("this one needs {tool}, which isn't installed. To install it, turn off Built-in stream loader in Settings, Player");
+        }
         format!("{tool} isn't installed. Click Install in the banner at the top of Mosaic")
     } else {
         format!("couldn't run {tool}: {e}")
