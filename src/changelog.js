@@ -4,6 +4,25 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.18.0",
+    items: [
+      { kind: "new", top: true, title: "Streams start faster", desc: "Mosaic now loads Twitch streams by itself, so you no longer need Streamlink or FFmpeg. You can switch back in Settings > Player." },
+      { kind: "new", title: "Save the last 2 minutes", desc: "Press Alt+S to save the last 2 minutes of a live stream to your PC." },
+      { kind: "new", title: "A tidier header", desc: "Move some buttons into a menu under your profile picture, and choose which tabs stay out. Both are in Settings > App." },
+      { kind: "new", title: "Update button on Linux and Mac", desc: "After this version, new ones install from inside Mosaic." },
+      { kind: "improved", title: "Easier Settings", desc: "Settings are grouped under headings you can jump to, with shorter descriptions and an arrow to put a setting back to its default." },
+      { kind: "improved", title: "Lighter all around", desc: "Busy chats, Browse and VODs use less of your PC, and Mosaic does less while minimized." },
+      { kind: "improved", title: "Pop-out player", desc: "Normalize volume works there now, and Audio only shows a label instead of a black window." },
+      { kind: "improved", title: "Stats for nerds", desc: "See how the stream is loaded and how far behind live you really are." },
+      { kind: "fixed", title: "Internet drops", desc: "Twitch streams and chat start again by themselves once you're back online." },
+      { kind: "fixed", title: "Rewinding a live stream", desc: "Going back a little no longer starts it from the beginning." },
+      { kind: "fixed", title: "Background downloads", desc: "Opening a VOD or Kick stream now stops the stream you were watching." },
+      { kind: "fixed", title: "Normalize volume", desc: "It works as soon as a stream starts, without a click." },
+      { kind: "fixed", title: "Start with your PC", desc: "If the startup entry goes missing, Mosaic puts it back." },
+      { kind: "fixed", title: "What's new window", desc: "An accidental Enter no longer closes it." },
+    ],
+  },
+  {
     version: "1.17.0",
     items: [
       { kind: "new", top: true, title: "Following tab on Browse", desc: "See the channels you follow that are live, the categories you follow, and everyone you follow, with a search box to find someone fast. You can turn it off in Settings > App." },
