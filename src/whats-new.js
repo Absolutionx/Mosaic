@@ -37,7 +37,8 @@ const read = (k) => { try { return localStorage.getItem(k); } catch { return nul
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 // at startup: show the window if this is an update with something to say. returns true when it showed
-export async function maybeShowWhatsNew({ version } = {}) {
+// onClose: runs when that window is closed
+export async function maybeShowWhatsNew({ version, onClose } = {}) {
   let current = version;
   if (!current) { try { current = await getVersion(); } catch { return false; } }
   const seen = read(SEEN_KEY);
@@ -48,14 +49,14 @@ export async function maybeShowWhatsNew({ version } = {}) {
   if (!getSetting("showWhatsNew")) return false;
   const fresh = unseenEntries(before, current, await loadChangelog());
   if (!fresh.length) return false;
-  openWhatsNew({ select: fresh[0].version, fresh: new Set(fresh.map((e) => e.version)), current });
+  openWhatsNew({ select: fresh[0].version, fresh: new Set(fresh.map((e) => e.version)), current, onClose });
   return true;
 }
 
-let backdrop = null, popEscape = null;
+let backdrop = null, popEscape = null, afterClose = null;
 
 // select: the version to show first; fresh: versions that are new to you (a dot in the list)
-export async function openWhatsNew({ select, fresh = new Set(), current } = {}) {
+export async function openWhatsNew({ select, fresh = new Set(), current, onClose = null } = {}) {
   if (backdrop) return;
   const CHANGELOG = await loadChangelog();
   if (backdrop) return; // opened by another call while this one waited
@@ -65,6 +66,7 @@ export async function openWhatsNew({ select, fresh = new Set(), current } = {}) 
   let selected = list.find((e) => e.version === select) || list[0];
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  afterClose = onClose;
   backdrop = el("div", "settings-backdrop whatsnew-backdrop");
   const panel = el("div", "settings-panel whatsnew-panel");
   panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.setAttribute("aria-label", "What's new");
@@ -149,4 +151,7 @@ export function closeWhatsNew() {
   backdrop = null;
   popEscape?.();
   popEscape = null;
+  const then = afterClose;
+  afterClose = null;
+  then?.();
 }

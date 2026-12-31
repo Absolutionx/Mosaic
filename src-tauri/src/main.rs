@@ -27,6 +27,10 @@ mod kick_chat;
 mod kick_oauth;
 mod login_page;
 mod link_preview;
+mod mp4_file;
+mod native_live;
+mod ts_remux;
+mod vod_file;
 mod notify_prefs;
 mod oauth;
 mod pubsub;
@@ -318,6 +322,7 @@ fn main() {
             stream_relay::resolve_clip_url,
             stream_relay::get_live_m3u8_url,
             stream_relay::get_live_preview_url,
+            native_live::live_source,
             stream_relay::get_vod_preview_url,
             stream_relay::stop_stream,
             stream_relay::preload_set,

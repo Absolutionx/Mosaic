@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { showAppToast } from "./app-toast.js";
+import { getSetting, onSettingChange } from "./settings.js";
 
 const appEl = document.getElementById("app");
 const depsBanner = document.getElementById("deps-banner");
@@ -9,6 +10,8 @@ const depsBannerDismiss = document.getElementById("deps-banner-dismiss");
 
 // fails open: any error just means no banner, never a blocked startup
 export async function checkStreamDeps() {
+  // the built-in loader needs neither (native_live.rs)
+  if (getSetting("builtinLoader")) { hideDepsBanner(); return; }
   try {
     const status = await invoke("check_stream_deps");
     if (status.streamlink && status.ffmpeg) {
@@ -59,3 +62,4 @@ depsBannerInstallBtn.addEventListener("click", async () => {
 });
 
 depsBannerDismiss.addEventListener("click", hideDepsBanner);
+onSettingChange((id) => { if (id === "builtinLoader") checkStreamDeps(); });

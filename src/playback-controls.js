@@ -2477,7 +2477,9 @@ export class PlaybackControls {
       if (r) {
         const behind = r.end - v.currentTime;
         if (behind <= CATCHUP_MAX_BEHIND) {
-          const step = CATCHUP_STEPS.find(([over]) => behind > over);
+          const step = CATCHUP_STEPS.find(([over]) => behind > over)
+            // the built-in loader gets newer video in steadier: less in hand is enough
+            || (getSetting("builtinLoader") && behind > CATCHUP_TARGET + 1.5 ? [0, CATCHUP_RATE_FINAL] : null);
           if (step) rate = step[1];
           // already catching up: keep going (gently) until within target + 0.5s
           else if (current > 1 && behind > CATCHUP_TARGET + 0.5) rate = CATCHUP_RATE_FINAL;

@@ -33,6 +33,7 @@ import { openDownloadDialog } from "./vod-downloads.js";
 import { initEmoteCards } from "./emote-card.js";
 import { startWatchTracking } from "./watch-stats.js";
 import { maybeShowWhatsNew, openWhatsNew } from "./whats-new.js";
+import { maybeInviteToLoader, sendLoaderFeedback } from "./loader-invite.js";
 import { initNotificationsPanel } from "./notifications-panel.js";
 import { initLunaPanel } from "./luna-panel.js";
 import { openDropsHub, configureDropsHub } from "./drops-hub.js";
@@ -787,7 +788,7 @@ getVersion()
   .then((v) => {
     appWindow.setTitle(`Mosaic v${v}`);
     // the first start after an update: what changed (whats-new.js). a moment after boot, once the app has painted
-    setTimeout(() => { maybeShowWhatsNew({ version: v }).catch(() => {}); }, 1500);
+    setTimeout(() => { maybeShowWhatsNew({ version: v, onClose: maybeInviteToLoader }).catch(() => {}); }, 1500);
   })
   .catch(() => {}); // non-fatal: title just stays the static default
 setInterval(maybeSaveVodProgress, 15_000);
@@ -1193,8 +1194,13 @@ initVodBookmarks({
 // Settings > Player > Ambient glow (ambient-glow.js): a glow around the video from its colors
 initAmbientGlow({ video: playbackControls.videoEl, host: document.getElementById("video-column"), isPlaying: () => !!session.playing });
 
-// Settings > Player > Normalize volume (audio-normalizer.js): main player only
+// Settings > Player > Normalize volume (audio-normalizer.js); the pop-out has its own (pip.js)
 initAudioNormalizer(playbackControls.videoEl);
+
+// Settings > Player > Built-in stream loader (native_live.rs)
+const applyBuiltinLoader = () => invoke("live_source", { enabled: !!getSetting("builtinLoader") }).catch(() => {});
+applyBuiltinLoader();
+onSettingChange((id) => { if (id === "builtinLoader") applyBuiltinLoader(); });
 
 // right-click menu on the player: Stats for nerds, Copy link, Pop out (player-stats.js)
 function playerLink() {
@@ -1368,6 +1374,7 @@ configureSettingsPanel({
   exportBackup, importBackup, checkForUpdatesNow,
   openWatchStats: () => showWatchStats(),
   openWhatsNew: () => openWhatsNew(),
+  sendLoaderFeedback,
   openWelcome: () => openTourMenu(),
   openShortcuts: () => openShortcuts(),
   openChatFilter: () => openChatFilterModal(() => chat.reloadChatFilter()),

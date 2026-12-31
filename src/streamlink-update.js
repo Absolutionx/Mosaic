@@ -13,6 +13,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { showAppToast } from "./app-toast.js";
 import { pushEscape } from "./escape-stack.js";
+import { getSetting, onSettingChange } from "./settings.js";
 
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const FIRST_CHECK_AFTER_MS = 30 * 1000; // after startup has settled
@@ -85,6 +86,8 @@ export function bundledStreamlinkFinished() {
 
 // check now (force), or when this run's last check is more than a day old. any failure just means no button
 export async function checkStreamlinkUpdate({ force = false } = {}) {
+  // Mosaic loads streams itself then, so an old streamlink doesn't matter
+  if (getSetting("builtinLoader")) { render(null); return null; }
   if (!force && lastCheckAt && Date.now() - lastCheckAt < CHECK_EVERY_MS) return current;
   lastCheckAt = Date.now();
   try {
@@ -176,5 +179,6 @@ export function initStreamlinkUpdate() {
   }
   btn.addEventListener("click", (e) => { e.stopPropagation(); if (card) closeCard(); else openCard(); });
   setTimeout(() => { checkStreamlinkUpdate({ force: true }); }, FIRST_CHECK_AFTER_MS);
+  onSettingChange((id) => { if (id === "builtinLoader") checkStreamlinkUpdate({ force: true }); });
   setInterval(() => { checkStreamlinkUpdate(); }, 6 * 60 * 60 * 1000); // the daily check, if the app stays open
 }

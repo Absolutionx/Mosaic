@@ -163,7 +163,9 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
   const deck = el("div", "welcome-deck");
   stage.append(head, deck);
 
-  const steps = [streamsStep, signInStep, lookStep, choicesStep];
+  // with the built-in loader there's nothing to install first
+  const steps = [...(getSetting("builtinLoader") ? [] : [streamsStep]), signInStep, lookStep, choicesStep];
+  const stepName = () => `Step ${index + 1} of ${steps.length}`;
   let index = 0;
   let card = null;
 
@@ -192,7 +194,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     const foot = el("div", "welcome-card-foot");
     const b = button("welcome-ghost", "Back");
     b.addEventListener("click", () => show(index - 1, -1));
-    if (!back) b.style.visibility = "hidden";
+    if (!back || index === 0) b.style.visibility = "hidden";
     const p = button("welcome-primary", primaryText);
     p.addEventListener("click", onPrimary);
     foot.append(b, p);
@@ -206,7 +208,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 1) Streamlink and FFmpeg: what plays streams (and keeps the ads out). install them here if they're missing
   async function streamsStep(c) {
-    heading(c, "Step 1 of 4", "Get streams playing",
+    heading(c, stepName(), "Get streams playing",
       "Mosaic plays streams through two free tools, Streamlink and FFmpeg. Streamlink is also what keeps the ads out.");
     const TOOLS = [["streamlink", "Streamlink"], ["ffmpeg", "FFmpeg"]];
     const box = el("div", "welcome-status");
@@ -439,7 +441,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 2) accounts: both optional. a sign-in opens the browser; the card notices when it finishes
   async function signInStep(c) {
-    heading(c, "Step 2 of 4", "Sign in",
+    heading(c, stepName(), "Sign in",
       "Optional. Signing in brings your followed channels, chat and channel points. Watching works without it.");
     const list = el("div", "welcome-accounts");
     c.append(list);
@@ -483,7 +485,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 3) a theme, applied live: the app shows through the backdrop behind the card
   async function lookStep(c) {
-    heading(c, "Step 3 of 4", "Pick a look", "You can fine-tune every color later in Settings › Appearance.");
+    heading(c, stepName(), "Pick a look", "You can fine-tune every color later in Settings › Appearance.");
     const grid = el("div", "welcome-themes");
     grid.setAttribute("role", "radiogroup");
     grid.setAttribute("aria-label", "Theme");
@@ -519,7 +521,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 4) the few settings people change first, already on what most want. each applies as you click it
   async function choicesStep(c) {
-    heading(c, "Step 4 of 4", "Set it up your way", "Everything here, and a lot more, is in Settings whenever you change your mind.");
+    heading(c, stepName(), "Set it up your way", "Everything here, and a lot more, is in Settings whenever you change your mind.");
     const CHOICES = [
       { id: "startTab", title: "When Mosaic opens, show", options: [["home", "Home"], ["browse", "Browse"], ["videos", "Videos"]] },
       { id: "leavePlayer", title: "When you leave a stream for another page", options: [["mini", "Mini player"], ["keep", "Sound only"], ["stop", "Stop it"]] },
