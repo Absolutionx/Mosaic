@@ -101,6 +101,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_pinned_chat_messages",
     "get_hype_train",
     "get_channel_prediction",
+    "get_followed_games",
     "get_channel_poll",
     "make_prediction",
     "vote_on_poll",

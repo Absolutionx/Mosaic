@@ -85,7 +85,7 @@ import { restoreWindowPlace, initWindowMemory } from "./window-memory.js";
 import {
   initLayout, switchPage, updateBackToStreamBtn, setTheaterMode,
   toggleTheaterModeAndResync, toggleChatCollapse, toggleFullscreen, toggleWindowFullscreen,
-  isAppFullscreen, isWindowFullscreen, fixFullscreenSurface, restoreLayout, theaterOnWatch,
+  isAppFullscreen, isWindowFullscreen, fixFullscreenSurface, restoreLayout, theaterOnWatch, playbackStarted,
 } from "./layout.js";
 import {
   initChannelInfoBar, channelInfoKickAliasBtn,
@@ -94,7 +94,7 @@ import {
   startChannelInfoRefresh, ensureChannelInfoBarFor, showVodInInfoBar,
   currentChannelFollowState, toggleCurrentFollow,
 } from "./channel-info-bar.js";
-import { isNewInstall, openWelcome, configureWelcome } from "./welcome.js";
+import { isNewInstall, openWelcome, openTourMenu, configureWelcome } from "./welcome.js";
 import { openShortcuts, initShortcuts } from "./shortcuts.js";
 import { configureSleepTimer, setSleepTimer, cancelSleepTimer, sleepMode, sleepLabel, onSleepChange } from "./sleep-timer.js";
 
@@ -820,6 +820,12 @@ const homeFeed = new HomeFeed({
 
 const browsePage = new BrowsePage({
   containerEl: document.getElementById("browse-page"),
+  following: {
+    loggedIn: () => sidebar.loggedIn,
+    ready: () => sidebar.followedReady,
+    list: () => sidebar.getFollowed(),
+    menuItems: (ch, el) => sidebar.followedMenuItems(ch, el),
+  },
   onChannelSelect: (login, stream) => {
     channelInput.value = login;
     // Kick-sourced cards carry platform:"kick"; route those to the Kick watch path. checked on the STREAM so an already-rendered Kick card routes right after a toggle flip
@@ -869,6 +875,7 @@ const offlineVods = new VodsPage({
 });
 function showOfflineView(channel, kick) {
   if (getSetting("offlineView") === "message") return;
+  if (session.pageVisible) return; // you went to a page while it was being looked up: it would open over that page
   document.getElementById("video-column").classList.add("offline-channel");
   offlineVods.show(channel, { kick, offline: true });
 }
@@ -1079,7 +1086,7 @@ function paletteActions() {
   add("What's new", "App", () => openWhatsNew());
   add("Full screen window", "App", () => toggleWindowFullscreen(), { keys: ["F11"] });
   add("Keyboard shortcuts", "App", () => openShortcuts(), { keys: ["?"] });
-  add("Welcome tour", "App", () => openWelcome({ replay: true }));
+  add("Welcome tour", "App", () => openTourMenu());
   return out;
 }
 initCommandPalette({
@@ -1361,7 +1368,7 @@ configureSettingsPanel({
   exportBackup, importBackup, checkForUpdatesNow,
   openWatchStats: () => showWatchStats(),
   openWhatsNew: () => openWhatsNew(),
-  openWelcome: () => openWelcome({ replay: true }),
+  openWelcome: () => openTourMenu(),
   openShortcuts: () => openShortcuts(),
   openChatFilter: () => openChatFilterModal(() => chat.reloadChatFilter()),
   openHiddenChannels: () => openHiddenChannelsModal(),
@@ -2059,7 +2066,8 @@ function maybeSaveVodProgress() {
 // status pill (which leaves errors out) and the player's placeholder (hidden again by the page), so a failed
 // start looked like a click that did nothing, e.g. on a first install before streamlink is installed
 function showPageAfterFailedStart(what, err) {
-  if (session.lastActivePage === "browse") browsePage.show();
+  if (session.pageVisible) { /* you already went to a page while it loaded: stay there */ }
+  else if (session.lastActivePage === "browse") browsePage.show();
   else if (session.lastActivePage === "videos") videosPage.show();
   // a VOD opened from Home has no VODs page to go back to (vodsChannel is empty: that page then asked
   // Twitch for the videos of "null")
@@ -2201,7 +2209,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
         kickInfo,
         `${channel} is offline on Twitch. Playing on Kick.`,
       );
-      updateBackToStreamBtn();
+      playbackStarted();
       resyncChannelInfoBarVisibility();
       return;
     }
@@ -2249,7 +2257,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
         videoPlaceholder.style.display = "none";
         // go through start() (not attachHlsLive directly) so every control it sets up (PiP, overlay, cursor auto-hide, seek bar, quality menu, poller) is initialized. the nativeHlsLive opt just swaps the MSE attach for hls.js inside attachStream
         playbackControls.start(channel, m3u8Url, session.currentQuality, 0, 0, { nativeHlsLive: true });
-        updateBackToStreamBtn();
+        if (!playbackStarted()) return;
         resyncChannelInfoBarVisibility();
 
         // same background live-DVR + info-bar refresh the MSE path sets up, so DVR seeking and the viewer count work here too
@@ -2296,7 +2304,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
     setStatus(`Playing: ${channel}`);
     videoPlaceholder.style.display = "none";
     playbackControls.start(channel, relayUrl, session.currentQuality);
-    updateBackToStreamBtn();
+    if (!playbackStarted()) return;
     resyncChannelInfoBarVisibility();
 
     // fetch live VOD info in the background so live-DVR is ready the moment the user seeks past the buffer. fire-and-forget: on failure live-DVR stays unavailable and seeking clamps
@@ -2452,7 +2460,7 @@ async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", start
     watchReplay("vod", String(videoId), playbackControls.videoEl,
       () => session.playing && session.intendedChannel === `vod:${videoId}` && playbackControls.currentChannel === `vod:${videoId}`);
     resolvePipVodUrl(videoId);
-    updateBackToStreamBtn();
+    if (!playbackStarted()) return;
     // show the VOD's channel in the info bar (Follow / Subscribe / Videos), even when it was opened
     // from Home where no channel info was loaded; keeps existing info when it's already this channel
     if (broadcastLogin) {
@@ -2574,7 +2582,7 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
       startPositionSecs,
       { kickVod: true }
     );
-    updateBackToStreamBtn();
+    if (!playbackStarted()) return;
     resyncChannelInfoBarVisibility();
   } catch (err) {
     if (seq !== watchSeq || session.intendedChannel !== `vod:${videoId}`) return;
@@ -2700,7 +2708,7 @@ async function watchKickChannel(channel) {
     info,
     `Now playing ${channel} on Kick`,
   );
-  updateBackToStreamBtn();
+  playbackStarted();
   resyncChannelInfoBarVisibility();
 }
 

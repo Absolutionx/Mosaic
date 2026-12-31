@@ -4,6 +4,22 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.17.0",
+    items: [
+      { kind: "new", top: true, title: "Following tab on Browse", desc: "See the channels you follow that are live, the categories you follow, and everyone you follow, with a search box to find someone fast. You can turn it off in Settings > App." },
+      { kind: "new", title: "Bigger welcome tour", desc: "A look around Mosaic in short parts: finding streams, watching, chat, MultiView, drops and themes. Open it any time from Settings > App." },
+      { kind: "new", title: "Double-click for fullscreen", desc: "Double-click the video to go fullscreen, and again to leave. It works on each stream in MultiView too. It's off until you turn it on in Settings > Player." },
+      { kind: "improved", title: "MultiView is lighter on your PC", desc: "Each stream plays at the quality that fits its size, which is much easier on your graphics card and connection, and streams start faster. You can still pick a quality per stream, or choose Source for all of them in Settings." },
+      { kind: "improved", title: "MultiView while minimized", desc: "After Mosaic has been minimized for a while, streams you can't hear stop and the rest drop to their lowest quality." },
+      { kind: "improved", title: "Emotes in your mentions", desc: "The mentions list shows emotes as pictures instead of their names." },
+      { kind: "improved", title: "Category viewer counts", desc: "The biggest categories on Browse show Twitch's own viewer numbers." },
+      { kind: "improved", title: "Top streams on Home", desc: "The row has new round arrows, and its edges fade out." },
+      { kind: "fixed", title: "Leaving a stream while it loads", desc: "The stream no longer plays in the background with nothing on screen. You get the mini player as usual." },
+      { kind: "fixed", title: "Reading back in a busy chat", desc: "Chat stays where you scrolled to instead of slowly drifting." },
+      { kind: "fixed", title: "Hover previews on Home", desc: "A preview no longer cuts out when the page refreshes." },
+    ],
+  },
+  {
     version: "1.16.0",
     items: [
       { kind: "new", top: true, title: "MultiView control bar", desc: "One bar floats over the top of your streams and only shows while you move the mouse. Each stream has its own volume and mute there. Hover one for its title, game and viewers, or drag to rearrange them." },

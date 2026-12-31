@@ -70,6 +70,9 @@ function resolveUrl(src) {
   return p;
 }
 
+// a card is playing its video on hover (or about to)
+export function livePreviewActive() { return !!active; }
+
 // stop whatever preview is playing (or about to). safe to call any time
 export function stopLivePreview() {
   const a = active;

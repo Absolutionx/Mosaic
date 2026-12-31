@@ -6,6 +6,8 @@ import { themedSelect } from "./themed-select.js";
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
+import { getSetting, onSettingChange } from "./settings.js";
+import { FollowingTab } from "./browse-following.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { attachLivePreview } from "./live-preview.js";
@@ -99,10 +101,23 @@ function dedupeStreams(have, more) {
 }
 
 export class BrowsePage {
-  constructor({ containerEl, onChannelSelect }) {
+  constructor({ containerEl, onChannelSelect, following = null }) {
     this.containerEl = containerEl;
     this.onChannelSelect = onChannelSelect || (() => {});
     this.avatars = new Map();
+    // the Following tab (browse-following.js): what you follow, from the sidebar
+    this.followingTab = following && new FollowingTab({
+      following,
+      onChannelSelect: this.onChannelSelect,
+      buildStreamCard: (s) => this.buildStreamCard(s),
+      buildGameCard: (g) => this.buildGameCard(g),
+      seedAvatar: (id, url) => { if (url) this.avatars.set(id, url); },
+    });
+    onSettingChange((id) => {
+      if (id !== "followingTab") return;
+      if (this.activeTab === "following") this.activeTab = "categories";
+      if (this.loaded && !this._initialLoadInProgress && !this._released) this.render();
+    });
     this.games = [];
     this.categoryCounts = new Map();
     // currently drilled-into category, or null at the top-level grid
@@ -181,6 +196,7 @@ export class BrowsePage {
   // reload now if showing, else mark stale for the next show()
   reloadForPlatformChange() {
     this._released = false; // the next show() loads afresh anyway
+    this.followingTab?.reset();
     this.games = [];
     this.topLiveStreams = [];
     this.categoryCounts = new Map();
@@ -320,6 +336,7 @@ export class BrowsePage {
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (distanceFromBottom > SCROLL_TRIGGER_PX) return;
 
+    if (this.activeTab === "following") return; // all there already
     if (this.activeTab === "live") {
       this.loadMoreLiveStreams();
     } else if (this.searchResults === null) {
@@ -732,6 +749,19 @@ export class BrowsePage {
     });
     row.appendChild(liveTab);
 
+    if (this.followingTab && !isKick() && getSetting("followingTab")) {
+      const followingTab = document.createElement("button");
+      followingTab.className = "browse-tab" + (this.activeTab === "following" ? " is-active" : "");
+      followingTab.textContent = "Following";
+      followingTab.addEventListener("click", () => {
+        if (this.activeTab === "following") return;
+        this.activeTab = "following";
+        this.containerEl.scrollTop = 0;
+        this.render();
+      });
+      row.appendChild(followingTab);
+    }
+
     return row;
   }
 
@@ -815,6 +845,10 @@ export class BrowsePage {
     this.containerEl.appendChild(this.buildPageTitle());
     this.containerEl.appendChild(this.buildPillsRow());
     this.containerEl.appendChild(this.buildTabsRow());
+    if (this.activeTab === "following") {
+      this.containerEl.appendChild(this.followingTab.render());
+      return;
+    }
     this.containerEl.appendChild(this.buildControlsRow());
 
     if (this.activeTab === "live") {
@@ -927,11 +961,12 @@ export class BrowsePage {
 
     // approximated count (get_category_viewer_counts), omitted rather than "0 viewers" for an
     // unmeasured category, which would read as "nobody's watching"
-    const counts = this.categoryCounts.get(game.id);
-    if (counts && counts.viewer_count > 0) {
+    // (a followed one carries its own)
+    const viewerCount = game.viewer_count ?? this.categoryCounts.get(game.id)?.viewer_count ?? 0;
+    if (viewerCount > 0) {
       const viewers = document.createElement("div");
       viewers.className = "browse-game-viewers";
-      viewers.textContent = `${formatViewerCount(counts.viewer_count)} viewers`;
+      viewers.textContent = `${formatViewerCount(viewerCount)} viewers`;
       card.appendChild(viewers);
     }
 

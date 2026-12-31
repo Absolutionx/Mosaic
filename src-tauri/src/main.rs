@@ -380,6 +380,7 @@ fn main() {
             helix::get_pinned_chat_messages,
             helix::get_hype_train,
             helix::get_channel_prediction,
+            helix::get_followed_games,
             helix::get_channel_poll,
             helix::make_prediction,
             helix::vote_on_poll,

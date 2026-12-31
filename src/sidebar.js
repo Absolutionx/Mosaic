@@ -241,6 +241,7 @@ export class ChannelsSidebar {
           id: r.broadcaster_id,
           login: r.broadcaster_login,
           title: live ? live.title : "",
+          tags: live?.tags || [],
           name: r.broadcaster_name,
           avatar: this.avatars.get(r.broadcaster_id) || "",
           live: Boolean(live),
@@ -1205,6 +1206,11 @@ export class ChannelsSidebar {
     };
     setTimeout(() => document.addEventListener("mousedown", close), 0);
   }
+
+  // everyone you follow on Twitch, live first, for Browse's Following tab
+  getFollowed() { return isKick() ? [] : this.followed; }
+  // the right-click items a followed row has here (favorite, notify, past broadcasts), for a card elsewhere
+  followedMenuItems(ch, el) { return this._contextItems(ch, { showNotifyToggle: true }, el); }
 
   // Channels for Home's MultiView launcher: followed Twitch channels that are live right now and that you
   // either favorited or turned "Notify when live" on for (the bell). Favorites first, then by viewers, so
