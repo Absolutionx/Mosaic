@@ -22,6 +22,7 @@ pub(crate) fn enabled() -> bool {
 // be compared
 #[derive(Default)]
 pub(crate) struct SourceInfo {
+    login: String,
     native: AtomicBool,
     first_video_ms: AtomicU64,
     segments: AtomicU64,
@@ -82,7 +83,7 @@ fn infos() -> &'static Mutex<HashMap<String, Arc<SourceInfo>>> {
 
 // a fresh record for a channel that's starting
 pub(crate) fn track(login: &str) -> Arc<SourceInfo> {
-    let info = Arc::new(SourceInfo::default());
+    let info = Arc::new(SourceInfo { login: login.to_ascii_lowercase(), ..Default::default() });
     if let Ok(mut m) = infos().lock() {
         if m.len() > 50 { m.clear(); }
         m.insert(login.to_ascii_lowercase(), info.clone());
@@ -298,6 +299,58 @@ pub(crate) fn parse_playlist(text: &str, base: &str) -> Playlist {
     out
 }
 
+// dev builds with MOSAIC_TEST_ADS=1 (stream_relay.rs, live_token): writes what happens to "Mosaic ad test.txt" in
+// Downloads, to leave a stream on overnight and read it later. besides the ads that were skipped, it notes every
+// mark in the playlist an ordinary stream doesn't have, for an ad that isn't recognized as one
+struct AdLog { login: String, seen: std::collections::HashSet<String>, wrote: Instant }
+impl AdLog {
+    fn start(login: &str) -> Option<AdLog> {
+        if !crate::stream_relay::testing_ads() { return None; }
+        let log = AdLog { login: login.to_string(), seen: Default::default(), wrote: Instant::now() };
+        log.line("started");
+        Some(log)
+    }
+    fn line(&self, text: &str) {
+        use std::io::Write;
+        let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) else { return };
+        let path = std::path::Path::new(&home).join("Downloads").join("Mosaic ad test.txt");
+        // opened for each line, and on the disk before going on: whatever ends the app, what's written stays
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{}  {}: {text}", chrono::Local::now().format("%m-%d-%y %H:%M:%S"), self.login);
+            let _ = f.sync_data();
+        }
+    }
+    fn playlist(&mut self, text: &str, list: &Playlist, info: &SourceInfo) {
+        for mark in unusual_marks(text) {
+            if self.seen.len() < 200 && self.seen.insert(mark.clone()) {
+                let skipping = list.segments.iter().any(|s| s.ad);
+                self.line(&format!("unusual mark ({}): {mark}", if skipping { "an ad is being skipped" } else { "NOT taken for an ad, it plays" }));
+            }
+        }
+        if self.wrote.elapsed() >= Duration::from_secs(60) {
+            self.wrote = Instant::now();
+            let n = |a: &AtomicU64| a.load(Ordering::Relaxed);
+            self.line(&format!("{} loaded, {} ads skipped, {} lost", n(&info.segments), n(&info.ads_skipped), n(&info.lost)));
+        }
+    }
+}
+
+// what a plain live playlist doesn't have: a segment not titled "live", and date ranges other than the ones Twitch
+// always sends. without what changes each time (ids, times, addresses), so each kind comes up once
+fn unusual_marks(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter_map(|l| {
+        if let Some(i) = l.strip_prefix("#EXTINF:") {
+            let title = i.split_once(',').map_or("", |t| t.1).split('|').next().unwrap_or("").trim();
+            return (!title.is_empty() && title != "live").then(|| format!("a piece titled {:?}", title.chars().take(60).collect::<String>()));
+        }
+        let a = attrs(l.strip_prefix("#EXT-X-DATERANGE:")?);
+        let class = a.get("CLASS").cloned().unwrap_or_default();
+        if ["timestamp", "twitch-session", "twitch-stream-source", "twitch-trigger", "twitch-assignment"].contains(&class.as_str()) { return None; }
+        let id: String = a.get("ID").map(|i| i.chars().take_while(|c| !c.is_ascii_digit()).take(40).collect()).unwrap_or_default();
+        Some(format!("a range of class {class:?}, id {id:?}"))
+    }).collect()
+}
+
 // ---- downloading ----
 
 // (tests serve their streams from this computer, which the app never fetches from)
@@ -454,14 +507,17 @@ fn best_clip(json: &serde_json::Value) -> Option<String> {
 }
 
 async fn start(client: reqwest::Client, url: String, low_latency: bool, info: Arc<SourceInfo>) -> Result<(DuplexStream, Loader), String> {
-    let first = parse_playlist(&get_text(&client, &url).await.map_err(|e| format!("video playlist: {e}"))?, &url);
+    let text = get_text(&client, &url).await.map_err(|e| format!("video playlist: {e}"))?;
+    let first = parse_playlist(&text, &url);
+    let mut log = AdLog::start(&info.login);
+    if let Some(l) = &mut log { l.playlist(&text, &first, &info); }
     // room for a few seconds, so a slow reader slows the download instead of filling memory
     let (tx, rx) = tokio::io::duplex(2 * 1024 * 1024);
-    let task = tokio::spawn(run(client, url, low_latency, first, tx, info));
+    let task = tokio::spawn(run(client, url, low_latency, first, tx, info, log));
     Ok((rx, Loader(task.abort_handle())))
 }
 
-async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Playlist, mut out: DuplexStream, info: Arc<SourceInfo>) {
+async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Playlist, mut out: DuplexStream, info: Arc<SourceInfo>, mut log: Option<AdLog>) {
     // how many segments behind the newest one to start (streamlink's numbers). the ones still being made
     // (prefetch) count, and are used with low latency off too, unlike streamlink: the player then keeps the same
     // few seconds in hand, of newer video
@@ -470,6 +526,7 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
     let mut next: Option<u64> = None;
     let mut map: Option<String> = None;
     let mut failures = 0u32;
+    let mut ads = 0u32; // in a row
     let mut playlist = Some(first);
     let mut asked = Instant::now();
     loop {
@@ -478,11 +535,17 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
             None => {
                 asked = Instant::now();
                 match get_text(&client, &url).await {
-                    Ok(t) => { failures = 0; parse_playlist(&t, &url) }
+                    Ok(t) => {
+                        failures = 0;
+                        let list = parse_playlist(&t, &url);
+                        if let Some(l) = &mut log { l.playlist(&t, &list, &info); }
+                        list
+                    }
                     Err(e) => {
                         failures += 1;
                         if failures >= 5 {
                             eprintln!("[native_live] the playlist stopped answering ({e}), ending");
+                            if let Some(l) = &log { l.line(&format!("ended: the playlist stopped answering ({e})")); }
                             return;
                         }
                         tokio::time::sleep(Duration::from_millis(500 * failures as u64)).await;
@@ -515,8 +578,18 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
             fresh = true;
             next = Some(s.num + 1);
             if s.ad {
+                if ads == 0 {
+                    eprintln!("[native_live] an ad started, skipping it");
+                    if let Some(l) = &log { l.line("AN AD STARTED, skipping it"); }
+                }
+                ads += 1;
                 info.ads_skipped.fetch_add(1, Ordering::Relaxed);
                 continue;
+            }
+            if ads > 0 {
+                eprintln!("[native_live] the stream is back, {ads} ad pieces skipped");
+                if let Some(l) = &log { l.line(&format!("the stream is back, {ads} ad pieces skipped")); }
+                ads = 0;
             }
             if s.map.is_some() && s.map != map {
                 match copy(&client, s.map.as_deref().unwrap_or_default(), &mut out).await {
@@ -539,7 +612,10 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
                 Piece::Failed => { info.lost.fetch_add(1, Ordering::Relaxed); }
             }
         }
-        if list.ended { return; }
+        if list.ended {
+            if let Some(l) = &log { l.line("ended: the streamer stopped"); }
+            return;
+        }
         // the next look: a segment's length after the last one, sooner when nothing was new
         let wait = Duration::from_secs_f64(if fresh { wait } else if ahead { 0.5 } else { (wait / 2.0).max(0.5) });
         tokio::time::sleep(wait.saturating_sub(asked.elapsed())).await;
@@ -570,6 +646,14 @@ mod tests {
         assert_eq!(url("audio_only"), Some("https://a.example/a.m3u8"));
         assert_eq!(url("1920p60_portrait"), Some("https://a.example/tall.m3u8"));
         assert_eq!(url("720p60"), None);
+    }
+
+    #[test]
+    fn notes_unusual_marks() {
+        let plain = "#EXTM3U\n#EXT-X-DATERANGE:ID=\"source-1\",CLASS=\"twitch-stream-source\"\n#EXT-X-DATERANGE:ID=\"playlist-session-1\",CLASS=\"timestamp\"\n#EXTINF:2.0,live\na.ts\n#EXTINF:2.0,\nb.ts\n";
+        assert!(unusual_marks(plain).is_empty());
+        let ad = "#EXT-X-DATERANGE:ID=\"stitched-ad-17355\",CLASS=\"twitch-stitched-ad\"\n#EXTINF:2.0,Amazon|12345\na.ts\n";
+        assert_eq!(unusual_marks(ad), ["a range of class \"twitch-stitched-ad\", id \"stitched-ad-\"", "a piece titled \"Amazon\""]);
     }
 
     #[test]

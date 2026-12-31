@@ -2174,8 +2174,18 @@ pub(crate) const PREVIEW_TOKEN_QUERY: &str = "query PlaybackAccessToken($login: 
 streamPlaybackAccessToken(channelName: $login, params: {platform: \"web\", playerBackend: \"mediaplayer\", playerType: $playerType}) \
 { value signature } }";
 
+// dev build only, MOSAIC_TEST_ADS=1: asks the way twitch.tv's own player does, to see ads being skipped, and keeps
+// a log of them (native_live.rs, AdLog)
+pub(crate) fn testing_ads() -> bool {
+    cfg!(debug_assertions) && std::env::var("MOSAIC_TEST_ADS").is_ok_and(|v| v == "1")
+}
+
 // a live channel's playback token (value, signature), asked for the way streamlink does (native_live.rs)
 pub(crate) async fn live_token(login: &str) -> Result<(String, String), String> {
+    if testing_ads() {
+        eprintln!("[native_live] {login}: asking as twitch.tv's player (MOSAIC_TEST_ADS)");
+        return preview_token(PREVIEW_TOKEN_QUERY, serde_json::json!({ "login": login, "playerType": "site" }), "streamPlaybackAccessToken").await;
+    }
     preview_token(
         &PREVIEW_TOKEN_QUERY.replace("\"web\"", "\"site\""),
         serde_json::json!({ "login": login, "playerType": "embed" }),
