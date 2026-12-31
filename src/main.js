@@ -1326,6 +1326,15 @@ onSettingChange((id, v) => {
       sidebar.renderFollowed?.();
       break;
     case "autostart":
+      // Windows keeps one startup entry for every copy of Mosaic. a dev build can't open by itself, so it must
+      // never put itself in there: that left a cmd window and no Mosaic when the PC started
+      if (import.meta.env.DEV) {
+        if (v) {
+          setSetting("autostart", false);
+          showAppToast("The dev build can't start with your computer. Turn this on in the installed Mosaic.", { error: true, ms: 7000 });
+        }
+        break;
+      }
       invoke(v ? "plugin:autostart|enable" : "plugin:autostart|disable").catch((err) => {
         console.warn("[settings] autostart:", err);
         setStatus("Couldn't change the startup setting");
@@ -1348,8 +1357,12 @@ applyZoom();
 // and on a startup launch with "start minimized" on, go straight to the tray
 (async () => {
   try {
-    const enabled = await invoke("plugin:autostart|is_enabled");
-    if (!!enabled !== !!getSetting("autostart")) setSetting("autostart", !!enabled);
+    if (!import.meta.env.DEV) {
+      const enabled = await invoke("plugin:autostart|is_enabled");
+      if (!!enabled !== !!getSetting("autostart")) setSetting("autostart", !!enabled);
+      // written again each time, so an entry that points at another copy (a dev build did that) is put right
+      else if (enabled) await invoke("plugin:autostart|enable");
+    }
   } catch { /* plugin unavailable: leave the setting as is */ }
   try {
     if (getSetting("startMinimized") && await invoke("launched_at_startup")) {
