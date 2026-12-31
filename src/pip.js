@@ -50,7 +50,7 @@ videoEl.volume = volume;
 videoEl.muted = muted;
 volSlider.value = String(volume);
 // Settings > Player > Normalize volume. without it the pop-out was quieter than the player it came from
-initAudioNormalizer(videoEl, { tryNow: true });
+initAudioNormalizer(videoEl);
 
 // reopen where last closed, else bottom-right of the current monitor. created hidden (see
 // enterNativePip) so this runs before anything shows. position/size persist via localStorage
