@@ -564,6 +564,16 @@ export class PlaybackControls {
     });
     // every Kick attach builds a new hls instance, re-pin the user's picked rendition on it
     if (this._isKickSession) this._applyKickPreferredLevel();
+    // caught up with the recording as it was when it loaded: get the part written since, or go back to live when
+    // there's none yet. left alone the video counts as finished, and playing it again starts from 0:00
+    if (this._liveDvr && vodOffsetSecs >= 0) {
+      const mine = this._hlsVod, since = Date.now();
+      this.videoEl.addEventListener("ended", () => {
+        if (!this._liveDvr || this._hlsVod !== mine) return;
+        if (Date.now() - since < 20_000) this.onLiveDvrSeek?.(0);
+        else this.attachHlsDvr(vodUrl, this.videoEl.currentTime);
+      }, { once: true });
+    }
   }
 
   // tells the CURRENT live relay attachment it's about to be killed on purpose, so its EOF isn't
@@ -2273,7 +2283,7 @@ export class PlaybackControls {
       const end = seekable.end(seekable.length - 1);
 
       // Twitch's raw MSE relay: seekable spans the whole session even after trimming, so the actually-buffered range (not seekable's start) is the real earliest reachable point. Kick's hls.js seekable IS accurate for a live playlist
-      const actualRange = this._isKickSession
+      const actualRange = this._isKickSession || this._nativeHlsLive // hls.js gets what's left the buffer again
         ? this._getKickSeekableRange()
         : this._getActualBufferedRange();
       const start = actualRange ? actualRange.start : end;
@@ -2342,7 +2352,7 @@ export class PlaybackControls {
       const end = seekable.end(seekable.length - 1);
 
       // same fix as seekToClickPosition: Kick's hls.js seekable is accurate (the live manifest's DVR window); Twitch's raw MSE relay needs the actually-buffered range, since its seekable reports the whole session even after trimming
-      const actualRange = this._isKickSession
+      const actualRange = this._isKickSession || this._nativeHlsLive // hls.js gets what's left the buffer again
         ? this._getKickSeekableRange()
         : this._getActualBufferedRange();
       const start = actualRange ? actualRange.start : end;
