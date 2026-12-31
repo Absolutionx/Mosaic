@@ -12081,3 +12081,31 @@ body.header-compact header .titlebar-action-buttons #kick-login-btn { position: 
 #sidebar-games[hidden] { display: none; }
 .sidebar-game .sidebar-channel-avatar { width: 30px; height: 40px; margin: 0 2px; border-radius: 4px; }
 #app.sidebar-collapsed .sidebar-game .sidebar-channel-avatar { width: 30px; height: 40px; border-radius: 4px; }
+
+/* ---- "Link account" (pin-auth.js): over whatever offered it, the drops window and the welcome included ---- */
+.pin-auth-overlay { z-index: 31000; }
+.pin-auth-list { margin: 10px 0 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.75; color: var(--m-text, #e7ebf2); }
+.pin-auth-note { margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--m-muted, #9aa5b4); }
+.pin-auth-note b { color: var(--m-text, #e7ebf2); font-weight: 600; }
+.pin-auth-list li::marker { color: var(--m-faint, #697386); }
+.pin-auth-modal .pin-auth-btn.primary, .link-card-btn {
+  background: color-mix(in srgb, var(--m-text, #e7ebf2) 15%, transparent); color: var(--m-text, #e7ebf2);
+  border: 1px solid color-mix(in srgb, var(--m-text, #e7ebf2) 26%, transparent);
+}
+.pin-auth-modal .pin-auth-btn.primary:hover, .link-card-btn:hover { background: color-mix(in srgb, var(--m-text, #e7ebf2) 23%, transparent); }
+.pin-auth-modal .pin-auth-btn:focus-visible, .link-card button:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 10px rgba(255, 255, 255, .45); }
+/* the sidebar's card */
+.link-card { position: relative; margin: 2px 8px 14px; padding: 12px; border-radius: 10px; background: var(--m-surface-2, #1c222c); border: 1px solid var(--m-border, #29313d); }
+.link-card[hidden], #app.sidebar-collapsed .link-card { display: none; }
+.link-card-title { padding-right: 20px; font-size: 13px; font-weight: 700; color: var(--m-text, #e7ebf2); }
+.link-card-text { margin: 4px 0 10px; font-size: 12px; line-height: 1.45; color: var(--m-muted, #9aa5b4); }
+.link-card-btn { width: 100%; padding: 7px 10px; border-radius: 7px; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.link-card-close { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--m-faint, #697386); font-size: 11px; cursor: pointer; }
+.link-card-close:hover { color: var(--m-text, #e7ebf2); background: var(--m-raised, #232b36); }
+/* the menu under your name */
+#user-menu-link { display: none; }
+body.account-unlinked #user-menu-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hub-link { display: block; margin: 14px auto 0; }
+.welcome-account-link[hidden] { display: none; }
+.welcome-account-link .welcome-account-btn { white-space: nowrap; flex: none; }
+.welcome-account-link .welcome-account-logo { background: rgba(255, 255, 255, .1); }

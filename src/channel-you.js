@@ -409,7 +409,7 @@ function openPanel() {
     openUrl(url).catch((err) => console.error("Failed to open Twitch in the browser:", err));
     closeChannelYou();
   });
-  refs.connect = actions.appendChild(el("button", "cyou-btn", "Connect Twitch"));
+  refs.connect = actions.appendChild(el("button", "cyou-btn", "Link account"));
   refs.connect.type = "button";
   refs.connect.addEventListener("click", () => {
     closeChannelYou();

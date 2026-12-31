@@ -7,6 +7,7 @@ import { getSetting, setSetting, notificationAllowed, notificationOptions } from
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
+import { accountLinked } from "./pin-auth.js";
 import { getKickFollows, onKickFollowsChange } from "./kick-follows.js";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { streamHasDropsEnabled } from "./drops.js";
@@ -33,7 +34,7 @@ function previewUptime(startedAt) {
 }
 
 export class ChannelsSidebar {
-  constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect, onOpenVideos, onOpenCategory }) {
+  constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect, onOpenVideos, onOpenCategory, onLinkAccount }) {
     this.onOpenVideos = onOpenVideos || null;
     this.onOpenCategory = onOpenCategory || (() => {});
     this._followedGames = null; // { at, rows }: the categories you follow, for who's live in them
@@ -71,6 +72,13 @@ export class ChannelsSidebar {
       this.renderFollowed();
     });
 
+    document.getElementById("link-card-btn")?.addEventListener("click", () => onLinkAccount?.());
+    document.getElementById("link-card-close")?.addEventListener("click", () => {
+      try { localStorage.setItem("linkCardClosed", "1"); } catch { /* back next time */ }
+      this._linkCardClosed = true;
+      this.updateLinkCard();
+    });
+
     this.topLiveMoreBtn = document.getElementById("top-live-more-btn");
     this.topLiveMoreBtn?.addEventListener("click", () => {
       this._allTopLive = !this._allTopLive;
@@ -93,6 +101,7 @@ export class ChannelsSidebar {
 
   onLogin() {
     this.loggedIn = true;
+    this.updateLinkCard();
     this.loginPromptEl.style.display = "none";
     this.refresh();
     if (!this.refreshTimer) {
@@ -103,6 +112,7 @@ export class ChannelsSidebar {
   // signing out of Twitch: the followed list was that account's
   onLogout() {
     this.loggedIn = false;
+    this.updateLinkCard();
     if (isKick()) return; // Kick's Following list is local and needs no login
     this.followed = [];
     this._followedGames = null;
@@ -837,6 +847,15 @@ export class ChannelsSidebar {
   // remembered between launches. not on the phone, whose sidebar is a different layout
   isCollapsed() {
     return document.getElementById("app")?.classList.contains("sidebar-collapsed") || false;
+  }
+
+  // "See channels picked for you": while you're signed in without a linked account, until it's closed
+  updateLinkCard() {
+    const card = document.getElementById("link-card");
+    if (!card) return;
+    let closed = this._linkCardClosed;
+    try { closed ||= localStorage.getItem("linkCardClosed") === "1"; } catch { /* storage off */ }
+    card.hidden = isKick() || !this.loggedIn || accountLinked() !== false || !!closed;
   }
 
   _initCollapse() {

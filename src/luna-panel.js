@@ -212,10 +212,10 @@ function render() {
     scroll.append(p);
   } else if (connected === false) {
     const p = el("div", "luna-note");
-    const go = el("button", "luna-btn primary", "Connect Twitch");
+    const go = el("button", "luna-btn primary", "Link account");
     go.type = "button";
     go.addEventListener("click", () => { closeLunaPanel(); deps.connectTwitch(() => { resetLuna(); openLunaPanel(); }); });
-    p.append(el("div", null, "Your Prime offers come through the same Twitch connection as drops and channel points."), go);
+    p.append(el("div", null, "Your Prime offers need your Twitch account linked, like drops and channel points."), go);
     scroll.append(p);
   } else if (!data && (loading || connected === null)) {
     scroll.append(el("div", "notif-empty", "Loading…"));

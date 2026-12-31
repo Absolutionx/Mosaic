@@ -17,7 +17,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { TwitchChat } from "./chat.js";
 import { openChatFilterModal } from "./chat-filter.js";
-import { openPinAuthModal } from "./pin-auth.js";
+import { openPinAuthModal, accountLinked, checkAccountLinked, onLinkChange } from "./pin-auth.js";
 import { openRewardsModal } from "./rewards.js";
 import { initChannelYou, resetChannelYou } from "./channel-you.js";
 import { startSubExpiryReminders, resetSubExpiry } from "./sub-expiry.js";
@@ -696,6 +696,7 @@ const sidebar = new ChannelsSidebar({
   topLiveListEl: document.getElementById("top-live-list"),
   // a followed channel's Videos button: its past broadcasts, the same page as the info bar's Videos
   onOpenVideos: (login) => openChannelVideos(login),
+  onLinkAccount: () => linkAccount(),
   onOpenCategory: (game) => { document.getElementById("browse-tab")?.click(); browsePage.openGame(game); },
   onChannelSelect: (login, stream) => {
     channelInput.value = login;
@@ -708,6 +709,14 @@ const sidebar = new ChannelsSidebar({
   },
 });
 sidebar.init(loginSettled);
+// "Link account" (pin-auth.js): the sidebar's card, the profile menu, and what fills in once it's linked
+function linkAccount() { openPinAuthModal(() => { if (chat.roomId) chat._startPinPoll(chat.roomId); }); }
+document.getElementById("user-menu-link")?.addEventListener("click", () => linkAccount());
+onLinkChange((linked, before) => {
+  sidebar.updateLinkCard();
+  if (before !== null) { sidebar.refreshTopLive(); sidebar.refreshCategories(true); } // not at startup: they load by themselves
+});
+checkAccountLinked();
 // the channel info bar can start a stream, change page, and write the status line, app-shell concerns it can't import without a cycle, so they're handed to it here
 checkStreamDeps();
 initStreamlinkUpdate(); // a newer streamlink (what blocks Twitch ads): checked daily, one-click update
@@ -1375,10 +1384,8 @@ onSettingChange((id, v) => {
       break;
     case "liveChannelsSource":
     case "sidebarCategories":
-      // these come with the account linked for drops: offer to link it (top channels until then)
-      if (v !== "top" && v !== "off" && !isKick()) invoke("twitch_device_connected").then((ok) => {
-        if (!ok) { closeSettingsPanel(); openPinAuthModal(() => { sidebar.refreshTopLive(); sidebar.refreshCategories(true); }); }
-      }).catch(() => {});
+      // these need the account linked: offer it (top channels until then)
+      if (v !== "top" && v !== "off" && !isKick() && accountLinked() === false) { closeSettingsPanel(); linkAccount(); }
       if (id === "sidebarCategories") sidebar.refreshCategories(true);
       else sidebar.refreshTopLive();
       break;
@@ -2906,6 +2913,7 @@ onPlatformChange(() => {
   browsePage.reloadForPlatformChange();
   sidebar.refreshTopLive();
   sidebar.refreshCategories();
+  sidebar.updateLinkCard();
   sidebar.refreshFollowed(); // platform-branched inside (Kick = local follows)
   // deliberately NOT touched: the currently-playing session. the toggle changes what Home/Browse/search point at going forward; yanking a stream someone's watching because they flipped a browse switch would be hostile
 });
@@ -2916,6 +2924,7 @@ onPlatformChange(() => {
 
 // what the welcome's sign-in card needs (welcome.js): who's signed in, and the usual sign-in buttons' flows
 configureWelcome({
+  link: linkAccount,
   twitch: { loggedIn: () => (auth.login ? loginBtn.title || auth.login : null), login: () => auth.startLogin() },
   kick: { available: () => kickOAuthConfigured, loggedIn: () => kickLogin, login: () => kickLoginBtn.click() },
   depsChanged: () => checkStreamDeps(),
@@ -2925,7 +2934,8 @@ configureWelcome({
 initCompactHeader({
   account: () => (isKick()
     ? { kick: true, login: kickLogin, name: kickLogin, canLogIn: kickOAuthConfigured, logIn: () => kickLoginBtn.click(), signOut: () => kickUserMenuSignout.click() }
-    : { kick: false, login: auth.login, name: auth.login ? loginBtn.title || auth.login : null, canLogIn: true, logIn: () => loginBtn.click(), signOut: () => document.getElementById("user-menu-signout")?.click() }),
+    : { kick: false, login: auth.login, name: auth.login ? loginBtn.title || auth.login : null, canLogIn: true, logIn: () => loginBtn.click(), signOut: () => document.getElementById("user-menu-signout")?.click(),
+        link: auth.login && accountLinked() === false ? () => linkAccount() : null }),
   openSettings: () => openSettingsPanel(),
   openChannel: ({ kick, login }) => { channelInput.value = login; if (kick) watchKickChannel(login); else watchChannel(login); },
 });

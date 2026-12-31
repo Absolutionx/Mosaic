@@ -3,12 +3,13 @@
 //   the stream you're watching is earning comes first; ended campaigns are left out unless a reward is
 //   still waiting to be claimed.
 //   Available: every drop campaign on Twitch right now, with "Find streams" (opens the game in Browse) and
-//   "Link account" when the game account isn't connected yet.
-// Both use the Twitch connection (Settings > Twitch account). If Twitch rejects the "all campaigns" query,
+//   "Link game account" when the game account isn't connected yet.
+// Both need the linked account (pin-auth.js). If Twitch rejects the "all campaigns" query,
 // the hub says so and still shows your in-progress drops.
 
 import { invoke } from "@tauri-apps/api/core";
 import { pushEscape } from "./escape-stack.js";
+import { openPinAuthModal } from "./pin-auth.js";
 
 let viewEl = null, popEscape = null, opts = {};
 let scanObserver = null; // the paged Available list's "load more" watcher
@@ -109,7 +110,12 @@ async function loadNow(body) {
   body.replaceChildren(el("div", "hub-empty", "Loading drops…"));
   const connected = await invoke("twitch_device_connected").catch(() => false);
   if (!connected) {
-    body.replaceChildren(el("div", "hub-empty", "Drops need the Twitch connection. Set it up under Settings › Twitch account."));
+    const note = el("div", "hub-empty", "Link your Twitch account to see and earn drops.");
+    const link = el("button", "hub-btn hub-link", "Link account");
+    link.type = "button";
+    link.addEventListener("click", () => openPinAuthModal(() => { if (viewEl && body.isConnected) load(body); }));
+    note.append(link);
+    body.replaceChildren(note);
     return;
   }
   const allP = invoke("get_drop_campaigns");
@@ -267,7 +273,7 @@ function renderInProgress(body, all, error, watching, ws, now, stale = false) {
     if (unlinked) {
       const note = el("div", "drops-unlinked-note", `Your ${c.game || "game"} account isn't linked, so these rewards can't be claimed yet.`);
       if (c.link_url) {
-        const link = el("button", "hub-btn drops-link-btn", "Link account");
+        const link = el("button", "hub-btn drops-link-btn", "Link game account");
         link.type = "button";
         link.addEventListener("click", () => opts.openUrl?.(c.link_url));
         note.appendChild(link);
@@ -376,7 +382,7 @@ function tileGrid(list) {
     find.addEventListener("click", () => { closeDropsHub(); opts.openCategory?.({ id: c.game_id, name: c.game }); });
     actions.appendChild(find);
     if (!c.connected && c.link_url) {
-      const link = el("button", "hub-btn", "Link account");
+      const link = el("button", "hub-btn", "Link game account");
       link.type = "button";
       link.addEventListener("click", () => opts.openUrl?.(c.link_url));
       actions.appendChild(link);

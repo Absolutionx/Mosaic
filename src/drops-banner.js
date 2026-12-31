@@ -14,10 +14,10 @@ const dropsBannerLink = document.getElementById("drops-banner-link");
 const dropsBannerDismiss = document.getElementById("drops-banner-dismiss");
 
 const MESSAGES = {
-  no_login: ["Drops need the Twitch connection to count here.", "Connect Twitch"],
-  rejected: ["Drops aren't counting: Twitch won't accept your Twitch connection, even after Mosaic logged in again.", "Reconnect Twitch"],
+  no_login: ["Drops only count here once your account is linked.", "Link account"],
+  rejected: ["Drops aren't counting: Twitch won't accept your linked account, even after Mosaic tried again.", "Link again"],
   // the minutes go through but the video check behind drops keeps failing (watch_heartbeat.rs, "stalled")
-  stalled: ["Drops aren't counting: Twitch stopped taking Mosaic's watch checks, even after it retried.", "Reconnect Twitch"],
+  stalled: ["Drops aren't counting: Twitch stopped taking Mosaic's watch checks, even after it retried.", "Link again"],
 };
 
 let onReconnect = null;

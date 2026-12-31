@@ -380,9 +380,9 @@ function render() {
     const empty = el("div", "notif-connect");
     empty.append(
       el("div", "notif-connect-title", "Your Twitch notifications"),
-      el("div", "notif-connect-text", "Emote unlocks, gift subs, stream streaks, new VODs and more, as on twitch.tv. They come through the same Twitch connection as drops and channel points."),
+      el("div", "notif-connect-text", "Emote unlocks, gift subs, stream streaks, new VODs and more, as on twitch.tv. They need your Twitch account linked, like drops and channel points."),
     );
-    const go = el("button", "notif-connect-btn", "Connect Twitch");
+    const go = el("button", "notif-connect-btn", "Link account");
     go.type = "button";
     go.addEventListener("click", () => {
       closeNotificationsPanel();

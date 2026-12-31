@@ -119,7 +119,7 @@ function dropRow(d, status, pct, cls = "") {
   const img = d.image ? `<img class="rw-drop-img" src="${esc(d.image)}" alt="">` : `<span class="rw-drop-img"></span>`;
   const note = d.drop_instance_id && claimNotes.get(d.drop_instance_id);
   const noteHtml = note
-    ? `<div class="rw-claim-note${note.error ? " error" : ""}" role="status">${esc(note.text)}${note.link ? ` <button type="button" class="rw-link-btn" data-url="${esc(note.link)}">Link account</button>` : ""}</div>`
+    ? `<div class="rw-claim-note${note.error ? " error" : ""}" role="status">${esc(note.text)}${note.link ? ` <button type="button" class="rw-link-btn" data-url="${esc(note.link)}">Link game account</button>` : ""}</div>`
     : "";
   return `<div class="rewards-drop rw-drop ${cls}">${img}<div class="rw-drop-main">
     <div class="rewards-drop-top"><span class="rewards-drop-name">${esc(d.name)}</span>${status}</div>
@@ -176,12 +176,12 @@ export async function openRewardsModal(channelLogin, channelId, onNeedDeviceLogi
     const ok = await connected;
     if (current !== tab || !body.isConnected) return;
     if (!ok) {
-      body.innerHTML = `<div class="chat-filter-intro">Channel points and drops need the one-time Twitch device login (same as pinned messages).</div>`;
+      body.innerHTML = `<div class="chat-filter-intro">Link your Twitch account to see your channel points and drops.</div>`;
       const row = document.createElement("div");
       row.className = "pin-auth-actions";
       const btn = document.createElement("button");
       btn.className = "pin-auth-btn primary";
-      btn.textContent = "Connect";
+      btn.textContent = "Link account";
       btn.addEventListener("click", () => { close(); if (typeof onNeedDeviceLogin === "function") onNeedDeviceLogin(); });
       row.appendChild(btn);
       body.appendChild(row);
@@ -340,7 +340,7 @@ async function render(body, channelLogin, channelId, flash) {
         </div>`;
       // most rewards only reach you with the game account linked; Twitch says when it isn't
       if (c.connected === false && c.link_url) {
-        html += `<div class="rw-unlinked">Your ${esc(c.game || "game")} account isn't linked, so these rewards can't be claimed yet. <button type="button" class="rw-link-btn" data-url="${esc(c.link_url)}">Link account</button></div>`;
+        html += `<div class="rw-unlinked">Your ${esc(c.game || "game")} account isn't linked, so these rewards can't be claimed yet. <button type="button" class="rw-link-btn" data-url="${esc(c.link_url)}">Link game account</button></div>`;
       }
       // rewards ready to claim come first, each with its own button
       for (const d of ready) html += dropRow(d, `<button class="rewards-claim" data-id="${esc(d.drop_instance_id)}" data-cid="${esc(c.id)}">Claim</button>`, 100);

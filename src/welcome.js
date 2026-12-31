@@ -13,6 +13,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSetting, setSetting } from "./settings.js";
 import { THEME_PRESETS } from "./themes.js";
 import { pushEscape } from "./escape-stack.js";
+import { accountLinked, checkAccountLinked } from "./pin-auth.js";
 
 const DONE_KEY = "welcomeDone";
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -59,6 +60,7 @@ const LOGO = `<svg class="welcome-logo" viewBox="112 112 288 288" aria-hidden="t
 </svg>`;
 
 const ICON = {
+  link: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></svg>',
   check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   // the Streamlink / FFmpeg rows: plain status marks, none of them looks like something to tick
   status_ok: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -468,7 +470,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
   // accounts: both optional. a sign-in opens the browser; the card notices when it finishes
   async function signInStep(c) {
     heading(c, stepName(), "Sign in",
-      "Optional. Signing in brings your followed channels, chat and channel points. Watching works without it.");
+      "Optional. Signing in brings your followed channels and chat. Watching works without it.");
     const list = el("div", "welcome-accounts");
     c.append(list);
     const rows = [];
@@ -493,11 +495,35 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     };
     account("twitch", "Twitch", ICON.twitch, hooks.twitch);
     if (hooks.kick?.available?.()) account("kick", "Kick", ICON.kick, hooks.kick);
+    // the second half of signing in to Twitch, easy to miss otherwise: shown once the first is done
+    const linkRow = el("div", "welcome-account welcome-account-link");
+    linkRow.hidden = true;
+    const linkLogo = el("span", "welcome-account-logo"); linkLogo.innerHTML = ICON.link;
+    const linkText = el("div", "welcome-account-text");
+    linkText.append(el("div", "welcome-account-title", "One more step: link your account"),
+      el("div", "welcome-account-sub", "For drops, channel points and recommendations. Twitch asks for it separately."));
+    const linkBtn = button("welcome-secondary welcome-primary-like welcome-account-btn", "Link account");
+    linkBtn.addEventListener("click", () => hooks.link?.());
+    linkRow.append(linkLogo, linkText, linkBtn);
+    rows.find((r) => r.key === "twitch")?.row.after(linkRow);
+    checkAccountLinked();
+    const refreshLink = () => {
+      const isLinked = accountLinked();
+      linkRow.hidden = !hooks.twitch?.loggedIn() || isLinked === null;
+      if (linkRow.hidden || linkRow.classList.contains("ok") === !!isLinked) return;
+      linkRow.classList.toggle("ok", !!isLinked);
+      linkRow.querySelector(".welcome-account-title").textContent = isLinked ? "Account linked" : "One more step: link your account";
+      linkRow.querySelector(".welcome-account-sub").textContent = isLinked ? "Drops, channel points and recommendations" : "For drops, channel points and recommendations. Twitch asks for it separately.";
+      linkBtn.style.display = isLinked ? "none" : "";
+      linkRow.querySelector(".welcome-account-check")?.remove();
+      if (isLinked) { const ck = el("span", "welcome-account-check"); ck.innerHTML = ICON.check; linkRow.append(ck); }
+    };
     const refresh = () => {
+      refreshLink();
       for (const r of rows) {
         const who = r.api.loggedIn();
         r.row.classList.toggle("ok", !!who);
-        r.sub.textContent = who ? `Signed in as ${who}` : r.key === "twitch" ? "Follows, chat, points and drops" : "Follows and chat";
+        r.sub.textContent = who ? `Signed in as ${who}` : "Follows and chat";
         r.go.style.display = who ? "none" : "";
         if (who && !r.row.querySelector(".welcome-account-check")) {
           const ck = el("span", "welcome-account-check"); ck.innerHTML = ICON.check; r.row.append(ck);

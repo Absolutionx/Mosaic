@@ -91,7 +91,7 @@ const SCENES = {
   link: {
     steps: [2000, 1600, 2000], rest: 0,
     html: `<div class="ts-drops"><div class="ts-drop-head"><span class="ts-box-art"></span><div><b>Skyline Drift</b><small>Winter drops, ends in 3 days</small></div></div>
-      <div class="ts-unlinked">Your Skyline Drift account isn't linked, so these rewards can't be claimed yet.<span>Link account</span></div></div>${CURSOR}`,
+      <div class="ts-unlinked">Your Skyline Drift account isn't linked, so these rewards can't be claimed yet.<span>Link game account</span></div></div>${CURSOR}`,
   },
   looks: {
     steps: [1500, 1500, 1500, 1500], rest: 1,
@@ -188,7 +188,7 @@ const CHAPTERS = [
       ] },
   ] },
   { id: "drops", title: "Drops and points", sub: "Rewards while you watch", icon: '<path d="M4 11h16v9H4z"/><path d="M3 7h18v4H3z"/><path d="M12 7v13"/><path d="M12 7C9 7 7 6 7 4.5S9.5 2.5 12 7c2.5-4.5 5-4 5-2.5S15 7 12 7z"/>', stops: [
-    { target: ["#drops-tab"], fallback: ["#nav-more-btn"], title: "Drops", text: "Your progress and every campaign running now. Drops and channel points need the Twitch connection in Settings › Twitch account." },
+    { target: ["#drops-tab"], fallback: ["#nav-more-btn"], title: "Drops", text: "Your progress and every campaign running now. Drops and channel points need your account linked: Settings › Twitch account." },
     { scene: "drops", title: "Claimed for you",
       text: "Watch any stream with drops for that game and the time counts by itself.",
       tips: [
@@ -201,7 +201,7 @@ const CHAPTERS = [
       text: "Some games only hand over rewards once your game account is linked to Twitch.",
       tips: [
         ["Red note", "Means the account for that game isn't linked yet."],
-        ["Link account", "Opens the game's own page to connect it."],
+        ["Link game account", "Opens the game's own page to connect it."],
         ["Then", "Come back and claim, or let Mosaic do it."],
       ] },
   ] },

@@ -169,6 +169,14 @@
           </div>
           <div class="sidebar-section-divider"></div>
         </div>
+        <!-- signed in, but the account isn't linked (pin-auth.js): offered where the recommendations would be.
+             sidebar.js, updateLinkCard -->
+        <div id="link-card" class="link-card" hidden>
+          <button id="link-card-close" class="link-card-close" title="Don't show this again" aria-label="Don't show this again">&#10005;</button>
+          <div class="link-card-title">Channels picked for you</div>
+          <div class="link-card-text">Link your account to get recommendations, drops and channel points.</div>
+          <button id="link-card-btn" class="link-card-btn">Link account</button>
+        </div>
         <!-- Retitled per platform by applyPlatformUi() in main.js:
              "Live Channels" (Twitch) / "Recommended" (Kick - the label
              kick.com's own sidebar uses for its equivalent rail). -->
@@ -200,7 +208,7 @@
             <svg viewBox="0 0 24 24" width="18" height="18" class="drops-banner-icon"><path d="M12 2c-.3 3.5-4 6.4-4 10.5A4 4 0 0 0 12 17a4 4 0 0 0 4-4.5C16 8.4 12.3 5.5 12 2z" fill="currentColor"/></svg>
             <span class="drops-banner-text">
               <span id="drops-banner-message"></span>
-              <a id="drops-banner-link" href="#">Reconnect Twitch</a>
+              <a id="drops-banner-link" href="#">Link again</a>
             </span>
             <button id="drops-banner-dismiss" class="drops-banner-dismiss" title="Dismiss" aria-label="Dismiss">
               <svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -515,6 +523,7 @@
 
     <!-- Sign-out dropdown anchored below the username button when logged in. -->
     <div id="user-menu" class="user-menu">
+      <button id="user-menu-link" class="user-menu-item">Link account<span class="profile-menu-dot"></span></button>
       <button id="user-menu-signout" class="user-menu-item destructive">Sign out</button>
     </div>
 

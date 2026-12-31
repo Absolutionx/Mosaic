@@ -169,8 +169,8 @@ in-app the first time you use them).
   claim page on Luna.
 - **Notifications** in the header, Twitch's own (the bell on twitch.tv): emote
   unlocks, gift subs, stream streaks, new VODs and more, with My Twitch / My
-  Channel tabs. Channels and VODs open in Mosaic. Needs the Twitch connection used
-  for drops and points.
+  Channel tabs. Channels and VODs open in Mosaic. Needs your account
+  linked, as drops and points do.
 - **What's new** after each update: what changed, in a window laid out like
   Settings (versions down the left). Entries live in `src/changelog.js`; add
   one when bumping the version. Settings › App to turn it off or reopen it.
