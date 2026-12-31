@@ -225,11 +225,11 @@ try {
 function scheduleTwitchReconnect(reason) {
   if (session.streamRecoveryAttempts >= 4) {
     // out of Twitch retries. last-ditch: maybe Kick came up during the retries (streamer restarted on Kick a beat after ending Twitch)
-    tryKickFailover(session.intendedChannel).then((switched) => {
-      if (!switched) setStatus("Stream connection lost - unable to recover automatically.");
-    });
+    const channel = session.intendedChannel, seq = watchSeq;
+    tryKickFailover(channel).then((switched) => { if (!switched && seq === watchSeq) waitForConnection(channel); });
     return;
   }
+  const turn = ++reconnectTurn;
   session.streamRecoveryAttempts++;
   session.lastStreamRecoveryAt = Date.now();
   const delaySecs = Math.min(2 * session.streamRecoveryAttempts, 10);
@@ -237,11 +237,62 @@ function scheduleTwitchReconnect(reason) {
   const channelAtDeath = session.intendedChannel;
   setTimeout(() => {
     // re-validate: the user may have stopped or switched during the delay, so this recovery may belong to a session that no longer exists
-    if (session.playing && session.intendedChannel === channelAtDeath && !session.intendedChannel.startsWith("vod:")) {
+    if (turn === reconnectTurn && session.playing && session.intendedChannel === channelAtDeath && !session.intendedChannel.startsWith("vod:")) {
       console.warn(`[main] auto-restarting stream after relay death (attempt ${session.streamRecoveryAttempts})`);
       restartStreamWithQuality(session.currentQuality, { auto: true });
     }
   }, delaySecs * 1000);
+}
+
+// after the quick retries: the internet is out, or Twitch or the streamer is. keeps checking until the stream can
+// play again, instead of leaving it stopped. a stream that has ended is only waited for a while (the streamer's own
+// connection dropping looks the same), or as long as you stay with "Play when the channel goes live" on
+let reconnectTurn = 0; // moves on with each new try and each start, so an older one's timer does nothing
+let reconnectWait = 10_000; // grows with each look, back to the start once it plays
+const ENDED_WAIT_MS = 10 * 60_000;
+function waitForConnection(channel) {
+  const turn = ++reconnectTurn, seq = watchSeq;
+  const stillWanted = () => turn === reconnectTurn && seq === watchSeq && session.playing && session.intendedChannel === channel && !session.kickFailover;
+  let timer = null, busy = false, endedAt = 0;
+  const stop = () => { clearTimeout(timer); window.removeEventListener("online", backOnline); };
+  const look = async () => {
+    if (busy) return;
+    clearTimeout(timer);
+    if (!stillWanted()) { stop(); return; }
+    busy = true;
+    let stream; // undefined: couldn't ask
+    try { stream = JSON.parse(await invoke("get_stream_for_login", { login: channel })); }
+    catch (err) { if (/log(ged)? in/i.test(String(err))) stream = {}; } // only answers when logged in: just try it
+    busy = false;
+    if (!stillWanted()) { stop(); return; }
+    if (stream) {
+      stop();
+      console.warn("[main] the connection is back, restarting the stream");
+      // two quick tries before it comes back here
+      session.streamRecoveryAttempts = 3;
+      session.lastStreamRecoveryAt = Date.now();
+      restartStreamWithQuality(session.currentQuality, { auto: true });
+      return;
+    }
+    if (stream === null) {
+      endedAt ||= Date.now();
+      setStatus(`${channel} has ended the stream.`);
+      if (Date.now() - endedAt > ENDED_WAIT_MS && !getSetting("playWhenLive")) { stop(); return; }
+    } else {
+      endedAt = 0;
+      setStatus("No connection to Twitch. The stream starts again when it's back.");
+    }
+    again();
+  };
+  const again = () => {
+    clearTimeout(timer);
+    timer = setTimeout(look, reconnectWait);
+    reconnectWait = Math.min(reconnectWait * 1.5, 60_000);
+  };
+  const backOnline = () => { clearTimeout(timer); timer = setTimeout(look, 1500); };
+  window.addEventListener("online", backOnline);
+  setStatus("Lost the connection to the stream. It starts again when it's back.");
+  again();
 }
 
 // looksLikeStreamEnded is the single source of truth for "did the broadcast end?": streamlink's
@@ -1989,6 +2040,8 @@ async function restartStreamWithQuality(quality, { auto = false } = {}) {
       const switchStartedAt = performance.now();
       const relayUrl = await invoke("start_stream", { channel: restartChannel, quality, lowLatency: session.lowLatency });
       if (session.intendedChannel !== restartChannel) return; // superseded mid-restart
+      reconnectTurn++; // playing again: nothing left to retry
+      reconnectWait = 10_000;
       playbackControls.lowLatency = session.lowLatency;
       playbackControls.start(restartChannel, relayUrl, quality);
       reportQualitySwitchTiming(quality, switchStartedAt, performance.now());
