@@ -46,6 +46,8 @@ if (channel) {
   document.title = `PiP - ${channel}`;
 }
 
+document.getElementById("pip-audio-channel").textContent = channel;
+
 videoEl.volume = volume;
 videoEl.muted = muted;
 volSlider.value = String(volume);
@@ -215,6 +217,7 @@ videoEl.addEventListener("loadedmetadata", () => {
   if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     videoAspect = videoEl.videoWidth / videoEl.videoHeight;
   }
+  document.getElementById("pip-audio-only").classList.toggle("visible", !videoEl.videoWidth); // sound with no picture
   lockAspect();
   // square up whatever placeWindow restored (saved sizes can predate this), keep width, recompute height
   snapToAspect("width");
