@@ -1,14 +1,13 @@
 import { getSetting } from "./settings.js";
 // "Update available" surfaced as a compact header button (#update-btn), matching the app's other
-// buttons, plus one-click in-app update. Windows only (the updater plugin is registered only there;
-// macOS re-downloads the .dmg). Checks latest.json at startup, then keeps checking while the app is
+// buttons, plus one-click in-app update: the installer on Windows, the .deb on Linux (it asks for your password),
+// the app itself on macOS. Checks latest.json at startup, then keeps checking while the app is
 // open — on an interval and whenever the window regains focus — so an update you push shows up
 // without the user needing to restart. Tauri can't hot-swap running code, so "live" here means the
 // Update button appears live; installing still downloads + relaunches (one click, handled below).
 
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { platform } from "@tauri-apps/plugin-os";
 import { setAppUpdatePending, bundledStreamlinkUpdate, updateStreamlinkForBundle, bundledStreamlinkFinished } from "./streamlink-update.js";
 
 let _updating = false;      // an install is in progress — stop re-checking
@@ -35,9 +34,6 @@ const POLL_MS = 15 * 60 * 1000;
 
 // fails open: any error just means no button, never a blocked startup
 export async function checkForUpdate() {
-  // Windows-only, the updater plugin isn't registered elsewhere
-  if (platform() !== "windows") return;
-
   // Start the recurring checks once (interval + focus), on top of this first immediate check.
   if (!_started) {
     _started = true;
@@ -52,10 +48,12 @@ export async function checkForUpdate() {
 
 // Settings > App > "Check now": runs regardless of the automatic setting, reports what it found
 export async function checkForUpdatesNow() {
-  if (platform() !== "windows") return "Updates come with new downloads on this platform";
   if (_shown) return "Update available: use the Update button";
-  await _runCheck({ manual: true });
-  return _shown ? "Update available: use the Update button" : "You're up to date";
+  const failed = await _runCheck({ manual: true });
+  if (_shown) return "Update available: use the Update button";
+  // no download listed for this copy: built from source, or packaged by someone else
+  if (/platform|target/i.test(failed || "")) return "This copy can't update itself. New versions are on the Releases page";
+  return failed ? "Couldn't check for updates. Try again in a bit" : "You're up to date";
 }
 
 // The actual check. Safe to call repeatedly: it no-ops once the button is shown or an install is
@@ -91,6 +89,7 @@ async function _runCheck({ startup = false, manual = false } = {}) {
   } catch (err) {
     // no endpoint yet, offline, not configured, wrong platform — all fine, try again next tick
     console.log("[updater] no update / check skipped:", err?.message || err);
+    return String(err?.message || err);
   }
 }
 
@@ -130,7 +129,8 @@ async function runUpdate(update, btn) {
       await slDone; // its result is shown after the restart, success or not; Mosaic's update goes ahead either way
     }
     btn.textContent = "Installing…";
-    // on Windows (NSIS passive) the installer runs and the app relaunches below
+    // Windows: the installer runs (NSIS passive) and starts Mosaic again. Linux and macOS: it's replaced here, then
+    // started again below
     await update.install();
     btn.textContent = "Restarting…";
     await relaunch();

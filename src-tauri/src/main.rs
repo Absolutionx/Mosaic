@@ -203,9 +203,8 @@ fn main() {
             .build(),
     );
 
-    // auto-updater: Windows only. macOS/Linux ship via the GitHub Actions .dmg and don't self-update,
-    // so the plugin isn't registered there, keeps the update-check path off platforms with no update endpoint
-    #[cfg(windows)]
+    // auto-updater (update-banner.js): the Windows installer, the .deb and the Mac app. a copy that came another way
+    // (built from source on Linux) has no entry in latest.json and is never offered one
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
     builder

@@ -1,13 +1,15 @@
-# Builds the Windows installer, signs it for the auto-updater, and publishes a GitHub Release with the
-# latest.json the app checks against.
+# Builds the Windows installer, the Linux .deb and the Mac app, signs them for the auto-updater, and publishes a
+# GitHub Release with the latest.json the app checks against.
 #
 # HOW THE AUTO-UPDATER FLOW WORKS END TO END:
 #   1. You bump "version" in src-tauri/tauri.conf.json and push a tag vX.Y.Z (the tag must match it).
-#   2. "build" compiles the NSIS installer. It never sees the updater signing key: the build runs the build
+#   2. "build" compiles the NSIS installer, "linux" the .deb and "macos" the app. They never see the updater signing key: the build runs the build
 #      scripts of every Rust crate and npm package Mosaic uses, and none of them can read a key that isn't there.
 #   3. "publish" (tags only, in the "release" environment) signs that installer with the updater PRIVATE key,
 #      binding the signature to the version (tauri signer sign --app-version, which requireSignedVersion in
 #      tauri.conf.json checks), writes latest.json, and publishes the release: installer, .sig, latest.json.
+#      The Linux and Mac files are signed and listed the same way. When one of those builds fails, the release goes
+#      out without it: people on that system aren't offered this version, everyone else is.
 #   4. Users' apps fetch latest.json from the "releases/latest" URL (tauri.conf.json), see the higher version,
 #      check the signature (and its version) with the baked-in PUBLIC key, and offer the update.
 #
@@ -21,7 +23,7 @@
 #
 # Running it by hand (Actions tab) builds the installer only, as a check; publishing needs a tag.
 
-name: Release Windows
+name: Release
 
 on:
   push:
@@ -94,9 +96,110 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
+        with:
+          toolchain: stable
+      - run: bash scripts/linux-deps.sh
+      - run: npm ci
+      - run: npm run tauri build -- --bundles deb
+        env:
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+      - name: Install the .deb and check the app opens
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          bash scripts/linux-smoke.sh
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: release-linux
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            arch: aarch64
+            label: Apple Silicon
+          - runner: macos-26-intel
+            target: x86_64-apple-darwin
+            arch: x64
+            label: Intel
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - run: npm ci
+      - run: npm run tauri build -- --target ${{ matrix.target }}
+        env:
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+      - name: Check the signature and that the app opens
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Mosaic.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          "$app/Contents/MacOS/$exe" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          swift .github/check-window.swift "$pid"
+          sleep 3
+          kill -0 "$pid"
+      # what the updater takes on a Mac: the app itself, in a .tar.gz (the .dmg is for installing by hand).
+      # COPYFILE_DISABLE: no "._" files with Mac attributes in it, which would break the app's signature
+      - name: Pack the app for the updater
+        run: |
+          set -euo pipefail
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir out
+          COPYFILE_DISABLE=1 tar -czf "out/Mosaic_${version}_${{ matrix.arch }}.app.tar.gz" -C "$bundle/macos" Mosaic.app
+          mkdir check && tar -xzf out/*.app.tar.gz -C check
+          codesign --verify --deep --strict check/Mosaic.app
+          cp "$bundle"/dmg/*.dmg out/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: release-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: build
-    if: github.ref_type == 'tag'
+    needs: [build, linux, macos]
+    # Linux and macOS are extras: Windows doesn't wait for a fix there
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -123,7 +226,14 @@ jobs:
           name: windows-installer
           path: release-files
 
-      - name: Sign the installer for the updater
+      - name: Get the Linux and Mac files
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53  # v6.0.0
+        with:
+          pattern: release-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Sign the files for the updater
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -133,9 +243,11 @@ jobs:
           shopt -s nullglob
           files=(release-files/*-setup.exe)
           if [ ${#files[@]} -ne 1 ]; then echo "::error::Expected one installer, found ${#files[@]}"; exit 1; fi
-          npx --no-install tauri signer sign --app-version "$VERSION" "${files[0]}"
+          for f in "${files[0]}" release-files/*.deb release-files/*.app.tar.gz; do
+            npx --no-install tauri signer sign --app-version "$VERSION" "$f"
+          done
 
-      # the same latest.json tauri-action wrote (both Windows keys point at the NSIS installer), after checking
+      # which file each system gets (both Windows keys point at the NSIS installer), after checking
       # that the signature names this version
       - name: Write latest.json
         env:
@@ -146,18 +258,25 @@ jobs:
           node --input-type=module -e '
           import fs from "node:fs";
           const { VERSION, TAG, REPO } = process.env;
-          const exe = fs.readdirSync("release-files").find((f) => f.endsWith("-setup.exe"));
-          const signature = fs.readFileSync(`release-files/${exe}.sig`, "utf8").trim();
-          const trusted = Buffer.from(signature, "base64").toString("utf8").split("\n").find((l) => l.startsWith("trusted comment: ")) || "";
-          if (!trusted.split("\t").includes(`version:${VERSION}`)) { console.error(`signature does not name version ${VERSION}: ${trusted}`); process.exit(1); }
-          const url = `https://github.com/${REPO}/releases/download/${TAG}/${encodeURIComponent(exe)}`;
-          const entry = { signature, url };
-          const manifest = {
-            version: VERSION,
-            notes: "Automated release. The app will offer this as an in-app update on Windows.",
-            pub_date: new Date().toISOString(),
-            platforms: { "windows-x86_64": entry, "windows-x86_64-nsis": entry },
+          const files = fs.readdirSync("release-files");
+          const entry = (end) => {
+            const name = files.find((f) => f.endsWith(end));
+            if (!name) return null;
+            if (!name.includes(`_${VERSION}_`)) { console.error(`${name} is not version ${VERSION}`); process.exit(1); }
+            const signature = fs.readFileSync(`release-files/${name}.sig`, "utf8").trim();
+            const trusted = Buffer.from(signature, "base64").toString("utf8").split("\n").find((l) => l.startsWith("trusted comment: ")) || "";
+            if (!trusted.split("\t").includes(`version:${VERSION}`)) { console.error(`${name}: the signature does not name version ${VERSION}: ${trusted}`); process.exit(1); }
+            return { signature, url: `https://github.com/${REPO}/releases/download/${TAG}/${encodeURIComponent(name)}` };
           };
+          const windows = entry("-setup.exe");
+          if (!windows) { console.error("no Windows installer"); process.exit(1); }
+          const platforms = { "windows-x86_64": windows, "windows-x86_64-nsis": windows };
+          // only the .deb updates itself on Linux: a copy built from source looks for linux-x86_64 and finds nothing
+          for (const [key, end] of [["linux-x86_64-deb", "_amd64.deb"], ["darwin-aarch64", "_aarch64.app.tar.gz"], ["darwin-x86_64", "_x64.app.tar.gz"]]) {
+            const e = entry(end);
+            if (e) platforms[key] = e; else console.log(`::warning::No file for ${key}: people on it are not offered this version`);
+          }
+          const manifest = { version: VERSION, notes: "Mosaic offers this as an in-app update.", pub_date: new Date().toISOString(), platforms };
           fs.writeFileSync("release-files/latest.json", JSON.stringify(manifest, null, 2) + "\n");
           console.log(JSON.stringify(manifest, null, 2));
           '
@@ -170,8 +289,10 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           TAG: ${{ github.ref_name }}
         run: |
+          shopt -s nullglob
           gh release create "$TAG" release-files/*-setup.exe release-files/*-setup.exe.sig release-files/latest.json \
+            release-files/*.deb release-files/*.dmg release-files/*.app.tar.gz \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Mosaic v$VERSION" \
-            --notes "Automated release. The app will offer this as an in-app update on Windows."
+            --notes "Automated release. Mosaic offers this as an in-app update."
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

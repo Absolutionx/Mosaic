@@ -71,15 +71,11 @@ tauri-plugin-notification = "2"
 # instance).
 tauri-plugin-single-instance = "2"
 
-# Auto-updater. Windows-only by design: the updater is wired up behind a
-# #[cfg(windows)] in main.rs and the endpoint only serves a Windows target,
-# so macOS/Linux builds simply never check for updates (their distribution
-# is the GitHub Actions .dmg, handled separately). The plugin crate itself
-# is cross-platform; gating happens at the call site.
+# Auto-updater for Windows (the installer), Linux (the .deb) and macOS (the
+# app); latest.json lists all of them (.github/workflows/release-windows.yml).
 tauri-plugin-updater = "2"
-# Needed by the updater flow: process = relaunch() after install; os =
-# platform() so the frontend only runs the update check on Windows. Both
-# are cross-platform crates; registered unconditionally (cheap, harmless).
+# process = relaunch() after an update; os = platform(), for what differs
+# between systems in the frontend.
 tauri-plugin-process = "2"
 tauri-plugin-os = "2"
 # Settings > App > Start Mosaic with your computer
