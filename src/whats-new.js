@@ -38,7 +38,8 @@ const read = (k) => { try { return localStorage.getItem(k); } catch { return nul
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 // at startup: show the window if this is an update with something to say. returns true when it showed
-export async function maybeShowWhatsNew({ version } = {}) {
+// onClose: runs when that window is closed
+export async function maybeShowWhatsNew({ version, onClose } = {}) {
   let current = version;
   if (!current) { try { current = await getVersion(); } catch { return false; } }
   const seen = read(SEEN_KEY);
@@ -49,14 +50,14 @@ export async function maybeShowWhatsNew({ version } = {}) {
   if (!getSetting("showWhatsNew")) return false;
   const fresh = unseenEntries(before, current, await loadChangelog());
   if (!fresh.length) return false;
-  openWhatsNew({ select: fresh[0].version, fresh: new Set(fresh.map((e) => e.version)), current });
+  openWhatsNew({ select: fresh[0].version, fresh: new Set(fresh.map((e) => e.version)), current, onClose });
   return true;
 }
 
-let backdrop = null, popEscape = null;
+let backdrop = null, popEscape = null, afterClose = null;
 
 // select: the version to show first; fresh: versions that are new to you (a dot in the list)
-export async function openWhatsNew({ select, fresh = new Set(), current } = {}) {
+export async function openWhatsNew({ select, fresh = new Set(), current, onClose = null } = {}) {
   if (backdrop) return;
   const CHANGELOG = await loadChangelog();
   if (backdrop) return; // opened by another call while this one waited
@@ -66,6 +67,7 @@ export async function openWhatsNew({ select, fresh = new Set(), current } = {}) 
   let selected = list.find((e) => e.version === select) || list[0];
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  afterClose = onClose;
   backdrop = el("div", "settings-backdrop whatsnew-backdrop");
   const panel = el("div", "settings-panel whatsnew-panel");
   panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.setAttribute("aria-label", "What's new");
@@ -158,7 +160,18 @@ export async function openWhatsNew({ select, fresh = new Set(), current } = {}) 
     if (isAndroid && panel.classList.contains("m-sec")) { panel.classList.remove("m-sec"); return; }
     closeWhatsNew();
   });
-  setTimeout(() => done.focus(), 30);
+  setTimeout(() => holdKeys(panel), 30);
+}
+
+// gives a window that opened by itself the keyboard, but none of its buttons: an Enter or space meant for something
+// else (chat, the player) then neither closes it nor reaches what's behind it. Tab still goes to its buttons
+export function holdKeys(box) {
+  box.tabIndex = -1;
+  box.style.outline = "none";
+  box.addEventListener("keydown", (e) => {
+    if (e.target === box && e.key !== "Tab" && e.key !== "Escape") e.stopPropagation();
+  });
+  box.focus({ preventScroll: true });
 }
 
 export function closeWhatsNew() {
@@ -167,4 +180,7 @@ export function closeWhatsNew() {
   backdrop = null;
   popEscape?.();
   popEscape = null;
+  const then = afterClose;
+  afterClose = null;
+  then?.();
 }

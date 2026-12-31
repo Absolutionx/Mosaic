@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { attachMseStream } from "./stream-player.js";
 import { attachHlsVod } from "./vod-player.js";
 import { getSetting, applyAppearance } from "./settings.js";
+import { initAudioNormalizer } from "./audio-normalizer.js";
 
 const params  = new URLSearchParams(location.search);
 // body.kick-mode flips --accent to Kick green (the slider uses it). applied at parse time
@@ -22,7 +23,7 @@ const muted   = params.get("muted") === "1";
 const channel = params.get("channel") || "";
 const lowSrc  = params.get("lowsrc") || "";
 const mvChannel = params.get("mvchannel") || "";
-const mvQuality = params.get("mvquality") || "best";
+const mvQuality = params.get("mvquality") || "best"; // "auto": fits this window's size
 
 // the webview's own right-click menu (Back, Refresh, Save as, Print) does nothing useful in a PiP window, and
 // Refresh would drop the stream. it stays available while Settings > App > Developer tools is on, for Inspect
@@ -45,9 +46,13 @@ if (channel) {
   document.title = `PiP - ${channel}`;
 }
 
+document.getElementById("pip-audio-channel").textContent = channel;
+
 videoEl.volume = volume;
 videoEl.muted = muted;
 volSlider.value = String(volume);
+// Settings > Player > Normalize volume. without it the pop-out was quieter than the player it came from
+initAudioNormalizer(videoEl);
 
 // reopen where last closed, else bottom-right of the current monitor. created hidden (see
 // enterNativePip) so this runs before anything shows. position/size persist via localStorage
@@ -212,6 +217,7 @@ videoEl.addEventListener("loadedmetadata", () => {
   if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     videoAspect = videoEl.videoWidth / videoEl.videoHeight;
   }
+  document.getElementById("pip-audio-only").classList.toggle("visible", !videoEl.videoWidth); // sound with no picture
   lockAspect();
   // square up whatever placeWindow restored (saved sizes can predate this), keep width, recompute height
   snapToAspect("width");
@@ -234,18 +240,24 @@ function attachLiveFeeder() {
 
 // MultiView PiP: resolve the live HLS m3u8 ourselves (channel/quality come as params, the
 // URL is too big to pass), then play via attachHlsVod like MultiView tiles
+let mvFastFailed = false; // Twitch directly didn't work out: streamlink from then on
 async function attachMvLiveFeeder() {
-  let url;
+  let url = null;
   try {
-    url = await invoke("get_live_m3u8_url", { channel: mvChannel, quality: mvQuality });
+    if (mvQuality === "auto" && !mvFastFailed) {
+      try { url = await invoke("get_live_preview_url", { channel: mvChannel, tile: true }); }
+      catch (err) { mvFastFailed = true; console.warn("[pip:mv] fast path failed, using streamlink:", err); }
+    }
+    url ||= await invoke("get_live_m3u8_url", { channel: mvChannel, quality: mvQuality === "auto" ? "best" : mvQuality });
   } catch (err) {
     console.error("[pip:mv] couldn't resolve stream:", err);
     return;
   }
   feeder = attachHlsVod(videoEl, url, {
     startPosition: -1, // live edge
-    onFatalError: () => handleFeederDeath("HLS pipeline failed"),
+    onFatalError: () => { mvFastFailed = true; handleFeederDeath("HLS pipeline failed"); },
     smallPlayer: true,
+    startHigh: true,
     logPrefix: "[pip:mv]",
   });
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-followed-games"
+description = "Enables the get_followed_games command without any pre-configured scope."
+commands.allow = ["get_followed_games"]
+
+[[permission]]
+identifier = "deny-get-followed-games"
+description = "Denies the get_followed_games command without any pre-configured scope."
+commands.deny = ["get_followed_games"]

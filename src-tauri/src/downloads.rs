@@ -84,6 +84,13 @@ pub async fn start_vod_download(
     let audio_only = quality == "audio_only";
     let path = unique_path(&dir, &sanitize(&name), if audio_only { "m4a" } else { "mp4" })?;
 
+    if crate::native_live::enabled() {
+        match crate::vod_file::prepare(&url, start, end).await {
+            Ok(plan) => return save_natively(app, state, plan, path),
+            Err(why) => eprintln!("[vod_file] {why}, using ffmpeg"),
+        }
+    }
+
     let mut cmd = Command::new(crate::stream_relay::resolve_dep_path("ffmpeg"));
     cmd.args(["-hide_banner", "-nostdin", "-nostats", "-loglevel", "error", "-progress", "pipe:1"]);
     if let Some(s) = start {
@@ -184,6 +191,47 @@ pub async fn start_vod_download(
         "path": path.to_string_lossy(),
         "file": path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
     }))
+}
+
+// the download without ffmpeg (vod_file.rs), reporting the same way
+fn save_natively(app: tauri::AppHandle, state: State<'_, DownloadsState>, plan: crate::vod_file::Plan, path: PathBuf) -> Result<serde_json::Value, String> {
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    state.cancels.lock().map_err(|e| e.to_string())?.insert(id.clone(), cancel_tx);
+    let answer = serde_json::json!({
+        "id": id,
+        "path": path.to_string_lossy(),
+        "file": path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
+    });
+    tokio::spawn(async move {
+        let last = Mutex::new(None::<std::time::Instant>);
+        let progress = |seconds: f64| {
+            if let Ok(mut l) = last.lock() {
+                if l.is_some_and(|t| t.elapsed().as_millis() < 500) { return; }
+                *l = Some(std::time::Instant::now());
+            }
+            let _ = app.emit("vod-download-progress", serde_json::json!({ "id": id, "seconds": seconds }));
+        };
+        let result = tokio::select! {
+            r = crate::vod_file::save(plan, &path, progress) => Some(r),
+            _ = cancel_rx => None,
+        };
+        let downloads = app.state::<DownloadsState>();
+        if let Ok(mut c) = downloads.cancels.lock() { c.remove(&id); }
+        let done = match result {
+            Some(Ok(())) => {
+                if let Ok(mut f) = downloads.files.lock() { f.push(path.clone()); }
+                serde_json::json!({ "id": id, "ok": true, "path": path.to_string_lossy() })
+            }
+            other => {
+                let _ = std::fs::remove_file(&path); // never leave a broken partial file behind
+                let error = match &other { Some(Err(e)) => e.as_str(), _ => "Canceled" };
+                serde_json::json!({ "id": id, "ok": false, "cancelled": other.is_none(), "error": error })
+            }
+        };
+        let _ = app.emit("vod-download-done", done);
+    });
+    Ok(answer)
 }
 
 #[tauri::command]

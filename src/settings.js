@@ -76,6 +76,9 @@ export const DEFAULTS = {
   cardSize: 100,             // stream/VOD/category cards, % of their normal size (card-size.js; issue #5)
   mediaKeys: true,           // the keyboard's media keys (play/pause) control the player (issue #5)
   clickToPause: "vods",      // click the video to pause: "off" | "vods" | "always"
+  dblclickFullscreen: false, // double-click the video for fullscreen (issue #6)
+  dblclickFullscreen: false, // double-click the video for fullscreen (issue #6)
+  followingTab: true,        // Browse's Following tab: live channels, categories and everyone you follow (issue #6)
   wheelVolume: "off",        // mouse wheel over the player changes volume: "off" | "theater" | "always"
   streamInfoOverlay: true,
   mutedSegments: true,       // muted-audio markers on the VOD seek bar
@@ -126,6 +129,7 @@ export const DEFAULTS = {
   homeRecommendedRow: true,  // "Live channels we think you'll like"
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
+  multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)
   multiviewSound: "first",   // "first" stream audible | "muted" (all start muted)
   // app
   closeToTray: true,
@@ -139,6 +143,7 @@ export const DEFAULTS = {
   showVideosTab: true,
   showMultiViewTab: true,
   showDropsTab: true,
+  builtinLoader: true,       // streams without streamlink (native_live.rs); off: streamlink and ffmpeg
   rememberWindow: true,      // reopen at the last window size, position and monitor (window-memory.js)
   startMinimized: false,     // ...and go straight to the tray when it does
   uiZoom: 1,

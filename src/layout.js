@@ -102,6 +102,7 @@ export function restoreLayout() {
 
 // a stream or VOD started: theater as you last had it while watching, else Auto theater mode
 export function theaterOnWatch() {
+  if (session.pageVisible) return; // you went to a page while it loaded: not over that page. returnToFullStream asks again
   if (remembering()) {
     const t = readLayout().theater;
     if (typeof t === "boolean") { setTheaterMode(t); return; }
@@ -159,7 +160,8 @@ export function switchPage(page) {
   if (box && !session.playing && document.activeElement !== box) box.value = "";
   // theater mode collapses the sidebar for video width, pointless once Home/Browse covers
   // the video (it just cuts off the channel list). only worth it while playing
-  if (session.playing) setTheaterMode(false);
+  // (or while a stream loads: theater comes on before it starts)
+  if (session.playing || session.intendedChannel !== null) setTheaterMode(false);
   updateBackToStreamBtn();
   resyncChannelInfoBarVisibility();
   // A stream is playing but we've navigated to a menu page: show the floating preview of it.
@@ -179,6 +181,21 @@ export function updateBackToStreamBtn() {
     name.textContent = getCurrentChannel() || "";
     backToStreamLabel.replaceChildren(pre, " ", name);
   }
+}
+
+// a stream or VOD just started. normally its player is in front; if you went to a page while it was still
+// loading, do what leaving a playing stream does (switchPage), or it played on with nothing to show for it.
+// false: Settings > Player > When you leave the player is Stop, so it was stopped again
+export function playbackStarted() {
+  updateBackToStreamBtn();
+  if (!session.playing || !session.pageVisible) return session.playing;
+  miniPlayerOn();
+  if (!session.playing) return false;
+  // switchPage emptied the channel box, nothing being on yet
+  const box = document.getElementById("channel-input");
+  const channel = getCurrentChannel();
+  if (box && !box.value && document.activeElement !== box && !/^vod:/.test(session.intendedChannel || "")) box.value = channel || "";
+  return true;
 }
 
 // one path for both the auto on-watch/on-stop toggle and the manual button

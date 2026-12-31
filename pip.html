@@ -22,6 +22,12 @@
            on the video are disabled in CSS so every un-buttoned pixel
            drags the window, which is how OS PiP windows behave. -->
       <video id="pip-video" autoplay playsinline></video>
+      <!-- the Audio only quality has no picture: this instead of a black window -->
+      <div id="pip-audio-only" class="audio-only-overlay" style="padding:8px;gap:4px">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 16a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2zM3 16a2 2 0 0 0 2 2h1v-6H5a2 2 0 0 0-2 2z"/></svg>
+        <div class="audio-only-title">Audio only</div>
+        <div class="audio-only-sub" id="pip-audio-channel"></div>
+      </div>
       <button class="pip-close docpip-btn" id="pip-close" title="Close">
         <svg viewBox="0 0 24 24" width="16" height="16"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z" fill="currentColor"/></svg>
       </button>

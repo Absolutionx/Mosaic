@@ -28,6 +28,10 @@ mod kick_chat;
 mod kick_oauth;
 mod login_page;
 mod link_preview;
+mod mp4_file;
+mod native_live;
+mod ts_remux;
+mod vod_file;
 mod notify_prefs;
 mod oauth;
 mod pubsub;
@@ -330,6 +334,7 @@ pub fn run() {
             stream_relay::resolve_clip_url,
             stream_relay::get_live_m3u8_url,
             stream_relay::get_live_preview_url,
+            native_live::live_source,
             stream_relay::get_vod_preview_url,
             stream_relay::stop_stream,
             stream_relay::preload_set,
@@ -390,6 +395,7 @@ pub fn run() {
             helix::get_pinned_chat_messages,
             helix::get_hype_train,
             helix::get_channel_prediction,
+            helix::get_followed_games,
             helix::get_channel_poll,
             helix::make_prediction,
             helix::vote_on_poll,

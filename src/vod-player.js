@@ -23,6 +23,9 @@ export function attachHlsVod(videoEl, m3u8Url, {
   // window, not a finite VOD. the 30s back buffer suits scrubbing a complete Twitch VOD; here
   // a wider one avoids re-fetch churn on repeated backward scrubs within Kick's window
   liveEdge = false,
+  // MultiView's tiles: assume a decent connection from the start. hls.js otherwise begins at its lowest quality and
+  // climbs, which looked bad each time a tile opened (it still drops when the connection can't keep up)
+  startHigh = false,
   // so the PiP window's hls output is distinguishable from the main player's
   logPrefix = "[hls.js]",
   // a phone's Twitch live stream (playback-controls.js): false, or { lowLatency }. hls.js's own default plays 3
@@ -60,6 +63,7 @@ export function attachHlsVod(videoEl, m3u8Url, {
 
     // pick a level matching the rendered size, not the manifest's source variant
     capLevelToPlayerSize: smallPlayer,
+    ...(startHigh ? { abrEwmaDefaultEstimate: 8_000_000, abrEwmaDefaultEstimateMax: 8_000_000 } : {}),
 
     // Twitch fMP4 segments can have big pts/dts gaps at ad/chapter boundaries, don't be strict
     maxFragLookUpTolerance: 0.5,

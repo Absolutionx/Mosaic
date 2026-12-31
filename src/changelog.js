@@ -3,6 +3,18 @@
 //   kind: "new" | "improved" | "fixed"   title: a few words   desc: one or two plain sentences
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
+  // Android's own entries: what a phone has of the desktop's versions
+  {
+    version: "1.17.0",
+    items: [
+      { kind: "new", title: "Categories you follow", desc: "Top has a Followed tab with the categories you follow on Twitch. You can turn it off in Settings." },
+      { kind: "improved", title: "An Update bar you can't miss", desc: "When there's a new version, a bar across the top says so. Tap it to update." },
+      { kind: "improved", title: "Emotes in your mentions", desc: "The mentions list shows emotes as pictures instead of their names." },
+      { kind: "improved", title: "Category viewer counts", desc: "The biggest categories on Browse show Twitch's own viewer numbers." },
+      { kind: "fixed", title: "Reading back in a busy chat", desc: "Chat stays where you scrolled to instead of slowly drifting." },
+      { kind: "fixed", title: "Normalize volume starts right away", desc: "It sometimes didn't kick in until you tapped the player." },
+    ],
+  },
   {
     version: "1.16.1",
     items: [

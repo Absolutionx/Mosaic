@@ -19,6 +19,8 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
 
 const HIDE_DELAY_MS = 2000;
+// how long a click on the video waits to pause, in case it's the first half of a double-click
+const DBLCLICK_MS = 220;
 // live-edge bookkeeping needs a periodic tick, now just reading video.currentTime/.buffered (no IPC), kept at the old cadence so the seek bar feels the same
 const PROGRESS_POLL_MS = 1000;
 // how far behind the live edge (video.seekable's end) still counts as "effectively live", live always trails by a small latency buffer
@@ -249,7 +251,22 @@ export class PlaybackControls {
       const mode = getSetting("clickToPause");
       if (isAndroid || mode === "off" || (mode !== "always" && !this.isVod)) return;
       if (this.videoRegionEl?.classList.contains("in-pip")) return;
-      this.togglePause();
+      // a double-click is for fullscreen (below): wait to see whether this is the first half of one, or the video
+      // would pause and start again on the way
+      if (!getSetting("dblclickFullscreen")) { this.togglePause(); return; }
+      clearTimeout(this._clickPauseTimer);
+      if (e.detail > 1) return;
+      this._clickPauseTimer = setTimeout(() => this.togglePause(), DBLCLICK_MS);
+    });
+
+    // double-click the picture: fullscreen on or off, through the same button as F. not in the mini player, where a
+    // click goes back to the stream
+    this.videoRegion.addEventListener("dblclick", (e) => {
+      if (e.button !== 0 || (e.target !== this.videoEl && e.target !== this.videoRegion)) return;
+      if (!getSetting("dblclickFullscreen") || this.videoRegionEl?.classList.contains("in-pip")) return;
+      if (document.getElementById("app")?.classList.contains("mini-player-active")) return;
+      clearTimeout(this._clickPauseTimer);
+      document.getElementById("fullscreen-btn")?.click();
     });
 
     // the mouse wheel over the player changes the volume, per Settings > Player (off by default, since it would
@@ -2504,7 +2521,9 @@ export class PlaybackControls {
       if (r) {
         const behind = r.end - v.currentTime;
         if (behind <= CATCHUP_MAX_BEHIND) {
-          const step = CATCHUP_STEPS.find(([over]) => behind > over);
+          const step = CATCHUP_STEPS.find(([over]) => behind > over)
+            // the built-in loader gets newer video in steadier: less in hand is enough
+            || (!isAndroid && getSetting("builtinLoader") && behind > CATCHUP_TARGET + 1.5 ? [0, CATCHUP_RATE_FINAL] : null);
           if (step) rate = step[1];
           // already catching up: keep going (gently) until within target + 0.5s
           else if (current > 1 && behind > CATCHUP_TARGET + 0.5) rate = CATCHUP_RATE_FINAL;

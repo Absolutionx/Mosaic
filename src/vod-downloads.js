@@ -1,6 +1,6 @@
 // VOD downloads UI: the dialog (quality, whole VOD or a time range, file name) and a small downloads panel
-// with progress, cancel and "Show in folder". The work happens in Rust (downloads.rs): ffmpeg copies the
-// range straight to an MP4 in the Downloads folder, no re-encoding. Twitch VODs only.
+// with progress, cancel and "Show in folder". The work happens in Rust (downloads.rs): the range is
+// copied straight to an MP4 in the Downloads folder, no re-encoding. Twitch VODs only.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

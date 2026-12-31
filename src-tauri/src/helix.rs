@@ -731,12 +731,19 @@ pub async fn get_category_viewer_counts(state: State<'_, ChatState>) -> Result<S
     }
 
     // {game_id: {viewer_count, channel_count}}, aggregated server-side so the frontend never parses the ~1000 stream objects itself, just looks up its game_id
-    let out: serde_json::Map<String, serde_json::Value> = by_game
+    let mut out: serde_json::Map<String, serde_json::Value> = by_game
         .into_iter()
         .map(|(game_id, (viewers, channels))| {
             (game_id, serde_json::json!({ "viewer_count": viewers, "channel_count": channels }))
         })
         .collect();
+    // Twitch's own counts for the top 100 categories over the estimates (a sample of the biggest streams comes out
+    // well short, and Browse's Following tab shows the real number for the same category)
+    match crate::anon_feed::category_counts().await {
+        Ok(serde_json::Value::Object(exact)) => out.extend(exact),
+        Ok(_) => {}
+        Err(e) => eprintln!("[browse] category counts are estimates only: {e}"),
+    }
     serde_json::to_string(&out).map_err(|e| e.to_string())
 }
 
@@ -1359,6 +1366,46 @@ async fn device_gql(
         }
     }
     Ok(Some(json))
+}
+
+// get_followed_games' answer: the followed categories (id/name/box_art_url as get_top_games' cards, plus
+// viewer_count), busiest first
+fn followed_games_rows(json: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+    let nodes = json
+        .pointer("/data/currentUser/followedGames/nodes")
+        .and_then(|n| n.as_array())
+        .ok_or("no followedGames in the answer")?;
+    let mut rows: Vec<serde_json::Value> = nodes
+        .iter()
+        .filter_map(|n| {
+            let mut row = crate::anon_feed::game_row(n)?;
+            row["viewer_count"] = n["viewersCount"].as_i64().unwrap_or(0).into();
+            Some(row)
+        })
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r["viewer_count"].as_i64().unwrap_or(0)));
+    Ok(rows)
+}
+
+// the categories you follow on Twitch (Browse > Following, issue #6). Helix has nothing for this, so it's the
+// web client's own query with the device login. null = not connected, so there's nothing to show
+#[tauri::command]
+pub async fn get_followed_games(app: tauri::AppHandle) -> Result<Option<Vec<serde_json::Value>>, String> {
+    const FIELDS: &str = "nodes { id name displayName viewersCount boxArtURL(width: 285, height: 380) }";
+    // ALL: the ones nobody is live in right now too. the second form is in case Twitch renames the type
+    let mut last = String::new();
+    for args in ["first: 100, type: ALL", "first: 100"] {
+        let query = format!("query FollowedGames {{ currentUser {{ id followedGames({args}) {{ {FIELDS} }} }} }}");
+        match device_gql(&app, "FollowedGames", &query, serde_json::json!({})).await {
+            Ok(None) => return Ok(None),
+            Ok(Some(json)) => match followed_games_rows(&json) {
+                Ok(rows) => return Ok(Some(rows)),
+                Err(e) => last = e,
+            },
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 #[tauri::command]
@@ -3916,5 +3963,23 @@ mod fuzz_tests {
             let _ = super::parse_twitch_duration(&s);
             let _ = super::valid_login(&s);
         }
+    }
+}
+
+#[cfg(test)]
+mod followed_games_tests {
+    #[test]
+    fn rows_are_cards_busiest_first() {
+        let json = serde_json::json!({ "data": { "currentUser": { "followedGames": { "nodes": [
+            { "id": "1", "name": "slots", "displayName": "Slots", "viewersCount": 5, "boxArtURL": "https://x/1-285x380.jpg" },
+            { "id": "2", "name": "dota 2", "displayName": "Dota 2", "viewersCount": 900, "boxArtURL": "https://x/2-285x380.jpg" },
+            { "id": "3", "name": "quiet", "displayName": "Quiet", "viewersCount": null, "boxArtURL": null },
+        ] } } } });
+        let rows = super::followed_games_rows(&json).unwrap();
+        let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["2", "1", "3"]);
+        assert_eq!(rows[0]["name"], "Dota 2");
+        assert_eq!(rows[0]["viewer_count"], 900);
+        assert!(super::followed_games_rows(&serde_json::json!({ "data": { "currentUser": null } })).is_err());
     }
 }

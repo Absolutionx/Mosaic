@@ -10,6 +10,9 @@ memory, with no ads SDK and no browser chrome.
 
 > **Status:** independent hobby project, not affiliated with or endorsed by
 > Twitch Interactive, Inc. or Kick.
+>
+> **Windows is the main version.** The **Linux and macOS** versions are new and **mostly untested**: they
+> build and open, but expect bugs.
 
 ## Features
 
@@ -202,12 +205,19 @@ The easiest way to get the app is a prebuilt installer from the
   the app **updates itself**: when a new release is published, an "Update
   available" banner appears on launch, and one click downloads and installs it
   without leaving the app.
-- **macOS:** download the `.dmg` (Apple Silicon = `aarch64`, older Intel Macs =
-  `x86_64`) from the latest release. Because the build is unsigned, the first
-  launch needs **right-click → Open** once (or System Settings → Privacy &
-  Security → "Open Anyway"); after that it opens normally.
+- **Linux (mostly untested):** download the `_amd64.deb` and install it with
+  `sudo apt install ./Mosaic_<version>_amd64.deb`, which also installs streamlink,
+  ffmpeg and the video codecs. It's built on Ubuntu 24.04 and needs that, a newer
+  Ubuntu, or something based on them.
+- **macOS (mostly untested):** download the `.dmg` (Apple Silicon = `aarch64`,
+  older Intel Macs = `x64`). The app isn't notarized by Apple, so macOS blocks it
+  the first time: try to open it once, then go to System Settings → Privacy &
+  Security and click **Open Anyway**. After that it opens normally.
 
-Either way, you also need streamlink and ffmpeg installed (see
+The Linux and macOS versions don't update themselves: to update, download the new
+file from the [Releases](../../releases) page. Not every release has one.
+
+On Windows and macOS you also need streamlink and ffmpeg installed (see
 [Runtime requirements](#runtime-requirements)).
 
 ### Runtime requirements
@@ -217,9 +227,8 @@ The app shells out to two tools to play video. Install both before use:
 - **Windows:** the app can bootstrap these for you via the in-app dependency
   banner, or install them manually.
 - **macOS:** `brew install streamlink ffmpeg`
-- **Linux:** install `streamlink` and `ffmpeg` from your distro's package
-  manager. (See the platform-support note under [Known limitations](#known-limitations)
-  - Linux is untested.)
+- **Linux:** the `.deb` installs them. If you build Mosaic yourself, install
+  `streamlink` and `ffmpeg` from your distro's package manager.
 
 On macOS, a Finder-launched app doesn't inherit your shell's `PATH`, so the app
 looks for streamlink/ffmpeg in the usual Homebrew locations (`/opt/homebrew/bin`,
@@ -258,10 +267,10 @@ Playback takes a different path per platform, for good reasons:
   `seekToClickPosition` in `src/playback-controls.js`). There's an unavoidable
   few-seconds delay the first time you do this per session, since it involves
   resolving a CDN URL; subsequent seeks reuse a cached URL and are much faster.
-- **Platform support:** the app has had the most real-world testing on Windows,
-  followed by macOS. **Linux is fully untested**. It's targeted by the build
-  scripts and may build, but nothing on it has been verified. **Kick on macOS is
-  also untested** and may not work. Treat both as unsupported for now.
+- **Platform support:** Mosaic is developed and tested on Windows. **Linux and
+  macOS are mostly untested.** Automatic checks confirm that they build and that
+  the window opens, but most features haven't been tried there, and Kick on macOS
+  may not work at all. Bug reports are welcome.
 
 ## Building from source
 
@@ -315,8 +324,8 @@ are listed in [CHANGELOG.md](./CHANGELOG.md).
 - Pushing a `v*` tag (or publishing a release with that tag) triggers the Windows
   workflow, which builds and signs the installer and attaches it, plus the
   `latest.json` the auto-updater checks, to the release.
-- The macOS workflow is manual (run it from the Actions tab when a macOS build is
-  needed).
+- The Linux and macOS files are built by `release-linux-mac.yml`, which attaches
+  them to the release for the version in `tauri.conf.json`.
 
 The Windows auto-updater requires a signing keypair; setup is documented in
 [UPDATER_SETUP.md](./UPDATER_SETUP.md). The app checks the latest release's

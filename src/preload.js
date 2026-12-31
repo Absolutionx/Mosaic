@@ -19,7 +19,13 @@ const WATCHED = new Set(["preloadFavorites", "preloadCount", "preloadChannels", 
 export function initPreload(o) {
   deps = o;
   window.addEventListener("mosaic:live-favorites-changed", () => syncPreload());
-  onSettingChange((id) => { if (WATCHED.has(id)) syncPreload(); });
+  onSettingChange((id) => {
+    if (WATCHED.has(id)) syncPreload();
+    if (id !== "builtinLoader") return;
+    // the running ones were loaded the other way: start them over
+    invoke("preload_set", { channels: [], count: 1, quality: getSetting("defaultQuality"), lowLatency: false }).catch(() => {});
+    syncPreload(1000);
+  });
   setInterval(() => syncPreload(), 60000);
   syncPreload();
 }

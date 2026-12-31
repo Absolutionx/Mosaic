@@ -104,6 +104,9 @@ const SECTIONS = [
       options: [{ value: 30, label: "30 seconds" }, { value: 60, label: "1 minute" }, { value: 120, label: "2 minutes" }] },
     { kind: "segmented", id: "dvrChat", title: "Chat while rewound", desc: "Rewinding a live stream: keep the live chat so you can still talk (as Twitch does), or see chat from that moment in the stream.",
       options: [{ value: "live", label: "Live chat" }, { value: "replay", label: "Chat replay" }] },
+    { kind: "toggle", id: "builtinLoader", title: "Built-in stream loader", desc: "Mosaic plays streams, past broadcasts and clips, and saves downloads, by itself. Turn it off to go back to Streamlink and FFmpeg, which need to be installed. Applies to the next stream." },
+    { kind: "action", title: "Built-in stream loader feedback", desc: "Tell me what works and what doesn't. Opens a page on GitHub in your browser.", button: "Send",
+      run: () => actions.sendLoaderFeedback?.() },
     { kind: "toggle", id: "lowLatency", title: "Low latency", desc: "Closer to live, with more rebuffering on shaky connections. Applies to the next stream." },
     { kind: "toggle", id: "preloadFavorites", title: "Preload favorites", desc: "Keep your live favorites loading in the background so they start instantly when you open them. Each one uses about as much data as watching it." },
     { kind: "segmented", id: "preloadCount", title: "How many to preload", desc: "Live favorites loading at once, besides the one you're watching.",
@@ -126,6 +129,7 @@ const SECTIONS = [
     { kind: "toggle", id: "mediaKeys", title: "Media keys", desc: "The play/pause key on your keyboard (and Windows' media controls) plays and pauses the player. On a VOD, the skip keys jump 10 seconds." },
     { kind: "segmented", id: "clickToPause", title: "Click the video to pause", desc: "Clicking the picture plays or pauses it. Live streams only freeze on the last frame while the broadcast goes on, so VODs only by default.",
       options: [{ value: "off", label: "Off" }, { value: "vods", label: "VODs" }, { value: "always", label: "Always" }] },
+    { kind: "toggle", id: "dblclickFullscreen", title: "Double-click for fullscreen", desc: "Double-click the picture to go fullscreen, and again to leave. In MultiView it's the stream you double-click. While this is on, a single click to pause waits a moment to see if it's a double-click." },
     { kind: "segmented", id: "wheelVolume", title: "Scroll for volume", desc: "The mouse wheel over the player turns the volume up or down. Theater only leaves scrolling the page alone everywhere else.",
       options: [{ value: "off", label: "Off" }, { value: "theater", label: "Theater only" }, { value: "always", label: "Always" }] },
     { kind: "toggle", id: "streamInfoOverlay", title: "Stream info on hover", desc: "The channel, title and viewers over the video when you hover it." },
@@ -189,6 +193,8 @@ const SECTIONS = [
     { kind: "group", title: "MultiView" },
     { kind: "segmented", id: "multiviewLayout", title: "Default layout", desc: "Focus puts one stream big once there are 3 or more. The Home launcher uses its own choice.",
       options: [{ value: "spotlight", label: "Focus" }, { value: "grid", label: "Grid" }] },
+    { kind: "segmented", id: "multiviewQuality", title: "Quality", desc: "Auto plays each stream at the quality that fits its size, which is much easier on your graphics card and connection. You can still pick one per stream.",
+      options: [{ value: "auto", label: "Auto" }, { value: "best", label: "Source" }] },
     { kind: "segmented", id: "multiviewSound", title: "Sound when opening", desc: "Which stream you hear when MultiView opens.",
       options: [{ value: "first", label: "First stream" }, { value: "muted", label: "All muted" }] },
   ]},
@@ -242,7 +248,7 @@ const SECTIONS = [
       run: () => { closeSettingsPanel(); actions.openWhatsNew?.(); } },
     { kind: "action", title: "Keyboard shortcuts", desc: "Every key Mosaic answers to. Press ? anywhere to see them.", button: "Show",
       run: () => { closeSettingsPanel(); actions.openShortcuts?.(); } },
-    { kind: "action", title: "Welcome tour", desc: "The setup and the tour of the app you saw when you installed Mosaic.", button: "Replay",
+    { kind: "action", title: "Welcome tour", desc: "A look around Mosaic in short parts: finding streams, watching, chat, MultiView, drops and themes.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWelcome?.(); } },
     { kind: "action", title: "Watch stats", desc: "How much you've watched, your top channels and your streak.", button: "Open",
       run: () => { closeSettingsPanel(); actions.openWatchStats?.(); } },
@@ -250,6 +256,7 @@ const SECTIONS = [
     { kind: "segmented", id: "startTab", title: "Open on", desc: "The page Mosaic shows when it starts.",
       options: [{ value: "home", label: "Home" }, { value: "browse", label: "Browse" }, { value: "videos", label: "Videos" }] },
     { kind: "toggle", id: "showBrowseTab", title: "Browse tab", desc: "Categories and live channels across Twitch." },
+    { kind: "toggle", id: "followingTab", title: "Following tab on Browse", desc: "The channels you follow that are live, the categories you follow, and everyone you follow, on one page." },
     { kind: "toggle", id: "showVideosTab", title: "Videos tab", desc: "New past broadcasts from the channels you follow, in one list or by channel." },
     { kind: "toggle", id: "videosContinue", title: "Continue watching on Videos", desc: "Start the Videos tab with the videos you're partway through, as on Home." },
     { kind: "toggle", id: "showMultiViewTab", title: "MultiView tab", desc: "Watch several streams at once. Still opens from the command palette (Ctrl+K) when hidden." },
@@ -280,15 +287,18 @@ if (isAndroid) {
     // a phone has no arrow keys or mouse to hover with
     "seekStep", "pauseOnHover", "mediaKeys", "clickToPause", "wheelVolume",
     // the phone's own Low latency is in the player's Options (it works differently there: no streamlink)
-    "lowLatency"]);
+    "lowLatency",
+    // the phone always plays straight from Twitch (direct_hls.rs), and has no double-click
+    "builtinLoader", "dblclickFullscreen"]);
   // Customize parts works by pointing at parts of the desktop layout (the sidebar, Home, MultiView…), and the chat
   // overlay's handle is the desktop's; the phone draws its own versions of these
-  const desktopTitles = new Set(["MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Welcome tour", "Keyboard shortcuts"]);
+  const desktopTitles = new Set(["MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Built-in stream loader feedback", "Welcome tour", "Keyboard shortcuts"]);
   // a phone's wording: tap rather than click or hover, and no keys or right-clicking
   const phoneDesc = {
     vodSpeed: "Speed VODs play at, remembered between VODs.",
     chatSpellcheck: "Underline misspelled words while you type a message.",
     chatFontSize: "Size of chat messages.",
+    followingTab: "The categories you follow, under Top.",
     chatOverlayInput: "The chat box moves into the overlay, with the emote button and emote suggestions.",
     emoteHoverCard: "Tapping an emote shows a bigger preview, where it's from and who made it.",
     linkPreviews: "Tapping a link in chat shows a preview first, with a button to open it. Off, links open straight away. A preview loads from the link's site, which sees your IP address, so by default only well-known sites are previewed.",
@@ -301,7 +311,7 @@ if (isAndroid) {
     customCss: "Your own CSS rules, applied on top of everything. Only paste CSS you understand: it can make Mosaic hard to use. Use custom CSS above is the quick way back, and if it hides Settings itself, hold two fingers still on the screen for 3 seconds to switch custom CSS off until you restart.",
     "Saved looks": "Your whole look (theme, colors, customized parts and custom CSS) saved under a name. Tap one to switch to it.",
   };
-  const phoneTitle = { emoteHoverCard: "Emote cards", mentionsButton: "Mentions" };
+  const phoneTitle = { followingTab: "Followed categories", emoteHoverCard: "Emote cards", mentionsButton: "Mentions" };
   // the phone has no sidebar or Home page (mobile.js): Following and the tabs take their place
   for (let i = SECTIONS.length - 1; i >= 0; i--) if (SECTIONS[i].id === "sidebar" || SECTIONS[i].id === "home") SECTIONS.splice(i, 1);
   for (const sec of SECTIONS) {

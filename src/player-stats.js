@@ -3,11 +3,13 @@
 // Shift+right-click opens the browser's own menu instead, when Settings > App > Browser right-click menu
 // allows it.
 
+import { invoke } from "@tauri-apps/api/core";
 import { getSetting } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
 
 let deps = {};     // { stats(), copyLink() -> string | null, popOut(), isPlaying() }
 let menuEl = null, popMenuEscape = null;
+let source = null; // { channel, info }: what live_source last said
 let statsEl = null, statsTimer = null, prev = null;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -94,7 +96,7 @@ export function closeStats() {
   prev = null;
 }
 
-const PATHS = { relay: "Live relay (streamlink → MSE)", vod: "VOD (hls.js)", dvr: "Rewound live (hls.js)", kick: "Kick (hls.js)", none: "—" };
+const PATHS = { relay: "Live relay (MSE)", vod: "VOD (hls.js)", dvr: "Rewound live (hls.js)", kick: "Kick (hls.js)", none: "—" };
 const mbps = (bitsPerSec) => (bitsPerSec == null ? "—" : `${(bitsPerSec / 1e6).toFixed(2)} Mbps`);
 const secs = (s) => (s == null ? "—" : `${s.toFixed(2)} s`);
 
@@ -113,9 +115,20 @@ export function statRows(cur, last, dtSec) {
     ["Codecs", codec || "—"],
     ["Download", cur.path === "relay" ? mbps(relayRate) : mbps(cur.bandwidthEstimate)],
   ];
+  const src = cur.source; // how the relay is loading this one (native_live.rs)
+  if (src) {
+    rows.splice(2, 0, ["Loaded by", src.native ? "Mosaic (built-in)" : src.fellBack ? `Streamlink (built-in failed: ${src.fellBack})` : "Streamlink"]);
+    if (src.firstVideoMs) rows.splice(3, 0, ["First video after", `${(src.firstVideoMs / 1000).toFixed(2)} s`]);
+    if (src.native) rows.splice(3, 0, ["Repackaged by", src.repackagedBy === "Mosaic" ? "Mosaic (built-in)" : src.repackagedBy === "none" ? "Not needed (already MP4)" : `FFmpeg${src.ffmpegWhy ? ` (built-in failed: ${src.ffmpegWhy})` : ""}`]);
+    if (src.native) rows.splice(5, 0, ["Segments", `${src.segments} loaded · ${src.adsSkipped} ads skipped · ${src.lost} lost`]);
+    if (src.native && src.repackagedBy === "Mosaic") rows.splice(6, 0, ["Sound gaps", String(src.audioMoves)]);
+  }
   if (cur.levelBitrate) rows.push(["Stream bitrate", mbps(cur.levelBitrate)]);
   rows.push(["Buffer", secs(cur.bufferAhead)]);
   if (cur.behindLive != null) rows.push(["Behind live", secs(cur.behindLive)]);
+  // from the camera to your screen: "behind live" only counts video that's already here. needs a right clock
+  const delay = src?.native && src.edge ? (Date.now() - src.edge) / 1000 + cur.bufferAhead : null;
+  if (delay > 0 && delay < 120) rows.push(["Real delay", `about ${delay.toFixed(1)} s`]);
   rows.push(["Speed", `${cur.rate.toFixed(2)}×`]);
   rows.push(["Dropped frames", `${cur.dropped} / ${cur.frames}${cur.frames ? ` (${((cur.dropped / cur.frames) * 100).toFixed(2)}%)` : ""}`]);
   rows.push(["Volume", cur.muted ? "muted" : `${Math.round(cur.volume * 100)}%`]);
@@ -131,6 +144,12 @@ function update() {
   // and show absurd numbers, so it's skipped (the regular one-second refresh follows)
   if (prev && now - prev.at < 500) return;
   const cur = deps.stats();
+  if (cur.path === "relay" && cur.channel) {
+    if (source?.channel !== cur.channel) source = { channel: cur.channel, info: null };
+    const asked = source;
+    invoke("live_source", { channel: cur.channel }).then((info) => { asked.info = info; }).catch(() => {});
+    cur.source = source.info;
+  }
   const rows = statRows(cur, prev && prev.data, prev ? (now - prev.at) / 1000 : 0);
   prev = { at: now, data: cur };
   const box = statsEl.querySelector(".nerd-stats-rows");

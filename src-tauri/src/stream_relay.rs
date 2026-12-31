@@ -77,6 +77,10 @@ fn resolve_streamlink_path() -> std::path::PathBuf {
 // before the "Install" banner was used), and Windows' own words for it ("program not found") said nothing useful
 pub(crate) fn launch_error(tool: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
+        if crate::native_live::enabled() {
+            // the built-in loader couldn't do it, and the banner only shows with that off
+            return format!("this one needs {tool}, which isn't installed. To install it, turn off Built-in stream loader in Settings, Player");
+        }
         format!("{tool} isn't installed. Click Install in the banner at the top of Mosaic")
     } else {
         format!("couldn't run {tool}: {e}")
@@ -113,7 +117,17 @@ fn check_quality(quality: &str) -> Result<(), String> {
 // streamlink ffmpeg` and can run both from Terminal still gets "streamlink not found" the moment they
 // double-click the app, while `npm run tauri dev` from a terminal works because it inherits the shell
 // environment. a nasty asymmetry to debug, so we check the Homebrew locations explicitly and only then fall back to the bare name (which still covers terminal launches and anything on the system PATH)
+// dev build only: MOSAIC_NO_TOOLS=1 acts like a PC without streamlink and ffmpeg, to test the built-in loader
+// (native_live.rs) on its own
+pub(crate) fn tools_hidden() -> bool {
+    cfg!(debug_assertions) && std::env::var("MOSAIC_NO_TOOLS").is_ok_and(|v| v == "1")
+}
+
 pub(crate) fn resolve_dep_path(name: &str) -> std::path::PathBuf {
+    if tools_hidden() {
+        eprintln!("[deps] {name} hidden (MOSAIC_NO_TOOLS)");
+        return std::path::PathBuf::from(format!("hidden-{name}"));
+    }
     #[cfg(target_os = "macos")]
     {
         // a Finder-launched .app gets a minimal PATH (often just /usr/bin:/bin:/usr/sbin:/sbin) with none of the places these tools install. check the common ones explicitly. order matters: Apple Silicon Homebrew first, then Intel Homebrew, then the two spots pip/pipx drop user installs
@@ -261,7 +275,7 @@ const OVERFLOW_BUFFER_CAP: usize = 16 * 1024 * 1024;
 // holds the currently running streamlink process (if any), the broadcast sender new HTTP connections subscribe to, the local HTTP server's bound port, and the CachedStream that guarantees every new connection receives a contiguous byte range from stream byte 0 to the current live position, see CachedStream's doc for why a plain capped Vec wasn't enough
 pub struct StreamRelayState {
     // all spawned child processes for the current stream: [ffmpeg, streamlink] for MPEG-TS input (two processes), or [streamlink] for native fMP4 (one, no ffmpeg). drained and killed on stop
-    children: Mutex<Vec<Child>>,
+    children: Mutex<Vec<Stage>>,
     chunk_tx: Mutex<Option<broadcast::Sender<Arc<[u8]>>>>,
     cache: Mutex<CachedStream>,
     port: AtomicU16,
@@ -300,10 +314,26 @@ impl Default for StreamRelayState {
 // stops any currently running pipeline. safe to call when nothing is running. does NOT stop the HTTP server itself
 async fn stop_current_stream(state: &StreamRelayState) {
     let mut children = state.children.lock().await;
-    for mut child in children.drain(..) {
-        let _ = child.kill().await;
+    for stage in children.drain(..) {
+        stage.stop().await;
     }
 }
+
+// one part of a running pipeline: a process (streamlink, ffmpeg), or the built-in loader (native_live.rs).
+// dropping one stops it, as stop does
+enum Stage {
+    Process(Child),
+    #[allow(dead_code)] // only held: dropping it is what stops it
+    Loader(crate::native_live::Loader),
+}
+impl Stage {
+    async fn stop(self) {
+        if let Stage::Process(mut child) = self {
+            let _ = child.kill().await;
+        }
+    }
+}
+type VideoBytes = Box<dyn AsyncRead + Unpin + Send + 'static>;
 
 // outcome of format-probing the streamlink output. the two variants exist because native fMP4 and
 // MPEG-TS need different handling:
@@ -316,14 +346,21 @@ async fn stop_current_stream(state: &StreamRelayState) {
 enum PipelineResult {
     Passthrough {
         first_chunk: Vec<u8>,
-        rest: tokio::process::ChildStdout,
-        sl_child: Child,
+        rest: VideoBytes,
+        source: Stage,
+    },
+    // MPEG-TS repackaged by Mosaic itself (ts_remux.rs)
+    Remuxed {
+        first_chunk: Vec<u8>,
+        rest: VideoBytes,
+        source: Stage,
+        remuxer: crate::native_live::Loader,
     },
     FfmpegMediated {
         ff_child: Child,
         ff_stdout: tokio::process::ChildStdout,
         ff_stderr: tokio::process::ChildStderr,
-        sl_child: Child,
+        source: Stage,
     },
 }
 
@@ -360,6 +397,24 @@ async fn spawn_pipeline(
     quality: &str,
     extra_args: &[String],
 ) -> std::io::Result<PipelineResult> {
+    let since = std::time::Instant::now();
+    let login = target_url.rsplit('/').next().unwrap_or_default();
+    let info = crate::native_live::track(login);
+    let mut native_error = None;
+    if crate::native_live::enabled() {
+        match open_native(login, quality, extra_args, &info).await {
+            Ok((probe, rest, loader)) => {
+                info.first_video(true, since);
+                return remux_if_needed(probe, rest, Stage::Loader(loader), quality, &info).await;
+            }
+            // streamlink gets its turn, and its error is the one shown if that fails too
+            Err(e) => {
+                eprintln!("[native_live] {login}: {e}, using streamlink");
+                info.set_fell_back(e.clone());
+                native_error = Some(e);
+            }
+        }
+    }
     let mut sl_cmd = Command::new(resolve_streamlink_path());
     sl_cmd
         .arg(target_url)
@@ -380,7 +435,11 @@ async fn spawn_pipeline(
     augment_child_path(&mut sl_cmd);
     let mut sl_child = sl_cmd
         .spawn()
-        .map_err(|e| std::io::Error::new(e.kind(), launch_error("streamlink", &e)))?;
+        .map_err(|e| match native_error {
+            // no streamlink to fall back on: say what the built-in loader said
+            Some(why) if e.kind() == std::io::ErrorKind::NotFound => std::io::Error::other(why),
+            _ => std::io::Error::new(e.kind(), launch_error("streamlink", &e)),
+        })?;
     let mut sl_stdout = sl_child
         .stdout
         .take()
@@ -415,6 +474,49 @@ async fn spawn_pipeline(
     // success path: don't leave the stderr drain task dangling. detach it, it finishes when streamlink eventually closes stderr, and the reaped string is only needed on the failure path above
     drop(stderr_handle);
     probe.truncate(probe_n);
+    info.first_video(false, since);
+    remux_if_needed(probe, Box::new(sl_stdout), Stage::Process(sl_child), quality, &info).await
+}
+
+// the built-in loader's first bytes, read the way spawn_pipeline reads streamlink's
+async fn open_native(
+    login: &str,
+    quality: &str,
+    extra_args: &[String],
+    info: &Arc<crate::native_live::SourceInfo>,
+) -> Result<(Vec<u8>, VideoBytes, crate::native_live::Loader), String> {
+    let low_latency = extra_args.iter().any(|a| a == "--twitch-low-latency");
+    let (mut rest, loader) = crate::native_live::open(login, quality, low_latency, info.clone()).await?;
+    let mut probe = vec![0u8; 64 * 1024];
+    let n = rest.read(&mut probe).await.map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("the stream ended before any video".into());
+    }
+    probe.truncate(n);
+    Ok((probe, Box::new(rest), loader))
+}
+
+// the loader's output (streamlink's, or the built-in one's) as fMP4: through ffmpeg when it's MPEG-TS
+// (or the built-in ts_remux.rs, when the built-in loader is on)
+async fn remux_if_needed(
+    mut probe: Vec<u8>,
+    mut sl_stdout: VideoBytes,
+    source: Stage,
+    quality: &str,
+    info: &Arc<crate::native_live::SourceInfo>,
+) -> std::io::Result<PipelineResult> {
+    if probe[0] == 0x47 && crate::native_live::enabled() {
+        match crate::ts_remux::start(probe, sl_stdout, info.clone()).await {
+            Ok((first_chunk, rest, remuxer)) => {
+                return Ok(PipelineResult::Remuxed { first_chunk, rest: Box::new(rest), source, remuxer });
+            }
+            Err((why, read, rest)) => {
+                eprintln!("[ts_remux] {why}, using ffmpeg");
+                info.set_ffmpeg(why);
+                (probe, sl_stdout) = (read, rest);
+            }
+        }
+    }
 
     // MPEG-TS packets always start with sync byte 0x47. everything else (fMP4, ftyp box) starts with a
     // 4-byte big-endian box size (first byte 0x00 for any sane box < 16 MB). this single byte reliably
@@ -498,14 +600,15 @@ async fn spawn_pipeline(
             ff_child,
             ff_stdout,
             ff_stderr,
-            sl_child,
+            source,
         })
     } else {
+        info.set_as_is();
         // native fMP4 (or at least not MPEG-TS), pass through directly. the probe bytes are the first chunk; sl_stdout continues from where the probe read left off
         Ok(PipelineResult::Passthrough {
             first_chunk: probe,
             rest: sl_stdout,
-            sl_child,
+            source,
         })
     }
 }
@@ -621,6 +724,8 @@ struct BoxWalker {
     latest_frag_abs: Option<u64>,
     // in-progress init capture; promoted to latest_init by the next moof
     capture: Option<Vec<u8>>,
+    // the stream marks the fragments a player can start at with a styp (ts_remux.rs); those count, the others don't
+    marked: bool,
     dead: bool,
 }
 
@@ -642,6 +747,7 @@ impl BoxWalker {
             latest_init_complete: false,
             latest_frag_abs: None,
             capture: None,
+            marked: false,
             dead: false,
         }
     }
@@ -685,12 +791,15 @@ impl BoxWalker {
                         // new init segment beginning (session start, or a mid-stream pipeline restart, see the struct doc)
                         self.capture = Some(header.clone());
                         capturing = true;
-                    } else if &box_type == b"moof" {
+                    } else if &box_type == b"moof" || &box_type == b"styp" {
                         if let Some(cap) = self.capture.take() {
                             self.latest_init = cap;
                             self.latest_init_complete = true;
                         }
-                        self.latest_frag_abs = Some(box_start);
+                        self.marked |= &box_type == b"styp";
+                        if &box_type == b"styp" || !self.marked {
+                            self.latest_frag_abs = Some(box_start);
+                        }
                     } else if let Some(cap) = self.capture.as_mut() {
                         cap.extend_from_slice(&header);
                         capturing = true;
@@ -798,7 +907,7 @@ fn derive_join_facts(window: &[u8]) -> Option<(Option<Vec<u8>>, usize)> {
             return None;
         }
         let cc = &window[p + 4..p + 8];
-        if cc == b"moof" || cc == b"ftyp" {
+        if cc == b"moof" || cc == b"ftyp" || cc == b"styp" {
             if let Some(chain) = validate_box_chain(window, p) {
                 break chain; // earliest candidate that validates wins
             }
@@ -810,7 +919,7 @@ fn derive_join_facts(window: &[u8]) -> Option<(Option<Vec<u8>>, usize)> {
     for (idx, (off, t)) in chain.iter().enumerate() {
         if t == b"ftyp" {
             let rest = &chain[idx + 1..];
-            if let Some(pos) = rest.iter().position(|(_, tt)| tt == b"moof") {
+            if let Some(pos) = rest.iter().position(|(_, tt)| tt == b"moof" || tt == b"styp") {
                 // only a moov-bearing init can configure a decoder; a ftyp..moof span without one isn't an init segment
                 if rest[..pos].iter().any(|(_, tt)| tt == b"moov") {
                     init_range = Some((*off, rest[pos].0));
@@ -818,7 +927,8 @@ fn derive_join_facts(window: &[u8]) -> Option<(Option<Vec<u8>>, usize)> {
             }
         }
     }
-    let last_moof = chain.iter().rev().find(|(_, t)| t == b"moof")?.0;
+    // the newest fragment a player can start at (see BoxWalker's marked)
+    let last_moof = chain.iter().rev().find(|(_, t)| t == b"styp").or_else(|| chain.iter().rev().find(|(_, t)| t == b"moof"))?.0;
     Some(match init_range {
         // fragments after an in-window init must be served under THAT init; last_moof is >= the init's first moof by construction, .max() is belt-and-braces
         Some((fs, fe)) => (Some(window[fs..fe].to_vec()), last_moof.max(fe)),
@@ -909,7 +1019,7 @@ async fn wait_for_first_chunk_or_exit(
 
 // a pipeline that is producing: its first bytes (already read, never to be dropped), the rest of its fMP4
 // output, and the processes behind it
-type ReadyPipeline = (Vec<u8>, Box<dyn AsyncRead + Unpin + Send + 'static>, Vec<Child>);
+type ReadyPipeline = (Vec<u8>, VideoBytes, Vec<Stage>);
 
 // spawns streamlink (+ ffmpeg when needed) and waits for the first fMP4 bytes. used for every live start and
 // for preloading
@@ -966,15 +1076,17 @@ async fn launch_pipeline(target_url: &str, quality: &str, extra_args: &[String])
         // a missing tool already says what to do (launch_error); anything else keeps the context
         .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { e.to_string() } else { format!("Failed to launch stream pipeline: {e}") })?;
     match pipeline {
-        PipelineResult::Passthrough { first_chunk, rest, sl_child } => {
-            let stream: Box<dyn AsyncRead + Unpin + Send + 'static> = Box::new(rest);
-            Ok((first_chunk, stream, vec![sl_child]))
+        PipelineResult::Passthrough { first_chunk, rest, source } => {
+            Ok((first_chunk, rest, vec![source]))
         }
-        PipelineResult::FfmpegMediated { mut ff_child, ff_stdout, ff_stderr, sl_child } => {
+        PipelineResult::Remuxed { first_chunk, rest, source, remuxer } => {
+            Ok((first_chunk, rest, vec![Stage::Loader(remuxer), source]))
+        }
+        PipelineResult::FfmpegMediated { mut ff_child, ff_stdout, ff_stderr, source } => {
             match wait_for_first_chunk_or_exit(&mut ff_child, ff_stdout, ff_stderr).await {
                 Ok((first_chunk, rest_stdout)) => {
                     let stream: Box<dyn AsyncRead + Unpin + Send + 'static> = Box::new(rest_stdout);
-                    Ok((first_chunk, stream, vec![ff_child, sl_child]))
+                    Ok((first_chunk, stream, vec![Stage::Process(ff_child), source]))
                 }
                 Err(e) => {
                     let _ = ff_child.kill().await;
@@ -1056,8 +1168,8 @@ async fn start_relay_with(
 
     // spawning took real time (streamlink launch + first-chunk wait). if a newer start_relay claimed its ticket meanwhile, WE are stale: storing our children/chunk_tx now would make us the "current" relay over the newer one, and our later stop_current_stream (or the newer call's) would then kill whichever pipeline the user actually wants. kill our own just-spawned processes and abort instead. (kill_on_drop would reap them anyway, but do it explicitly and promptly.)
     if state.start_requests.load(Ordering::SeqCst) != my_ticket {
-        for mut child in pipeline_children.drain(..) {
-            let _ = child.kill().await;
+        for stage in pipeline_children.drain(..) {
+            stage.stop().await;
         }
         return Err("superseded by a newer stream start".to_string());
     }
@@ -1214,8 +1326,13 @@ fn rewrite_m3u8_route(content: &str, base_url: &str, proxy_base: &str, route: &s
         let filtered = strip_twitch_ad_segments(&prefetch_as_segments(content));
         return rewrite_m3u8_lines(&filtered, base_url, proxy_base, route);
     }
-    if route == "hls-preview" {
+    if route == "hls-preview" || route == "hls-tile" {
         let filtered = strip_twitch_ad_segments(content);
+        // a MultiView tile stays on for hours: when an ad break fills the whole playlist it plays the break, as it
+        // did through streamlink's URL, instead of being left with nothing to load
+        if route == "hls-tile" && content.contains("#EXTINF") && !filtered.contains("#EXTINF") {
+            return rewrite_m3u8_lines(content, base_url, proxy_base, route);
+        }
         return rewrite_m3u8_lines(&filtered, base_url, proxy_base, route);
     }
     rewrite_m3u8_lines(content, base_url, proxy_base, route)
@@ -1393,10 +1510,13 @@ async fn handle_hls_proxy(
     path: &str,
 ) -> std::io::Result<()> {
     // /hls-preview is /hls-proxy plus ad-segment filtering (live hover previews), see rewrite_m3u8_route
+    // (/hls-tile: the same for MultiView's tiles)
     let route = if path.starts_with("/hls-preview") {
         "hls-preview"
     } else if path.starts_with("/hls-live") {
         "hls-live"
+    } else if path.starts_with("/hls-tile") {
+        "hls-tile"
     } else {
         "hls-proxy"
     };
@@ -1708,7 +1828,7 @@ async fn handle_connection(
     }
 
     // route: /hls-proxy?url=... proxies a Twitch CDN request with CORS headers. all other paths fall through to the stream relay
-    if path.starts_with("/hls-proxy") || path.starts_with("/hls-preview") || path.starts_with("/hls-live") {
+    if path.starts_with("/hls-proxy") || path.starts_with("/hls-preview") || path.starts_with("/hls-live") || path.starts_with("/hls-tile") {
         return handle_hls_proxy(&mut socket, &state, path).await;
     }
     // route: /clip-proxy?url=... streams a Twitch clip MP4 (chat clip cards' in-app player)
@@ -1771,7 +1891,7 @@ async fn handle_connection(
             }
             // self-check: the walker SAYS this offset is a moof; a fragment start that isn't one means the walker's world-model has diverged from the cache contents (e.g. the stale-pump corruption fixed in pump_stdout_to_broadcast), hand over to re-derivation
             let tail = &flat[window_off..];
-            if tail.len() >= 8 && &tail[4..8] == b"moof" {
+            if tail.len() >= 8 && (&tail[4..8] == b"moof" || &tail[4..8] == b"styp") {
                 Some((latest_init, window_off))
             } else {
                 eprintln!(
@@ -1951,6 +2071,10 @@ pub(crate) async fn resolve_vod_cdn_url(video_id: &str, quality: &str) -> Result
         return Err("invalid video id".to_string());
     }
     check_quality(quality)?;
+    native_first(crate::native_live::vod_url(video_id, quality), streamlink_vod_url(video_id, quality)).await
+}
+
+async fn streamlink_vod_url(video_id: &str, quality: &str) -> Result<String, String> {
     let target = format!("https://www.twitch.tv/videos/{video_id}");
     let mut cmd = Command::new(resolve_streamlink_path());
     cmd.arg(&target)
@@ -1990,6 +2114,21 @@ pub async fn resolve_clip_url(
     if slug.is_empty() || slug.len() > 100 || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("invalid clip id".to_string());
     }
+    let cdn_url = native_first(crate::native_live::clip_url(&slug), streamlink_clip_url(&slug)).await?;
+
+    if cdn_url.contains(".m3u8") {
+        let url = proxied_hls_url(&state, &cdn_url).await?;
+        return Ok(serde_json::json!({ "kind": "hls", "url": url }));
+    }
+    ensure_listener_running(&state).await?;
+    let port = state.port.load(Ordering::Relaxed);
+    Ok(serde_json::json!({
+        "kind": "mp4",
+        "url": proxy_url(&format!("http://127.0.0.1:{port}"), "clip-proxy", &cdn_url),
+    }))
+}
+
+async fn streamlink_clip_url(slug: &str) -> Result<String, String> {
     let target = format!("https://clips.twitch.tv/{slug}");
     let mut cmd = Command::new(resolve_streamlink_path());
     cmd.arg(&target)
@@ -2004,7 +2143,7 @@ pub async fn resolve_clip_url(
 
     augment_child_path(&mut cmd);
     let output = cmd.output().await.map_err(|e| launch_error("streamlink", &e))?;
-    let cdn_url = String::from_utf8(output.stdout)
+    String::from_utf8(output.stdout)
         .map_err(|e| e.to_string())?
         .lines()
         .map(str::trim)
@@ -2013,17 +2152,7 @@ pub async fn resolve_clip_url(
         .ok_or_else(|| {
             let stderr = String::from_utf8_lossy(&output.stderr);
             format!("streamlink produced no clip URL: {stderr}")
-        })?;
-    if cdn_url.contains(".m3u8") {
-        let url = proxied_hls_url(&state, &cdn_url).await?;
-        return Ok(serde_json::json!({ "kind": "hls", "url": url }));
-    }
-    ensure_listener_running(&state).await?;
-    let port = state.port.load(Ordering::Relaxed);
-    Ok(serde_json::json!({
-        "kind": "mp4",
-        "url": proxy_url(&format!("http://127.0.0.1:{port}"), "clip-proxy", &cdn_url),
-    }))
+        })
 }
 
 // live-channel counterpart of get_vod_m3u8_url: resolves a LIVE channel's ad-free HLS playlist URL
@@ -2049,7 +2178,18 @@ pub async fn get_live_m3u8_url(
     // Low latency (the phone player's Options; off unless turned on) Twitch's prefetched segments played too (/hls-live)
     if cfg!(target_os = "android") {
         let route = if low_latency == Some(true) { "hls-live" } else { "hls-preview" };
-        return direct_playlist(&state, &live_usher_url(&channel).await?, &quality, route).await;
+        return direct_playlist(&state, &live_usher_url(&channel, "embed").await?, &quality, route).await;
+    }
+    if crate::native_live::enabled() {
+        match crate::native_live::live_url(&channel, &quality).await {
+            // /hls-tile leaves ads out of the playlist, which streamlink's address doesn't
+            Ok(url) => {
+                ensure_listener_running(&state).await?;
+                let port = state.port.load(Ordering::Relaxed);
+                return Ok(proxy_url(&format!("http://127.0.0.1:{port}"), "hls-tile", &url));
+            }
+            Err(e) => eprintln!("[native_live] {channel}: {e}, asking streamlink"),
+        }
     }
     let target = format!("https://www.twitch.tv/{channel}");
     let mut cmd = Command::new(resolve_streamlink_path());
@@ -2084,6 +2224,42 @@ pub async fn get_live_m3u8_url(
 pub(crate) const PREVIEW_TOKEN_QUERY: &str = "query PlaybackAccessToken($login: String!, $playerType: String!) { \
 streamPlaybackAccessToken(channelName: $login, params: {platform: \"web\", playerBackend: \"mediaplayer\", playerType: $playerType}) \
 { value signature } }";
+
+// a live channel's playback token (value, signature), asked for the way streamlink does (native_live.rs)
+pub(crate) async fn live_token(login: &str) -> Result<(String, String), String> {
+    preview_token(
+        &PREVIEW_TOKEN_QUERY.replace("\"web\"", "\"site\""),
+        serde_json::json!({ "login": login, "playerType": "embed" }),
+        "streamPlaybackAccessToken",
+    )
+    .await
+}
+
+// the same for a VOD
+pub(crate) async fn vod_token(video_id: &str) -> Result<(String, String), String> {
+    preview_token(
+        &VOD_PREVIEW_TOKEN_QUERY.replace("\"web\"", "\"site\""),
+        serde_json::json!({ "id": video_id, "playerType": "embed" }),
+        "videoPlaybackAccessToken",
+    )
+    .await
+}
+
+// with the built-in loader on: what it finds, or streamlink's answer when it can't. without streamlink installed,
+// the built-in one's own reason is the useful one
+async fn native_first<T>(
+    native: impl std::future::Future<Output = Result<T, String>>,
+    streamlink: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    if !crate::native_live::enabled() { return streamlink.await; }
+    match native.await {
+        Ok(v) => Ok(v),
+        Err(why) => {
+            eprintln!("[native_live] {why}, asking streamlink");
+            streamlink.await.map_err(|e| if e.contains("isn't installed") { why } else { e })
+        }
+    }
+}
 
 // the VOD counterpart of PREVIEW_TOKEN_QUERY, for get_vod_preview_url
 const VOD_PREVIEW_TOKEN_QUERY: &str = "query PlaybackAccessToken($id: ID!, $playerType: String!) { \
@@ -2153,27 +2329,32 @@ async fn vod_usher_url(id: &str) -> Result<String, String> {
 // playback token plus Twitch's usher URL, instead of starting streamlink (a Python process launch, then
 // the same token request) which made a first hover take seconds. served through /hls-preview, which drops
 // stitched ad segments the way --twitch-disable-ads does for the streamlink paths. the frontend falls back
-// to get_live_m3u8_url if this fails
+// to get_live_m3u8_url if this fails.
+// tile: for a MultiView tile (or its pop-out) rather than a hover: the token streamlink asks for (Twitch's embed
+// player), and the /hls-tile route. the playlist lists every quality, so the player can fit it to the tile
 #[tauri::command]
 pub async fn get_live_preview_url(
     channel: String,
+    tile: Option<bool>,
     state: tauri::State<'_, Arc<StreamRelayState>>,
 ) -> Result<String, String> {
     let login = channel.trim().to_ascii_lowercase();
     check_login(&login)?;
-    let usher = live_usher_url(&login).await?;
+    // the phone always asks as "embed": see live_usher_url
+    let tile = tile.unwrap_or(false);
+    let usher = live_usher_url(&login, if tile || cfg!(target_os = "android") { "embed" } else { "site" }).await?;
     ensure_listener_running(&state).await?;
     let port = state.port.load(Ordering::Relaxed);
-    Ok(proxy_url(&format!("http://127.0.0.1:{port}"), "hls-preview", &usher))
+    Ok(proxy_url(&format!("http://127.0.0.1:{port}"), if tile { "hls-tile" } else { "hls-preview" }, &usher))
 }
 
 // a live channel's master playlist on usher, with an anonymous web playback token (no streamlink)
-async fn live_usher_url(login: &str) -> Result<String, String> {
+async fn live_usher_url(login: &str, player_type: &str) -> Result<String, String> {
     // "embed", as streamlink asks: since 11-02-26 a "site" token gets a playlist of nothing but stitched ads
     // (they never end), which the ad filter empties, so the stream never starts
     let (value, sig) = preview_token(
         PREVIEW_TOKEN_QUERY,
-        serde_json::json!({ "login": login, "playerType": "embed" }),
+        serde_json::json!({ "login": login, "playerType": player_type }),
         "streamPlaybackAccessToken",
     )
     .await
@@ -2570,10 +2751,10 @@ async fn list_available_qualities(target_url: &str) -> Result<Vec<String>, Strin
 pub async fn get_available_qualities(channel: String) -> Result<Vec<String>, String> {
     check_login(&channel)?;
     if cfg!(target_os = "android") {
-        let variants = crate::direct_hls::fetch_variants(&live_usher_url(&channel).await?).await?;
+        let variants = crate::direct_hls::fetch_variants(&live_usher_url(&channel, "embed").await?).await?;
         return Ok(crate::direct_hls::names_ascending(&variants));
     }
-    list_available_qualities(&format!("https://www.twitch.tv/{channel}")).await
+    native_first(crate::native_live::live_names(&channel), list_available_qualities(&format!("https://www.twitch.tv/{channel}"))).await
 }
 
 // lists available qualities for a VOD
@@ -2586,7 +2767,7 @@ pub async fn get_available_vod_qualities(video_id: String) -> Result<Vec<String>
         let variants = crate::direct_hls::fetch_variants(&vod_usher_url(&video_id).await?).await?;
         return Ok(crate::direct_hls::names_ascending(&variants));
     }
-    list_available_qualities(&format!("https://www.twitch.tv/videos/{video_id}")).await
+    native_first(crate::native_live::vod_names(&video_id), list_available_qualities(&format!("https://www.twitch.tv/videos/{video_id}"))).await
 }
 
 
@@ -2597,7 +2778,7 @@ pub async fn get_available_vod_qualities(video_id: String) -> Result<Vec<String>
 static HLS_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 static CLIP_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 
-fn hls_client() -> Result<reqwest::Client, reqwest::Error> {
+pub(crate) fn hls_client() -> Result<reqwest::Client, reqwest::Error> {
     if let Some(c) = HLS_CLIENT.get() {
         return Ok(c.clone());
     }
@@ -2608,7 +2789,7 @@ fn hls_client() -> Result<reqwest::Client, reqwest::Error> {
     Ok(c)
 }
 
-fn clip_client() -> Result<reqwest::Client, reqwest::Error> {
+pub(crate) fn clip_client() -> Result<reqwest::Client, reqwest::Error> {
     if let Some(c) = CLIP_CLIENT.get() {
         return Ok(c.clone());
     }
@@ -2635,7 +2816,7 @@ fn media_client_builder() -> reqwest::ClientBuilder {
 
 // an upstream address the proxies may fetch: http(s), and not a literal local address or local-only name
 // (names that resolve locally are caught by the resolver). checked before any request is made
-fn upstream_allowed(raw: &str) -> bool {
+pub(crate) fn upstream_allowed(raw: &str) -> bool {
     reqwest::Url::parse(raw)
         .map(|u| matches!(u.scheme(), "http" | "https") && !crate::link_preview::is_local_target(&u))
         .unwrap_or(false)
@@ -2688,6 +2869,17 @@ mod preview_ad_tests {
         assert!(out.contains("#EXT-X-MEDIA-SEQUENCE:5\n"));
         assert!(out.contains("l1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2.000,live\nl2.ts"), "{out}");
         assert!(!out.contains("ad.ts"));
+    }
+
+    #[test]
+    fn a_tile_plays_an_ad_break_that_fills_the_playlist() {
+        let all_ads = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2.000,Amazon\na.ts\n";
+        let mixed = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:2.000,Amazon\na.ts\n#EXTINF:2.000,live\nb.ts\n";
+        let run = |p: &str, route: &str| super::rewrite_m3u8_route(p, "https://c/", "http://127.0.0.1:1", route);
+        assert!(run(all_ads, "hls-tile").contains("a.ts"));
+        assert!(!run(all_ads, "hls-preview").contains("a.ts"));
+        let out = run(mixed, "hls-tile");
+        assert!(!out.contains("a.ts") && out.contains("b.ts") && out.contains("/hls-tile?"), "{out}");
     }
 
     #[test]
@@ -2854,6 +3046,22 @@ mod warm_buffer_tests {
 
     // a preloaded stream must always offer the player a clean start: the init segment, then whole fragments
     // from the second-newest one on, contiguous with what the pipeline reads next
+    // fragments that don't start with a keyframe (ts_remux.rs) are never where a late joiner starts
+    #[test]
+    fn joins_at_marked_fragments_only() {
+        let init = [bx(b"ftyp", 8), bx(b"moov", 40)].concat();
+        let frag = |marked: bool, n: usize| [if marked { bx(b"styp", 16) } else { Vec::new() }, bx(b"moof", n), bx(b"mdat", 100)].concat();
+        let all = [init.clone(), frag(true, 21), frag(false, 22), frag(true, 23), frag(false, 24), frag(false, 25)].concat();
+        let newest = [frag(true, 23), frag(false, 24), frag(false, 25)].concat();
+        let (found, at) = super::derive_join_facts(&all).unwrap();
+        assert_eq!(found.unwrap(), init);
+        assert_eq!(&all[at..], &newest[..]);
+        assert_eq!(super::extract_init_from_session_head(&all).unwrap(), init);
+        let mut w = WarmBuffer::new();
+        for c in [all, frag(true, 26), frag(false, 27)].concat().chunks(7) { w.feed(c); }
+        assert_eq!(w.start_bytes().unwrap(), [init, newest, frag(true, 26), frag(false, 27)].concat());
+    }
+
     #[test]
     fn starts_with_init_then_newest_fragments() {
         let init = [bx(b"ftyp", 8), bx(b"moov", 40)].concat();

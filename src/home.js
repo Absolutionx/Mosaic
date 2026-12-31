@@ -11,7 +11,7 @@ import { feedInvoke, isKick } from "./platform.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
-import { attachLivePreview, attachVodPreview, vodPreviewStart } from "./live-preview.js";
+import { attachLivePreview, attachVodPreview, livePreviewActive, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
 import { session, onSessionViewChange } from "./session.js";
 
@@ -57,7 +57,7 @@ export class HomeFeed {
     this._mvLayout = (() => { try { return localStorage.getItem("homeMvLayout") === "spotlight" ? "spotlight" : "grid"; } catch { return "grid"; } })();
     this.continueItems = []; // "Continue where you left off" (partially watched VODs), see _loadContinue
     this.avatars = new Map();
-    this.carouselIndex = 0;
+    this.carouselLeft = 0; // how far the top-streams carousel is scrolled, kept when Home refreshes
     this.gridExpanded = false;
     this.refreshTimer = null;
     this.loaded = false;
@@ -95,9 +95,10 @@ export class HomeFeed {
       this.loaded = true;
       this.refresh();
       if (!this.refreshTimer) {
-        // only while Home is actually on screen: refreshing in the background re-downloaded every
-        // thumbnail each minute (they carry a per-minute cache-buster) while you watched something else
+        // only while Home is actually on screen
         this.refreshTimer = setInterval(() => {
+          // a card is playing its video under the pointer: refreshing replaces the card and cut it off. next time
+          if (this._isShowing() && livePreviewActive()) return;
           if (this._isShowing()) this.refresh(); else this._stale = true;
         }, REFRESH_INTERVAL_MS);
         // brought back from the tray while Home is the page on screen
@@ -828,24 +829,45 @@ export class HomeFeed {
     }
     wrap.appendChild(track);
 
-    const prevBtn = document.createElement("button");
-    prevBtn.className = "home-carousel-nav home-carousel-prev";
-    prevBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    prevBtn.addEventListener("click", () => {
-      this.carouselIndex = Math.max(0, this.carouselIndex - 1);
-      track.scrollTo({ left: this.carouselIndex * 360, behavior: "smooth" });
-    });
-
-    const nextBtn = document.createElement("button");
-    nextBtn.className = "home-carousel-nav home-carousel-next";
-    nextBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    nextBtn.addEventListener("click", () => {
-      this.carouselIndex = Math.min(streams.length - 1, this.carouselIndex + 1);
-      track.scrollTo({ left: this.carouselIndex * 360, behavior: "smooth" });
-    });
-
-    wrap.appendChild(prevBtn);
-    wrap.appendChild(nextBtn);
+    // a round button at each side, shown on hover, that moves by as many whole cards as fit. the side that has
+    // more cards fades out; at either end that side's fade and button go away
+    const nav = (dir, label, path) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `home-carousel-nav home-carousel-${dir < 0 ? "prev" : "next"}`;
+      btn.setAttribute("aria-label", label);
+      btn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      btn.addEventListener("click", () => {
+        const card = track.firstElementChild;
+        if (!card) return;
+        const step = card.offsetWidth + (parseFloat(getComputedStyle(track).columnGap) || 0);
+        const page = Math.max(1, Math.floor((track.clientWidth - 112) / step)) * step; // 112: the two fades
+        track.scrollBy({ left: dir * page, behavior: "smooth" });
+      });
+      wrap.appendChild(btn);
+      return btn;
+    };
+    const prevBtn = nav(-1, "Previous streams", "M15 6l-6 6 6 6");
+    const nextBtn = nav(1, "More streams", "M9 6l6 6-6 6");
+    const sync = () => {
+      if (!track.clientWidth) return; // not on screen
+      const left = track.scrollLeft > 4;
+      const right = track.scrollLeft < track.scrollWidth - track.clientWidth - 4;
+      wrap.classList.toggle("more-left", left);
+      wrap.classList.toggle("more-right", right);
+      prevBtn.disabled = !left;
+      nextBtn.disabled = !right;
+    };
+    track.addEventListener("scroll", () => {
+      if (track.clientWidth) this.carouselLeft = track.scrollLeft;
+      sync();
+    }, { passive: true });
+    // first size = just put on the page: go back to where it was before Home refreshed
+    let placed = false;
+    new ResizeObserver(() => {
+      if (!placed && track.clientWidth) { placed = true; if (this.carouselLeft) track.scrollLeft = this.carouselLeft; }
+      sync();
+    }).observe(track);
     return wrap;
   }
 

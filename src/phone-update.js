@@ -1,6 +1,6 @@
 // Updates on Android. The desktop's updater (update-banner.js) can't run there, so Mosaic looks at its own GitHub
-// releases for a newer one that comes with an Android build. When there is one, an Update button shows in the
-// header, and it downloads the APK through the phone's browser. Android then installs it over this version, but
+// releases for a newer one that comes with an Android build. When there is one, a bar under the header says so (an
+// icon in the header once it's closed), and its button downloads the APK through the phone's browser. Android then installs it over this version, but
 // only when both are signed with the same key (build-android.yml), so nobody else's build can take its place.
 //
 // Windows releases usually come out first: a release counts here only once its APK is attached.
@@ -34,6 +34,7 @@ let current = "";
 let checking = null;
 let lastCheck = 0;
 let openSheet = null;
+let closedFor = ""; // the version whose bar was closed; it's back the next time Mosaic starts
 
 // asks GitHub; true when a newer version was found. throws when GitHub can't be reached
 function check() {
@@ -56,9 +57,37 @@ function showButton() {
   const btn = document.getElementById("update-btn");
   if (!btn) return;
   btn.style.display = available ? "" : "none";
-  btn.textContent = "Update";
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10.5 5 5 5-5"/><path d="M5 20h14"/></svg>';
   btn.setAttribute("aria-label", available ? `Update Mosaic to ${available}` : "Update");
   btn.onclick = openUpdateSheet;
+  showBar();
+}
+
+// the bar under the header, on every page but not over a stream (it's part of the header, which watching hides)
+function showBar() {
+  const header = document.querySelector("#app > header");
+  document.getElementById("m-update-bar")?.remove();
+  const on = !!available && closedFor !== available && !!header;
+  document.body.classList.toggle("m-has-update", on);
+  if (!on) return;
+  const bar = document.createElement("div");
+  bar.id = "m-update-bar";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = `Mosaic ${available} is out`;
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "m-update-go";
+  go.textContent = "Update";
+  go.addEventListener("click", openUpdateSheet);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "m-update-close";
+  close.setAttribute("aria-label", "Close");
+  close.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  close.addEventListener("click", () => { closedFor = available; showBar(); });
+  bar.append(text, go, close);
+  header.append(bar);
 }
 
 function openUpdateSheet() {

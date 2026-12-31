@@ -1,5 +1,5 @@
 // Audio normalization (Settings > Player > Normalize volume, off by default): evens out loud and quiet
-// moments in the main player.
+// moments in the main player and the pop-out (pip.js).
 //
 //   video -> compressor -> make-up gain -> limiter -> speakers
 //
@@ -25,27 +25,56 @@ let video = null, ctx = null, source = null, comp = null, makeup = null, limiter
 export function initAudioNormalizer(videoEl) {
   video = videoEl;
   onSettingChange((id) => { if (id === "audioNormalize" || id === "audioNormalizeStrength") apply(); });
-  // an AudioContext created without a click may start suspended; playback resumes it
-  video.addEventListener("play", () => { if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {}); });
-  if (getSetting("audioNormalize")) {
-    // already on at startup: wait for the first click / key before rerouting. an audio context created
-    // without user interaction can start suspended, and since the video's sound would be routed THROUGH
-    // it, playback could be silent until a click. until then the sound plays normally (just not evened out).
-    // turning the setting on in Settings is itself a click, so that path builds right away
-    const start = () => {
-      window.removeEventListener("pointerdown", start, true);
-      window.removeEventListener("keydown", start, true);
-      apply();
-    };
-    window.addEventListener("pointerdown", start, true);
-    window.addEventListener("keydown", start, true);
-  }
+  video.addEventListener("play", () => {
+    if (!ctx) startWhenAllowed();
+    // an AudioContext created without a click may start suspended; playback resumes it
+    else if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  });
+  if (!video.paused) startWhenAllowed(); // the pop-out opens playing
 }
 
-function build() {
+// already on when something starts to play: the sound can only be rerouted once an audio context runs, since it goes
+// THROUGH that and a stopped one is silent. one is tried right away (it may run in the app, so a stream that starts
+// by itself, like the one reopened at startup, is evened out from the beginning too) and used if it does. one that
+// doesn't get going is replaced every second; the first click or key always does it. until then the sound plays as
+// it is. turning the setting on in Settings is itself a click, so that goes straight to apply()
+let waiting = false;
+function startWhenAllowed() {
+  if (waiting || !getSetting("audioNormalize")) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  waiting = true;
+  let trying = null, timer = null, tries = 0;
+  const drop = () => { if (trying) { trying.onstatechange = null; trying.close().catch(() => {}); trying = null; } };
+  const start = () => {
+    if (!waiting) return;
+    waiting = false;
+    clearTimeout(timer);
+    window.removeEventListener("pointerdown", start, true);
+    window.removeEventListener("keydown", start, true);
+    const running = trying?.state === "running" ? trying : null;
+    if (running) running.onstatechange = null; else drop();
+    if (!ctx && getSetting("audioNormalize")) apply(running); else running?.close().catch(() => {});
+  };
+  const attempt = () => {
+    drop();
+    if (ctx || !getSetting("audioNormalize")) { start(); return; } // turned on or off in Settings meanwhile
+    trying = new AC({ latencyHint: "interactive" });
+    trying.onstatechange = () => { if (trying?.state === "running") start(); };
+    if (trying.state === "running") { start(); return; }
+    // blocked rather than slow, after this many: the click it is
+    if (++tries < 10) timer = setTimeout(attempt, 1000);
+  };
+  window.addEventListener("pointerdown", start, true);
+  window.addEventListener("keydown", start, true);
+  attempt();
+}
+
+// ready: an audio context that's already running
+function build(ready) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return false;
-  ctx = new AC({ latencyHint: "interactive" });
+  ctx = ready || new AC({ latencyHint: "interactive" });
   source = ctx.createMediaElementSource(video);
   comp = ctx.createDynamicsCompressor();
   makeup = ctx.createGain();
@@ -62,12 +91,12 @@ function build() {
   return true;
 }
 
-function apply() {
+function apply(ready = null) {
   if (!video) return;
   const on = !!getSetting("audioNormalize");
   if (!ctx) {
     if (!on) return;          // never turned on: the audio isn't rerouted at all
-    if (!build()) return;
+    if (!build(ready)) return;
   }
   const p = PRESETS[getSetting("audioNormalizeStrength")] || PRESETS.balanced;
   const t = ctx.currentTime;

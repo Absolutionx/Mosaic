@@ -66,7 +66,7 @@ fn box_art_template(url: &str, w: u32, h: u32) -> String {
     url.replace(&format!("-{w}x{h}."), "-{width}x{height}.")
 }
 
-fn game_row(node: &Value) -> Option<Value> {
+pub(crate) fn game_row(node: &Value) -> Option<Value> {
     Some(json!({
         "id": node["id"].as_str()?,
         "name": node["displayName"].as_str().or(node["name"].as_str()).unwrap_or_default(),
