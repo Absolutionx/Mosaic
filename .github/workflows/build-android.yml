@@ -3,8 +3,11 @@
 # The runner already has what Android builds need: Java 17, the Android SDK and the NDK. This adds Rust's
 # Android target, generates the Android project (`tauri android init`), builds a release APK and signs it.
 #
-# Two jobs, as in release-windows.yml: "build" runs the build scripts of every Rust crate and npm package Mosaic
-# uses and never sees the signing key; "sign" runs none of them, signs the APK, and attaches it to the release.
+# Three jobs, as in release-windows.yml: "build" runs the build scripts of every Rust crate and npm package Mosaic
+# uses and never sees the signing key; "sign" runs none of them and signs the APK; "publish" attaches it to the
+# release, and waits for approval first (the "release" environment, which has to allow the android branch).
+# TRYING IT OUT: before approving, take the APK from the run's page (Artifacts). It has the real signature, so it
+# installs over the Mosaic already on a phone, and it's the same file that gets published.
 #
 # SIGNING: Android only installs signed APKs, and an update only installs over the old one when both carry the
 # SAME key. Set these two secrets once, in Settings > Environments > "android" (its deployment branches: android):
@@ -15,7 +18,7 @@
 # build won't install over it (uninstall first). The artifact name says which it is.
 #
 # RELEASING: push the android branch with the version (tauri.conf.json) of a release that's already published.
-# A build signed with your key is attached to that release, vX.Y.Z, once: an APK that's already there is never
+# Once approved, a build signed with your key is attached to that release, vX.Y.Z, once: an APK that's already there is never
 # replaced. The app looks for it there and offers the update (src/phone-update.js). If the release wasn't out
 # yet, run this again from the Actions tab once it is (Re-run all jobs).
 #
@@ -422,12 +425,13 @@ jobs:
       version: ${{ steps.apk.outputs.version }}
 
   sign:
-    name: Sign and publish
+    name: Sign
     needs: build-android
     runs-on: ubuntu-latest
     environment: android
-    permissions:
-      contents: write  # attach the APK to the release
+    outputs:
+      apk: ${{ steps.sign.outputs.apk }}
+      kind: ${{ steps.sign.outputs.kind }}
     steps:
       - name: Get the APK
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53  # v6.0.0
@@ -480,13 +484,26 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  publish:
+    name: Publish
+    needs: [build-android, sign]
+    if: needs.sign.outputs.kind == 'signed' && github.ref == 'refs/heads/android'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write  # attach the APK to the release
+    steps:
+      - name: Get the signed APK
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53  # v6.0.0
+        with:
+          name: Mosaic-android-arm64-signed
+
       - name: Attach the APK to the release
-        if: steps.sign.outputs.kind == 'signed' && github.ref == 'refs/heads/android'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.build-android.outputs.version }}
-          APK: ${{ steps.sign.outputs.apk }}
+          APK: ${{ needs.sign.outputs.apk }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
