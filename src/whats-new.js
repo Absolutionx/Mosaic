@@ -142,7 +142,18 @@ export async function openWhatsNew({ select, fresh = new Set(), current, onClose
   close.addEventListener("click", closeWhatsNew);
   done.addEventListener("click", closeWhatsNew);
   popEscape = pushEscape(() => closeWhatsNew());
-  setTimeout(() => done.focus(), 30);
+  setTimeout(() => holdKeys(panel), 30);
+}
+
+// gives a window that opened by itself the keyboard, but none of its buttons: an Enter or space meant for something
+// else (chat, the player) then neither closes it nor reaches what's behind it. Tab still goes to its buttons
+export function holdKeys(box) {
+  box.tabIndex = -1;
+  box.style.outline = "none";
+  box.addEventListener("keydown", (e) => {
+    if (e.target === box && e.key !== "Tab" && e.key !== "Escape") e.stopPropagation();
+  });
+  box.focus({ preventScroll: true });
 }
 
 export function closeWhatsNew() {
