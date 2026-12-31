@@ -33,7 +33,7 @@ import { openDownloadDialog, saveRecent } from "./vod-downloads.js";
 import { initEmoteCards } from "./emote-card.js";
 import { startWatchTracking } from "./watch-stats.js";
 import { maybeShowWhatsNew, openWhatsNew } from "./whats-new.js";
-import { maybeInviteToLoader, sendLoaderFeedback } from "./loader-invite.js";
+import { maybeInviteToLoader, sendLoaderFeedback, skipLoaderInvite } from "./loader-invite.js";
 import { initNotificationsPanel } from "./notifications-panel.js";
 import { initLunaPanel } from "./luna-panel.js";
 import { openDropsHub, configureDropsHub } from "./drops-hub.js";
@@ -136,7 +136,7 @@ const appWindow = getCurrentWindow();
 }
 // a new install opens on the welcome (welcome.js), covering the app from the first frame. checked this early,
 // before anything at startup saves a setting, since "nothing saved yet" is how a new install is told apart
-if (isNewInstall()) openWelcome({ cover: true });
+if (isNewInstall()) { skipLoaderInvite(); openWelcome({ cover: true }); }
 initShortcuts();
 const homeTab = document.getElementById("home-tab");
 const browseTab = document.getElementById("browse-tab");

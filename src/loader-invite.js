@@ -15,6 +15,9 @@ export const sendLoaderFeedback = () => openUrl(FEEDBACK).catch(() => {});
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
+// a new install has only ever had this loader: not news after a later update either
+export function skipLoaderInvite() { try { localStorage.setItem(TOLD_KEY, "1"); } catch { /* ignore */ } }
+
 export function maybeInviteToLoader() {
   try {
     if (localStorage.getItem(TOLD_KEY)) return;
@@ -52,6 +55,7 @@ export function openLoaderInvite() {
   holdKeys(box);
   show("Streams start faster now", [
     "Mosaic loads Twitch by itself now, without Streamlink or FFmpeg. In testing, streams started in about half a second instead of two and a half.",
+    "You can leave Streamlink and FFmpeg installed. Mosaic uses them as a backup if a stream won't play.",
     "If something doesn't play right, you can go back to Streamlink any time in Settings › Player. There's a button there to send feedback too, good or bad.",
   ], [
     ["Use Streamlink instead", () => {
