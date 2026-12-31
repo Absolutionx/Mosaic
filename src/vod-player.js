@@ -68,6 +68,26 @@ export function attachHlsVod(videoEl, m3u8Url, {
     subtitleDisplay: false,
   });
 
+  // a rewound live stream can ask for a moment its recording doesn't have yet (it's written a minute or more behind).
+  // the browser then goes to the end, takes the video as finished, and play() starts a finished one from 0:00: so
+  // start at the newest part there is instead
+  if (startPosition > 0) {
+    hls.once(Hls.Events.LEVEL_LOADED, (_, { details }) => {
+      const newest = Math.max(0, details.edge - 15);
+      if (startPosition <= newest) return;
+      console.log(`${logPrefix} ${startPosition.toFixed(0)}s isn't there yet, starting at ${newest.toFixed(0)}s`);
+      // from scratch: hls.js can lose a start position that's changed while it's loading
+      setTimeout(() => {
+        if (hls.media !== videoEl) return; // closed meanwhile
+        hls.config.startPosition = newest;
+        hls.detachMedia();
+        hls.once(Hls.Events.MANIFEST_PARSED, () => { videoEl.play().catch(() => {}); });
+        hls.loadSource(m3u8Url);
+        hls.attachMedia(videoEl);
+      }, 0);
+    });
+  }
+
   hls.loadSource(m3u8Url);
   hls.attachMedia(videoEl);
 
