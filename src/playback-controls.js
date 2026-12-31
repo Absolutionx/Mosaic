@@ -71,6 +71,9 @@ const STEP_UP_HEADROOM = 1.4;
 // ever opened, and nothing removed them
 export const pipVodLowUrls = new Map();
 
+// the built-in loader is leaving out an ad on this channel right now
+const adBeingSkipped = async (channel) => !!(await invoke("live_source", { channel }))?.inAd;
+
 export class PlaybackControls {
   // onQualityChange: switching means restarting streamlink with a new quality arg (no in-memory
   // rendition switch), so this file asks main.js to redo start_stream and feed it the fresh relay
@@ -484,6 +487,7 @@ export class PlaybackControls {
         },
         onDead: (reason) => this.onStreamDead?.(reason),
         onSilence: (secs) => this.onStreamSilent?.(secs),
+        skippingAd: () => adBeingSkipped(this.currentChannel),
       });
     }
   }
@@ -610,6 +614,7 @@ export class PlaybackControls {
       },
       onDead: (reason) => this.onStreamDead?.(reason),
       onSilence: (secs) => this.onStreamSilent?.(secs),
+      skippingAd: () => adBeingSkipped(this.currentChannel),
     });
   }
 

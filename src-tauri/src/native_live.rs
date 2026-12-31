@@ -27,6 +27,8 @@ pub(crate) struct SourceInfo {
     first_video_ms: AtomicU64,
     segments: AtomicU64,
     ads_skipped: AtomicU64,
+    in_ad: AtomicBool, // right now: no video comes until it ends or another connection takes over
+    switches: AtomicU64, // how often one did
     lost: AtomicU64,
     // when the newest video the player can have by now was made (Unix ms, 0: unknown), for the real delay
     edge: AtomicU64,
@@ -65,7 +67,7 @@ impl SourceInfo {
     fn relist(&self, listed: &[Segment]) {
         let Ok(mut r) = self.recent.lock() else { return };
         for kept in r.iter_mut().rev().take(12).filter(|s| s.prefetch) {
-            if let Some(s) = listed.iter().find(|s| s.num == kept.num && !s.prefetch) { *kept = s.clone(); }
+            if let Some(s) = listed.iter().find(|s| s.num == kept.num && !s.prefetch && same_time(s.start, kept.start)) { *kept = s.clone(); }
         }
     }
     pub(crate) fn set_ffmpeg(&self, why: String) {
@@ -74,6 +76,11 @@ impl SourceInfo {
     pub(crate) fn set_fell_back(&self, why: String) {
         if let Ok(mut f) = self.fell_back.lock() { *f = Some(why); }
     }
+}
+
+// another connection may count its pieces differently (see run)
+fn same_time(a: Option<i64>, b: Option<i64>) -> bool {
+    a.zip(b).is_none_or(|(a, b)| (a - b).abs() < 1000)
 }
 
 fn infos() -> &'static Mutex<HashMap<String, Arc<SourceInfo>>> {
@@ -127,6 +134,8 @@ pub async fn live_source(enabled: Option<bool>, channel: Option<String>) -> Opti
         "firstVideoMs": n(&i.first_video_ms),
         "segments": n(&i.segments),
         "adsSkipped": n(&i.ads_skipped),
+        "inAd": i.in_ad.load(Ordering::Relaxed),
+        "switches": n(&i.switches),
         "lost": n(&i.lost),
         "edge": edge,
         "audioMoves": n(&i.audio_moves),
@@ -419,16 +428,23 @@ impl Drop for Loader {
 
 pub(crate) async fn open(login: &str, quality: &str, low_latency: bool, info: Arc<SourceInfo>) -> Result<(DuplexStream, Loader), String> {
     let client = crate::stream_relay::hls_client().map_err(|e| e.to_string())?;
-    let list = live_qualities(login).await?;
+    let list = live_qualities(login, false).await?;
     let url = pick(&list, quality).ok_or("that quality isn't available")?.url.clone();
-    start(client, url, low_latency, info).await
+    let (login, quality) = (login.to_string(), quality.to_string());
+    let again: Again = Box::new(move || {
+        let (login, quality) = (login.clone(), quality.clone());
+        Box::pin(async move {
+            Ok(pick(&live_qualities(&login, true).await?, &quality).ok_or("that quality isn't available")?.url.clone())
+        })
+    });
+    start(client, url, low_latency, info, again).await
 }
 
 // what a live channel can be watched in
-async fn live_qualities(login: &str) -> Result<Vec<Variant>, String> {
+async fn live_qualities(login: &str, again: bool) -> Result<Vec<Variant>, String> {
     let client = crate::stream_relay::hls_client().map_err(|e| e.to_string())?;
     let login = login.to_ascii_lowercase();
-    let (token, sig) = crate::stream_relay::live_token(&login).await?;
+    let (token, sig) = crate::stream_relay::live_token(&login, again).await?;
     let e = crate::stream_relay::pct_encode;
     let master_url = format!(
         "https://usher.ttvnw.net/api/v2/channel/hls/{login}.m3u8?platform=web&p={}&allow_source=true&allow_audio_only=true\
@@ -457,7 +473,7 @@ async fn vod_qualities(video_id: &str) -> Result<Vec<Variant>, String> {
 
 // the address of one quality
 pub(crate) async fn live_url(login: &str, quality: &str) -> Result<String, String> {
-    Ok(pick(&live_qualities(login).await?, quality).ok_or("that quality isn't available")?.url.clone())
+    Ok(pick(&live_qualities(login, false).await?, quality).ok_or("that quality isn't available")?.url.clone())
 }
 pub(crate) async fn vod_url(video_id: &str, quality: &str) -> Result<String, String> {
     Ok(pick(&vod_qualities(video_id).await?, quality).ok_or("that quality isn't available")?.url.clone())
@@ -472,7 +488,7 @@ fn names(mut list: Vec<Variant>) -> Vec<String> {
     }
     out
 }
-pub(crate) async fn live_names(login: &str) -> Result<Vec<String>, String> { Ok(names(live_qualities(login).await?)) }
+pub(crate) async fn live_names(login: &str) -> Result<Vec<String>, String> { Ok(names(live_qualities(login, false).await?)) }
 pub(crate) async fn vod_names(video_id: &str) -> Result<Vec<String>, String> { Ok(names(vod_qualities(video_id).await?)) }
 
 // a clip's best video file
@@ -506,18 +522,45 @@ fn best_clip(json: &serde_json::Value) -> Option<String> {
     Some(url.into())
 }
 
-async fn start(client: reqwest::Client, url: String, low_latency: bool, info: Arc<SourceInfo>) -> Result<(DuplexStream, Loader), String> {
+// asks Twitch for the same stream once more, for its playlist's address on a new connection
+type Again = Box<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> + Send>;
+
+async fn start(client: reqwest::Client, url: String, low_latency: bool, info: Arc<SourceInfo>, again: Again) -> Result<(DuplexStream, Loader), String> {
     let text = get_text(&client, &url).await.map_err(|e| format!("video playlist: {e}"))?;
     let first = parse_playlist(&text, &url);
     let mut log = AdLog::start(&info.login);
     if let Some(l) = &mut log { l.playlist(&text, &first, &info); }
     // room for a few seconds, so a slow reader slows the download instead of filling memory
     let (tx, rx) = tokio::io::duplex(2 * 1024 * 1024);
-    let task = tokio::spawn(run(client, url, low_latency, first, tx, info, log));
+    let task = tokio::spawn(run(client, url, low_latency, first, tx, info, again, log));
     Ok((rx, Loader(task.abort_handle())))
 }
 
-async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Playlist, mut out: DuplexStream, info: Arc<SourceInfo>, mut log: Option<AdLog>) {
+// a new connection's playlist, if there's no ad in it
+async fn without_ads(client: reqwest::Client, url: impl std::future::Future<Output = Result<String, String>>) -> Result<(String, Playlist), String> {
+    let url = url.await?;
+    let list = parse_playlist(&get_text(&client, &url).await?, &url);
+    if list.segments.is_empty() || list.ended { return Err("it has no video".into()); }
+    if list.ad_break || list.segments.iter().any(|s| s.ad) { return Err("it has an ad too".into()); }
+    Ok((url, list))
+}
+
+// where to go on in another connection's playlist after the video up to end (Unix ms): the piece that follows it,
+// or None (the live edge) when that's too long ago or can't be told
+fn resume_at(list: &Playlist, end: Option<i64>) -> Option<u64> {
+    let end = end?;
+    let slack = |s: &Segment| ((s.secs * 250.0) as i64).min(500);
+    let Some(i) = list.segments.iter().position(|s| s.start.is_some_and(|t| t >= end - slack(s))) else {
+        // it isn't listed yet
+        let last = list.segments.last()?;
+        let early = (end - last.start?) as f64 / 1000.0 / last.secs.max(0.5);
+        return (early < 5.0).then(|| last.num + early.round().max(1.0) as u64);
+    };
+    let behind: f64 = list.segments[i..].iter().map(|s| s.secs).sum();
+    (behind <= 12.0 && list.segments[i].start? <= end + slack(&list.segments[i])).then_some(list.segments[i].num)
+}
+
+async fn run(client: reqwest::Client, mut url: String, low_latency: bool, first: Playlist, mut out: DuplexStream, info: Arc<SourceInfo>, again: Again, mut log: Option<AdLog>) {
     // how many segments behind the newest one to start (streamlink's numbers). the ones still being made
     // (prefetch) count, and are used with low latency off too, unlike streamlink: the player then keeps the same
     // few seconds in hand, of newer video
@@ -528,6 +571,12 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
     let mut failures = 0u32;
     let mut ads = 0u32; // in a row
     let mut playlist = Some(first);
+    // during an ad: another connection to the same stream, which may not have one. asked for right away and every
+    // few seconds after that, until one takes over or the ad ends
+    const LOOK_AGAIN: Duration = Duration::from_secs(8);
+    let mut other: Option<tokio::task::JoinHandle<Result<(String, Playlist), String>>> = None;
+    let mut looked: Option<Instant> = None;
+    let mut played_to: Option<i64> = None; // Unix ms
     let mut asked = Instant::now();
     loop {
         let list = match playlist.take() {
@@ -572,6 +621,12 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
         if let (Some(n), Some(s)) = (next, segs.first()) {
             if s.num > n { info.lost.fetch_add(s.num - n, Ordering::Relaxed); } // fell too far behind
         }
+        if segs.iter().any(|s| s.ad && s.num >= from) {
+            if other.is_none() && looked.is_none_or(|t| t.elapsed() >= LOOK_AGAIN) {
+                looked = Some(Instant::now());
+                other = Some(tokio::spawn(without_ads(client.clone(), again())));
+            }
+        }
         let wait = segs.last().map_or(2.0, |s| s.secs).clamp(0.5, 6.0);
         let mut fresh = false;
         for s in segs.into_iter().filter(|s| s.num >= from) {
@@ -583,6 +638,7 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
                     if let Some(l) = &log { l.line("AN AD STARTED, skipping it"); }
                 }
                 ads += 1;
+                info.in_ad.store(true, Ordering::Relaxed);
                 info.ads_skipped.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -590,6 +646,7 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
                 eprintln!("[native_live] the stream is back, {ads} ad pieces skipped");
                 if let Some(l) = &log { l.line(&format!("the stream is back, {ads} ad pieces skipped")); }
                 ads = 0;
+                info.in_ad.store(false, Ordering::Relaxed);
             }
             if s.map.is_some() && s.map != map {
                 match copy(&client, s.map.as_deref().unwrap_or_default(), &mut out).await {
@@ -607,6 +664,7 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
                 Piece::Closed => return,
                 Piece::Done => {
                     info.segments.fetch_add(1, Ordering::Relaxed);
+                    played_to = s.start.map(|t| t + (s.secs * 1000.0) as i64);
                     info.keep(s);
                 }
                 Piece::Failed => { info.lost.fetch_add(1, Ordering::Relaxed); }
@@ -618,7 +676,27 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
         }
         // the next look: a segment's length after the last one, sooner when nothing was new
         let wait = Duration::from_secs_f64(if fresh { wait } else if ahead { 0.5 } else { (wait / 2.0).max(0.5) });
-        tokio::time::sleep(wait.saturating_sub(asked.elapsed())).await;
+        let sleep = tokio::time::sleep(wait.saturating_sub(asked.elapsed()));
+        let Some(looking) = other.as_mut() else { sleep.await; continue };
+        let found = tokio::select! { r = looking => r, _ = sleep => continue };
+        other = None;
+        match found {
+            Ok(Ok(_)) if ads == 0 => {} // the ad is over already
+            Ok(Ok((u, list))) => {
+                next = resume_at(&list, played_to);
+                eprintln!("[native_live] another connection has no ad, going on there");
+                if let Some(l) = &log { l.line(if next.is_some() { "switched to a connection without the ad, nothing missed" } else { "switched to a connection without the ad, at the live edge" }); }
+                url = u;
+                playlist = Some(list);
+                asked = Instant::now();
+                looked = None;
+                ads = 0;
+                info.in_ad.store(false, Ordering::Relaxed);
+                info.switches.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(Err(e)) => if let Some(l) = &log { l.line(&format!("looked for a connection without the ad: {e}")); },
+            Err(_) => {}
+        }
     }
 }
 
@@ -760,12 +838,69 @@ mod tests {
             }
         });
         let info = Arc::new(SourceInfo::default());
-        let (mut rx, _loader) = start(reqwest::Client::new(), format!("{base}/live.m3u8"), false, info.clone()).await.unwrap();
+        let (mut rx, _loader) = start(reqwest::Client::new(), format!("{base}/live.m3u8"), false, info.clone(), Box::new(|| Box::pin(async { Err("no".into()) }))).await.unwrap();
         let mut got = String::new();
         tokio::time::timeout(Duration::from_secs(20), rx.read_to_string(&mut got)).await.expect("ended").unwrap();
         assert_eq!(got, "[3][4][5][6][9][10][11][12][13]");
         assert_eq!(info.lost.load(Ordering::Relaxed), 0);
         assert_eq!(info.ads_skipped.load(Ordering::Relaxed), 4);
+    }
+
+    // an ad starts, and another connection to the same stream (with its own numbers) hasn't got one: every piece is
+    // there once, in order
+    #[tokio::test]
+    async fn goes_on_elsewhere_during_an_ad() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let began = Instant::now();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = server.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let path = String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or("").to_string();
+                    let body = if path.ends_with(".m3u8") {
+                        let first = path == "/live.m3u8";
+                        // a new piece every half second
+                        let end = 6 + began.elapsed().as_millis() as u64 / 500;
+                        let from = end - 6;
+                        let mut p = format!("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:{}\n", if first { from } else { from + 700 });
+                        for i in from..end.min(16) {
+                            let at = chrono::DateTime::from_timestamp_millis(1_798_700_000_000 + i as i64 * 500).unwrap().to_rfc3339();
+                            p += &format!("#EXT-X-PROGRAM-DATE-TIME:{at}\n#EXTINF:0.5,{}\n{i}.ts\n", if first && i >= 8 { "Amazon|1" } else { "live" });
+                        }
+                        if end >= 16 { p += "#EXT-X-ENDLIST\n"; }
+                        p
+                    } else {
+                        format!("[{}]", path.trim_matches(|c: char| !c.is_ascii_digit()))
+                    };
+                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        let info = Arc::new(SourceInfo::default());
+        let elsewhere = format!("{base}/other.m3u8");
+        let again: Again = Box::new(move || { let u = elsewhere.clone(); Box::pin(async move { Ok(u) }) });
+        let (mut rx, _loader) = start(reqwest::Client::new(), format!("{base}/live.m3u8"), false, info.clone(), again).await.unwrap();
+        let mut got = String::new();
+        tokio::time::timeout(Duration::from_secs(20), rx.read_to_string(&mut got)).await.expect("ended").unwrap();
+        assert_eq!(got, "[3][4][5][6][7][8][9][10][11][12][13][14][15]");
+        assert_eq!(info.switches.load(Ordering::Relaxed), 1);
+        assert_eq!(info.lost.load(Ordering::Relaxed), 0);
+        assert!(!info.in_ad.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn finds_its_place_in_another_playlist() {
+        let p = parse_playlist("#EXT-X-MEDIA-SEQUENCE:70\n#EXT-X-PROGRAM-DATE-TIME:2026-12-30T10:00:00Z\n#EXTINF:2.0,live\na.ts\n#EXTINF:2.0,live\nb.ts\n#EXTINF:2.0,live\nc.ts\n", BASE);
+        let t = p.segments[0].start.unwrap();
+        assert_eq!(resume_at(&p, Some(t + 2010)), Some(71));
+        assert_eq!(resume_at(&p, Some(t - 30_000)), None); // long ago
+        assert_eq!(resume_at(&p, Some(t + 6000)), Some(73)); // not there yet
+        assert_eq!(resume_at(&p, Some(t + 8000)), Some(74));
+        assert_eq!(resume_at(&p, Some(t + 60_000)), None);
+        assert_eq!(resume_at(&p, None), None);
     }
 
     // low latency off too: segments still being made are used, but never around an ad break

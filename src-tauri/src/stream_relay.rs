@@ -2181,8 +2181,9 @@ pub(crate) fn testing_ads() -> bool {
 }
 
 // a live channel's playback token (value, signature), asked for the way streamlink does (native_live.rs)
-pub(crate) async fn live_token(login: &str) -> Result<(String, String), String> {
-    if testing_ads() {
+// again: for the connection that takes over during an ad
+pub(crate) async fn live_token(login: &str, again: bool) -> Result<(String, String), String> {
+    if testing_ads() && !again {
         eprintln!("[native_live] {login}: asking as twitch.tv's player (MOSAIC_TEST_ADS)");
         return preview_token(PREVIEW_TOKEN_QUERY, serde_json::json!({ "login": login, "playerType": "site" }), "streamPlaybackAccessToken").await;
     }
