@@ -30,25 +30,40 @@ const QUALITY_OPTIONS = [
 // sections -> rows. kinds: toggle, segmented, select, text, range, action, preview, info, group, themes
 // (the preset picker), accent, color (one themeColors part), changes (customized parts), code (custom CSS),
 // import (a theme code), allparts (every customizable part, searchable), looks (saved looks)
+// desc: two lines at most. under: a toggle this one depends on, so it sits below
+// it and only shows while that's on
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => ({ value: h, label: new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" }) }));
 const SECTIONS = [
   { id: "chat", label: "Chat", icon: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', rows: [
     { kind: "preview" },
+    { kind: "group", title: "Look" },
     { kind: "segmented", id: "chatFontSize", title: "Text size", desc: "Size of chat messages. Auto is 13px, 15px on large windows.",
       options: [{ value: "auto", label: "Auto" }, ...[12, 13, 14, 16, 18].map((v) => ({ value: v, label: String(v) }))] },
     { kind: "segmented", id: "emoteScale", title: "Emote size", desc: "Emotes scale with the text size, then by this.",
       options: [{ value: 0.8, label: "Small" }, { value: 1, label: "Normal" }, { value: 1.3, label: "Large" }, { value: 1.6, label: "Huge" }] },
-    { kind: "toggle", id: "showTimestamps", title: "Show timestamps", desc: "The time each message arrived, before the name." },
-    { kind: "toggle", id: "zebraLines", title: "Alternating backgrounds", desc: "Subtle stripes between messages, easier to follow in fast chats." },
     { kind: "segmented", id: "usernameColors", title: "Username colors", desc: "Everyone's chosen color, or a calmer single color.",
       options: [{ value: "color", label: "Colorful" }, { value: "neutral", label: "Neutral" }] },
-    { kind: "toggle", id: "chatSpellcheck", title: "Spell check", desc: "Underline misspelled words while you type a message. Right-click an underlined word for suggestions." },
-    { kind: "group", title: "Overlay" },
+    { kind: "toggle", id: "showTimestamps", title: "Show timestamps", desc: "The time each message arrived, before the name." },
+    { kind: "toggle", id: "zebraLines", title: "Alternating backgrounds", desc: "Subtle stripes between messages, easier to follow in fast chats." },
+    { kind: "group", title: "Reading & typing" },
+    { kind: "toggle", id: "pauseOnHover", title: "Pause chat on hover", desc: "Freeze scrolling while your mouse is over chat, like Twitch." },
+    { kind: "select", id: "chatHistory", title: "Chat history", desc: "How many messages chat keeps.",
+      options: [100, 250, 500, 1000].map((v) => ({ value: v, label: `${v} messages` })) },
+    { kind: "segmented", id: "deletedMessages", title: "Deleted messages", desc: "Dimmed and struck through, or removed completely.",
+      options: [{ value: "dim", label: "Dim" }, { value: "hide", label: "Hide" }] },
+    { kind: "toggle", id: "asciiArt", title: "ASCII art", desc: "Fit chat art (Braille and block pictures) so it doesn't scramble." },
+    { kind: "toggle", id: "chatSpellcheck", title: "Spell check", desc: "Underline misspelled words while you type. Right-click an underlined word for suggestions." },
+    { kind: "toggle", id: "emoteColonTrigger", title: "\":\" opens emote suggestions", desc: "Type :name to see matching emotes. Tab always works." },
+    { kind: "group", title: "Chat panel" },
+    { kind: "segmented", id: "collapsedChat", title: "Collapsed chat", desc: "Hide chat completely, or keep a thin strip at the side. Hidden, a Show chat button on the video brings it back.",
+      options: [{ value: "button", label: "Show chat button" }, { value: "strip", label: "Side strip" }] },
+    { kind: "segmented", id: "chatOnPages", title: "Chat on other pages", desc: "Hide chat or keep it beside Home, Browse and Videos while you watch. With nothing playing, chat is always hidden there.",
+      options: [{ value: "hide", label: "Hide" }, { value: "keep", label: "Keep showing" }] },
     { kind: "toggle", id: "chatOverlay", title: "Chat overlay", desc: "In theater mode and fullscreen, show chat over the video instead of beside it." },
-    { kind: "toggle", id: "chatOverlayInput", title: "Type in the overlay", desc: "The chat box moves into the overlay, with the emote button and emote suggestions. Press Enter to jump into it, Escape to leave it." },
-    { kind: "action", title: "Overlay position", desc: "Drag the overlay's handle to move it and its corner to resize. This puts it back on the right.", button: "Reset",
+    { under: "chatOverlay", kind: "toggle", id: "chatOverlayInput", title: "Type in the overlay", desc: "Move the chat box into the overlay, with its emotes. Press Enter to jump into it, Escape to leave it." },
+    { under: "chatOverlay", kind: "action", title: "Overlay position", desc: "Puts the overlay back on the right. Drag its handle to move it and its corner to resize it.", button: "Reset",
       run: () => { setSetting("chatOverlayRect", null); return "Reset"; } },
-    { kind: "group", title: "Highlights" },
+    { kind: "group", title: "Mentions & highlights" },
     { kind: "toggle", id: "highlightMentions", title: "Highlight my name", desc: "Messages that mention you stand out." },
     { kind: "segmented", id: "mentionsButton", title: "Mentions button", desc: "The @ button by the chat header counts the messages that mention you, and lists them.",
       options: [{ value: "always", label: "Always" }, { value: "mentioned", label: "When mentioned" }, { value: "hidden", label: "Hidden" }] },
@@ -56,213 +71,222 @@ const SECTIONS = [
     { kind: "toggle", id: "highlightSound", title: "Sound on highlight", desc: "A soft chime when a highlighted message arrives." },
     { kind: "toggle", id: "firstChatterGlow", title: "First-time chatter glow", desc: "A soft glow on someone's first message in the channel." },
     { kind: "toggle", id: "highlightedGlow", title: "Highlighted message glow", desc: "The glow on messages highlighted with channel points." },
-    { kind: "group", title: "Behavior" },
-    { kind: "toggle", id: "pauseOnHover", title: "Pause chat on hover", desc: "Freeze scrolling while your mouse is over chat, like Twitch." },
-    { kind: "segmented", id: "deletedMessages", title: "Deleted messages", desc: "Dimmed and struck through, or removed completely.",
-      options: [{ value: "dim", label: "Dim" }, { value: "hide", label: "Hide" }] },
-    { kind: "select", id: "chatHistory", title: "Chat history", desc: "How many messages chat keeps.",
-      options: [100, 250, 500, 1000].map((v) => ({ value: v, label: `${v} messages` })) },
-    { kind: "toggle", id: "asciiArt", title: "ASCII art", desc: "Fit chat art (Braille and block pictures) so it doesn't scramble." },
-    { kind: "group", title: "Badges" },
-    { kind: "toggle", id: "showBadges", title: "Show badges", desc: "Badges next to names." },
-    { kind: "toggle", id: "hideBitsBadges", title: "Hide Bits badges", desc: "Cheer / Bits badges." },
-    { kind: "toggle", id: "hidePredictionBadges", title: "Hide prediction badges", desc: "The blue/pink badges shown during predictions." },
-    { kind: "group", title: "Emotes" },
+    { kind: "group", title: "Emotes & names" },
     { kind: "toggle", id: "emotes7tv", title: "7TV emotes", desc: "Applies the next time you open a channel." },
     { kind: "toggle", id: "emotesBttv", title: "BetterTTV emotes", desc: "Applies the next time you open a channel." },
     { kind: "toggle", id: "emotesFfz", title: "FrankerFaceZ emotes", desc: "Applies the next time you open a channel." },
     { kind: "toggle", id: "emoteHoverCard", title: "Emote cards on hover", desc: "Hovering an emote shows a bigger preview, where it's from and who made it." },
     { kind: "toggle", id: "sevenTvPaints", title: "7TV name paints", desc: "Gradient and image colors on usernames. Applies to new messages." },
-    { kind: "toggle", id: "sevenTvPaintsAnimate", title: "Animate name paints", desc: "The paints' colors slowly flow. Uses noticeably more CPU in busy chats." },
-    { kind: "toggle", id: "emoteColonTrigger", title: "\":\" opens emote suggestions", desc: "Type :name to see matching emotes. Tab always works." },
-    { kind: "group", title: "In chat" },
+    { under: "sevenTvPaints", kind: "toggle", id: "sevenTvPaintsAnimate", title: "Animate name paints", desc: "The paints' colors slowly flow. Uses noticeably more CPU in busy chats." },
+    { kind: "group", title: "Badges" },
+    { kind: "toggle", id: "showBadges", title: "Show badges", desc: "Badges next to names." },
+    { under: "showBadges", kind: "toggle", id: "hideBitsBadges", title: "Hide Bits badges", desc: "Cheer / Bits badges." },
+    { under: "showBadges", kind: "toggle", id: "hidePredictionBadges", title: "Hide prediction badges", desc: "The blue/pink badges shown during predictions." },
+    { kind: "group", title: "Cards & banners" },
     { kind: "toggle", id: "clipCards", title: "Clip cards", desc: "Twitch clip links become cards you can play right in Mosaic." },
-    { kind: "segmented", id: "linkPreviews", title: "Link previews", desc: "A preview when you hover a link in chat. It loads from the link's site, which sees your IP address, so by default only well-known sites (YouTube, X, Reddit, GitHub and the like) are previewed. All sites lets anyone who posts a link see your IP when you hover it.",
+    { kind: "segmented", id: "linkPreviews", title: "Link previews", desc: "A preview when you hover a link. The link's site sees your IP address, so only well-known sites are previewed by default. With All sites, anyone who posts a link can see your IP.",
       options: [{ value: "off", label: "Off" }, { value: "known", label: "Well-known sites" }, { value: "all", label: "All sites" }] },
+    { kind: "toggle", id: "pinnedBanner", title: "Pinned messages", desc: "Show a channel's pinned message above chat." },
     { kind: "toggle", id: "predictionsPolls", title: "Predictions & polls", desc: "Show them above chat, with betting and voting." },
     { kind: "toggle", id: "hypeGiftBanners", title: "Hype train & gift banners", desc: "Banners for hype trains and big gift-sub drops. Click the hype train banner for details." },
-    { kind: "toggle", id: "hypeTrainCelebrate", title: "Hype train level-up celebration", desc: "A big \"LEVEL N!\" with confetti over the video when the train levels up. Toned down with Reduce motion." },
+    { kind: "toggle", id: "hypeTrainCelebrate", title: "Hype train level-up celebration", desc: "Confetti over the video when a hype train levels up. Toned down with Reduce motion." },
     { kind: "toggle", id: "hypeTrainSound", title: "Hype train level-up sound", desc: "Play the chime when the train levels up." },
-    { kind: "toggle", id: "pinnedBanner", title: "Pinned messages", desc: "Show a channel's pinned message above chat." },
-    { kind: "segmented", id: "chatOnPages", title: "Chat on other pages", desc: "When you go to Home, Browse or Videos while watching: hide chat for more room, or keep it showing beside the page. With nothing playing, chat is always hidden there.",
-      options: [{ value: "hide", label: "Hide" }, { value: "keep", label: "Keep showing" }] },
-    { kind: "segmented", id: "collapsedChat", title: "Collapsed chat", desc: "When you collapse chat: hide it completely and bring it back with a Show chat button on the video, or keep a thin strip at the side.",
-      options: [{ value: "button", label: "Show chat button" }, { value: "strip", label: "Side strip" }] },
     { kind: "group", title: "Filters" },
     { kind: "action", title: "Chat filter", desc: "Hide messages by word, user or emote.", button: "Edit filter…", run: () => { closeSettingsPanel(); actions.openChatFilter?.(); } },
     { kind: "action", title: "Hidden channels", desc: "Channels you've hidden from Home, Browse and the sidebar.", button: "Manage…", run: () => { closeSettingsPanel(); actions.openHiddenChannels?.(); } },
   ]},
   { id: "player", label: "Player", icon: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/>', rows: [
-    { kind: "select", id: "defaultQuality", title: "Default quality", desc: "Quality new streams and VODs start at. Falls back to the best available when a stream doesn't offer it.", options: QUALITY_OPTIONS },
-    { kind: "range", id: "defaultVolume", title: "Default volume", desc: "For channels you haven't set a volume on.", min: 0, max: 100, step: 5, unit: "%" },
-    { kind: "toggle", id: "rememberVolume", title: "Remember volume per channel", desc: "Each channel starts at the volume you last used for it." },
-    { kind: "toggle", id: "audioNormalize", title: "Normalize volume", desc: "Evens out loud and quiet moments: screams are turned down, quiet talking is turned up." },
-    { kind: "segmented", id: "audioNormalizeStrength", title: "Normalization strength", desc: "Light keeps more of the original dynamics; Strong evens things out the most.",
-      options: [{ value: "light", label: "Light" }, { value: "balanced", label: "Balanced" }, { value: "strong", label: "Strong" }] },
-    { kind: "select", id: "liveRewindSecs", title: "Live rewind", desc: "How far back you can rewind a live stream instantly. Each minute of 1080p is about 45 MB of memory. Applies to the next stream.",
+    { kind: "group", title: "Quality & loading" },
+    { kind: "select", id: "defaultQuality", title: "Default quality", desc: "The quality streams and VODs start at, or the best a stream offers.", options: QUALITY_OPTIONS },
+    { kind: "toggle", id: "lowLatency", title: "Low latency", desc: "Closer to live, but shaky connections stop to load more often. Starts with the next stream." },
+    { kind: "toggle", id: "catchUpToLive", title: "Catch up to live", desc: "Play slightly faster (up to 1.2x) when you fall a few seconds behind." },
+    { kind: "select", id: "liveRewindSecs", title: "Live rewind", desc: "How far back you can rewind instantly. Starts with the next stream. Each minute of 1080p takes about 45 MB of memory.",
       options: [{ value: 30, label: "30 seconds" }, { value: 60, label: "1 minute" }, { value: 120, label: "2 minutes" }] },
-    { kind: "toggle", id: "builtinLoader", title: "Built-in stream loader", desc: "Mosaic plays streams, past broadcasts and clips, and saves downloads, by itself. Turn it off to go back to Streamlink and FFmpeg, which need to be installed. Applies to the next stream." },
+    { kind: "toggle", id: "builtinLoader", title: "Built-in stream loader", desc: "Mosaic loads Twitch streams, videos, clips and downloads by itself. Turn it off to use Streamlink and FFmpeg, which have to be installed. Starts with the next stream." },
     { kind: "action", title: "Built-in stream loader feedback", desc: "Tell me what works and what doesn't. Opens a page on GitHub in your browser.", button: "Send",
       run: () => actions.sendLoaderFeedback?.() },
-    { kind: "toggle", id: "lowLatency", title: "Low latency", desc: "Closer to live, with more rebuffering on shaky connections. Applies to the next stream." },
-    { kind: "toggle", id: "preloadFavorites", title: "Preload favorites", desc: "Keep your live favorites loading in the background so they start instantly when you open them. Each one uses about as much data as watching it." },
-    { kind: "segmented", id: "preloadCount", title: "How many to preload", desc: "Live favorites loading at once, besides the one you're watching.",
-      options: [{ value: 1, label: "1" }, { value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }] },
-    { kind: "action", title: "Channels to preload", desc: "Pick which favorites to preload. With none picked, any live favorite can be.", button: "Choose…", run: () => { closeSettingsPanel(); actions.openPreloadPicker?.(); } },
-    { kind: "toggle", id: "catchUpToLive", title: "Catch up to live", desc: "Play slightly faster (up to 1.2x) when you fall a few seconds behind." },
-    { kind: "toggle", id: "playWhenLive", title: "Play when the channel goes live", desc: "On an offline channel's page, start the stream when it goes live. Checked every 30 seconds." },
-    { kind: "toggle", id: "vodsUnderPlayer", title: "Past broadcasts under the player", desc: "Scroll down past the stream or VOD for the channel's latest past broadcasts, above its About. Twitch channels, outside theater mode." },
-    { kind: "segmented", id: "offlineView", title: "Offline channels", desc: "What opening a channel that isn't live shows in place of the player: its past broadcasts, or just a note that it's offline.",
-      options: [{ value: "videos", label: "Past broadcasts" }, { value: "message", label: "Offline note" }] },
-    { kind: "segmented", id: "theaterTopBar", title: "Top bar in theater mode", desc: "Hide the top bar for the most room, or keep it so Home, Browse and the search box stay a click away.",
-      options: [{ value: "hide", label: "Hide" }, { value: "keep", label: "Keep" }] },
-    { kind: "toggle", id: "autoTheater", title: "Auto theater mode", desc: "Collapse the sidebar when a stream starts, for a wider video." },
-    { kind: "toggle", id: "rememberLayout", title: "Remember my layout", desc: "Keep the chat panel as you left it, come back in full screen (F11) if you closed in it, and use theater mode as you last had it while watching." },
-    { kind: "segmented", id: "leavePlayer", title: "When you leave the player", desc: "What happens to the stream or video when you go to Home, Browse or Videos: a small corner player, keep playing out of sight (sound only), or stop it.",
-      options: [{ value: "mini", label: "Mini player" }, { value: "keep", label: "Keep playing" }, { value: "stop", label: "Stop" }] },
-    { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
-    { kind: "segmented", id: "lurkMode", title: "Lurk mode", desc: "While Mosaic is minimized or closed to the tray, keep a Twitch stream going as audio only, so channel points, drops and watch streaks keep counting with far less work for your computer. Muted turns the sound off too. The picture and sound come back when you open Mosaic.",
-      options: [{ value: "off", label: "Off" }, { value: "audio", label: "Audio only" }, { value: "muted", label: "Muted" }] },
-    { kind: "toggle", id: "mediaKeys", title: "Media keys", desc: "The play/pause key on your keyboard (and Windows' media controls) plays and pauses the player. On a VOD, the skip keys jump 10 seconds." },
-    { kind: "segmented", id: "clickToPause", title: "Click the video to pause", desc: "Clicking the picture plays or pauses it. Live streams only freeze on the last frame while the broadcast goes on, so VODs only by default.",
+    { kind: "group", title: "Sound" },
+    { kind: "range", id: "defaultVolume", title: "Default volume", desc: "For channels you haven't set a volume on.", min: 0, max: 100, step: 5, unit: "%" },
+    { kind: "toggle", id: "rememberVolume", title: "Remember volume per channel", desc: "Each channel starts at the volume you last used for it." },
+    { kind: "toggle", id: "audioNormalize", title: "Normalize volume", desc: "Turns loud moments down and quiet talking up." },
+    { under: "audioNormalize", kind: "segmented", id: "audioNormalizeStrength", title: "Normalization strength", desc: "Light keeps more of the original dynamics; Strong evens things out the most.",
+      options: [{ value: "light", label: "Light" }, { value: "balanced", label: "Balanced" }, { value: "strong", label: "Strong" }] },
+    { kind: "group", title: "Mouse & keys" },
+    { kind: "segmented", id: "clickToPause", title: "Click the video to pause", desc: "Clicking the picture plays or pauses it. A paused live stream freezes while the broadcast goes on, so it's VODs only by default.",
       options: [{ value: "off", label: "Off" }, { value: "vods", label: "VODs" }, { value: "always", label: "Always" }] },
-    { kind: "toggle", id: "dblclickFullscreen", title: "Double-click for fullscreen", desc: "Double-click the picture to go fullscreen, and again to leave. In MultiView it's the stream you double-click. While this is on, a single click to pause waits a moment to see if it's a double-click." },
-    { kind: "segmented", id: "wheelVolume", title: "Scroll for volume", desc: "The mouse wheel over the player turns the volume up or down. Theater only leaves scrolling the page alone everywhere else.",
+    { kind: "toggle", id: "dblclickFullscreen", title: "Double-click for fullscreen", desc: "Double-click the picture to go fullscreen, and again to leave. While this is on, a single click to pause reacts a moment later." },
+    { kind: "segmented", id: "wheelVolume", title: "Scroll for volume", desc: "The mouse wheel over the player changes the volume. Theater only leaves scrolling the page alone everywhere else.",
       options: [{ value: "off", label: "Off" }, { value: "theater", label: "Theater only" }, { value: "always", label: "Always" }] },
+    { kind: "toggle", id: "mediaKeys", title: "Media keys", desc: "Your keyboard's play/pause key works on the player. Windows' media controls do too. On a VOD, the skip keys jump 10 seconds." },
+    { kind: "segmented", id: "seekStep", title: "Arrow-key seek", desc: "How far the arrow keys jump. Shift doubles it.",
+      options: [5, 10, 30].map((v) => ({ value: v, label: `${v}s` })) },
+    { kind: "group", title: "Theater & layout" },
+    { kind: "toggle", id: "autoTheater", title: "Auto theater mode", desc: "Collapse the sidebar when a stream starts, for a wider video." },
+    { kind: "segmented", id: "theaterTopBar", title: "Top bar in theater mode", desc: "Hide it for the most room, or keep the tabs and search box handy.",
+      options: [{ value: "hide", label: "Hide" }, { value: "keep", label: "Keep" }] },
+    { kind: "toggle", id: "rememberLayout", title: "Remember my layout", desc: "Keep chat, theater mode and full screen the way you left them. Full screen (F11) comes back if you closed Mosaic in it." },
+    { kind: "toggle", id: "vodsUnderPlayer", title: "Past broadcasts under the player", desc: "Scroll down past the video for the channel's latest broadcasts. They're above its About. Twitch channels, outside theater mode." },
+    { kind: "group", title: "On the video" },
     { kind: "toggle", id: "streamInfoOverlay", title: "Stream info on hover", desc: "The channel, title and viewers over the video when you hover it." },
     { kind: "segmented", id: "ambientGlow", title: "Ambient glow", desc: "A soft glow in the space around the video that follows the stream's colors.",
       options: [{ value: "off", label: "Off" }, { value: "subtle", label: "Subtle" }, { value: "normal", label: "Normal" }, { value: "strong", label: "Strong" }] },
-    { kind: "toggle", id: "richGlow", title: "Animated glows", desc: "Hype train glows pulse and the live dot breathes, and Ambient glow uses its softest, most detailed version. Looks richer, but uses noticeably more CPU and graphics while you watch." },
-    { kind: "segmented", id: "followRaids", title: "Follow raids", desc: "When the channel you're watching raids someone. Automatically shows a 5-second countdown you can cancel.",
+    { kind: "toggle", id: "richGlow", title: "Animated glows", desc: "Hype train glows pulse, the live dot breathes and Ambient glow looks softer. Uses noticeably more CPU and graphics." },
+    { kind: "group", title: "When you leave" },
+    { kind: "segmented", id: "leavePlayer", title: "When you leave the player", desc: "When you go to Home, Browse or Videos: watch in a small corner player, just listen, or stop the stream.",
+      options: [{ value: "mini", label: "Mini player" }, { value: "keep", label: "Keep playing" }, { value: "stop", label: "Stop" }] },
+    { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
+    { kind: "segmented", id: "lurkMode", title: "Lurk mode", desc: "While Mosaic is minimized or in the tray, play Twitch streams as audio only. Points, drops and watch streaks keep counting, with far less work for your computer.",
+      options: [{ value: "off", label: "Off" }, { value: "audio", label: "Audio only" }, { value: "muted", label: "Muted" }] },
+    { kind: "group", title: "Offline & raids" },
+    { kind: "segmented", id: "offlineView", title: "Offline channels", desc: "What you see when you open a channel that isn't live.",
+      options: [{ value: "videos", label: "Past broadcasts" }, { value: "message", label: "Offline note" }] },
+    { kind: "toggle", id: "playWhenLive", title: "Play when the channel goes live", desc: "Start the stream when an offline channel you have open goes live. Checked every 30 seconds." },
+    { kind: "segmented", id: "followRaids", title: "Follow raids", desc: "What to do when the channel you're watching raids someone. Automatically shows a 5-second countdown you can cancel.",
       options: [{ value: "auto", label: "Automatically" }, { value: "ask", label: "Ask me" }, { value: "off", label: "Off" }] },
-    { kind: "group", title: "VODs" },
-    { kind: "segmented", id: "vodSpeed", title: "Playback speed", desc: "Speed VODs play at, remembered between VODs. The speed button in the player and the < / > keys change it too.",
+    { kind: "group", title: "Past broadcasts" },
+    { kind: "segmented", id: "vodSpeed", title: "Playback speed", desc: "The speed VODs play at. The speed button in the player and the < / > keys change it too.",
       options: [0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => ({ value: v, label: v === 1 ? "1×" : `${v}×` })) },
-    { kind: "segmented", id: "seekStep", title: "Arrow-key seek", desc: "How far the arrow keys jump. Shift doubles it.",
-      options: [5, 10, 30].map((v) => ({ value: v, label: `${v}s` })) },
+    { kind: "segmented", id: "skipMutedSegments", title: "Muted sections", desc: "What to do where a VOD's sound was muted for copyright. Ask shows a Skip button on the player. Needs the Twitch login.",
+      options: [{ value: "off", label: "Play" }, { value: "ask", label: "Ask" }, { value: "auto", label: "Skip" }] },
+    { kind: "toggle", id: "mutedSegments", title: "Muted-segment markers", desc: "Where the VOD's audio was muted for copyright." },
     { kind: "toggle", id: "vodHeatmap", title: "Chat heatmap", desc: "Chat activity drawn above the VOD seek bar." },
     { kind: "toggle", id: "vodTopClips", title: "Top clips", desc: "Markers and a list of the VOD's most-viewed clips." },
-    { kind: "toggle", id: "mutedSegments", title: "Muted-segment markers", desc: "Where the VOD's audio was muted for copyright." },
-    { kind: "segmented", id: "skipMutedSegments", title: "Muted sections", desc: "When a VOD reaches a part whose audio was muted for copyright: play it, ask with a Skip button on the player, or skip it. Clicking into one on the seek bar always plays it. Needs the Twitch login.",
-      options: [{ value: "off", label: "Play" }, { value: "ask", label: "Ask" }, { value: "auto", label: "Skip" }] },
     { kind: "toggle", id: "seekThumbnails", title: "Seek thumbnails", desc: "Preview images when you hover the VOD seek bar." },
+    { kind: "group", title: "Preloading" },
+    { kind: "toggle", id: "preloadFavorites", title: "Preload favorites", desc: "Live favorites load in the background, so they open instantly. Each one uses about as much data as watching it." },
+    { under: "preloadFavorites", kind: "segmented", id: "preloadCount", title: "How many to preload", desc: "Live favorites loading at once, besides the one you're watching.",
+      options: [{ value: 1, label: "1" }, { value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }] },
+    { under: "preloadFavorites", kind: "action", title: "Channels to preload", desc: "Pick which favorites to preload. With none picked, any live favorite can be.", button: "Choose…", run: () => { closeSettingsPanel(); actions.openPreloadPicker?.(); } },
   ]},
   { id: "notifications", label: "Notifications", icon: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', rows: [
+    { kind: "group", title: "Alerts" },
     { kind: "toggle", id: "notifyGoLive", title: "Go-live notifications", desc: "When a channel you turned the bell on for goes live." },
     { kind: "toggle", id: "notifyCategory", title: "Category notifications", desc: "When a channel switches to a category you asked about." },
     { kind: "toggle", id: "notifyWhispers", title: "Whisper notifications", desc: "When a whisper arrives while Mosaic isn't the focused window." },
     { kind: "toggle", id: "hypeTrainNotify", title: "Hype train notifications", desc: "When a channel you follow starts a hype train." },
-    { kind: "toggle", id: "notifySubExpiry", title: "Subscription ending reminders", desc: "Before a Twitch subscription that won't renew runs out (gifted, Prime or canceled). Needs the Twitch device login." },
-    { kind: "select", id: "subExpiryDays", title: "Remind me", desc: "How far ahead. A second reminder comes on the last day.",
+    { kind: "group", title: "Subscriptions" },
+    { kind: "toggle", id: "notifySubExpiry", title: "Subscription ending reminders", desc: "Before a subscription that won't renew runs out. That's gifted, Prime and canceled ones. Needs the Twitch device login." },
+    { under: "notifySubExpiry", kind: "select", id: "subExpiryDays", title: "Remind me", desc: "How far ahead. A second reminder comes on the last day.",
       options: [1, 3, 7, 14].map((v) => ({ value: v, label: v === 1 ? "1 day before" : `${v} days before` })) },
-    { kind: "toggle", id: "subEndingNotice", title: "Show it on the channel", desc: "Watching a channel whose subscription ends within 3 days and won't renew: the Subscribed button says how long is left, and a line in chat when you open it." },
+    { kind: "toggle", id: "subEndingNotice", title: "Show it on the channel", desc: "When a sub that won't renew ends within 3 days, the Subscribed button and a line in chat say so." },
+    { kind: "group", title: "Sound" },
     { kind: "toggle", id: "notifySound", title: "Notification sound", desc: "Play Mosaic's chime with notifications." },
-    { kind: "range", id: "notifyVolume", title: "Sound volume", desc: "How loud the chime is, for notifications and the chat highlight sound.",
+    { under: "notifySound", kind: "range", id: "notifyVolume", title: "Sound volume", desc: "How loud the chime is, for notifications and the chat highlight sound.",
       min: 0, max: 200, step: 5, unit: "%", preview: () => playChime({ preview: true }) },
     { kind: "group", title: "Quiet hours" },
     { kind: "toggle", id: "quietHours", title: "Quiet hours", desc: "No notifications or chat mention chimes between the times below." },
-    { kind: "select", id: "quietStart", title: "From", desc: "", options: HOUR_OPTIONS },
-    { kind: "select", id: "quietEnd", title: "Until", desc: "", options: HOUR_OPTIONS },
+    { under: "quietHours", kind: "select", id: "quietStart", title: "From", desc: "", options: HOUR_OPTIONS },
+    { under: "quietHours", kind: "select", id: "quietEnd", title: "Until", desc: "", options: HOUR_OPTIONS },
   ]},
   { id: "sidebar", label: "Sidebar", icon: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>', rows: [
+    { kind: "group", title: "Channels" },
     { kind: "segmented", id: "liveChannelsCount", title: "Live Channels count", desc: "How many recommended live channels to list.",
       options: [{ value: -1, label: "None" }, { value: 5, label: "5" }, { value: 10, label: "10" }, { value: 15, label: "15" }, { value: 20, label: "20" }, { value: 0, label: "All" }] },
     { kind: "segmented", id: "followedShown", title: "Followed channels shown", desc: "How many followed channels to list before Show More.",
       options: [{ value: 8, label: "8" }, { value: 15, label: "15" }, { value: 25, label: "25" }, { value: 0, label: "All" }] },
     { kind: "toggle", id: "showOfflineFollowed", title: "Show offline channels", desc: "List followed channels that aren't live." },
-    { kind: "segmented", id: "favoritesOrder", title: "Favorites order", desc: "Drag a favorite in the sidebar (or press Alt+Up / Alt+Down on it) to put them in your own order. Your order also decides which favorites MultiView and preloading pick first.",
+    { kind: "segmented", id: "favoritesOrder", title: "Favorites order", desc: "Drag a favorite in the sidebar (or press Alt+Up / Alt+Down) to set your own order. MultiView and preloading follow it too.",
       options: [{ value: "live", label: "Live first" }, { value: "custom", label: "My order" }] },
     { kind: "segmented", id: "followedSort", title: "Sort followed channels", desc: "Live channels always come first.",
       options: [{ value: "viewers", label: "By viewers" }, { value: "name", label: "By name" }] },
+    { kind: "group", title: "Hovering a channel" },
     { kind: "toggle", id: "hoverPreviews", title: "Hover previews", desc: "A live preview card when you hover a channel." },
-    { kind: "segmented", id: "hoverPreviewDelay", title: "Preview delay", desc: "How long to hover before the card appears.",
+    { under: "hoverPreviews", kind: "segmented", id: "hoverPreviewDelay", title: "Preview delay", desc: "How long to hover before the card appears.",
       options: [{ value: 150, label: "Fast" }, { value: 350, label: "Normal" }, { value: 700, label: "Slow" }] },
-    { kind: "toggle", id: "offlineHoverVod", title: "Latest video when offline", desc: "Hovering a followed channel that isn't live shows its newest past broadcast: when it was and how long." },
+    { kind: "toggle", id: "offlineHoverVod", title: "Latest video when offline", desc: "Hovering a channel that isn't live shows its newest broadcast. When it was and how long." },
+    { kind: "group", title: "Extras" },
     { kind: "toggle", id: "sidebarVideosBtn", title: "Videos button", desc: "Hovering a followed channel shows a button that goes straight to its past broadcasts." },
     { kind: "toggle", id: "hypeGlow", title: "Hype train glow", desc: "Channels with a hype train glow in the list." },
   ]},
   { id: "home", label: "Home & MultiView", icon: '<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/>', rows: [
-    { kind: "toggle", id: "homeLauncher", title: "MultiView launcher", desc: "When favorites or notified channels are live, show them at the top of Home ready to watch together. Off: always the top-streams carousel." },
-    { kind: "toggle", id: "homeFollowedOnly", title: "Only channels you follow", desc: "Home shows the live channels you follow instead of recommended streams: no top-streams carousel, recommended or category rows. Twitch only." },
+    { kind: "group", title: "Home" },
+    { kind: "toggle", id: "homeLauncher", title: "MultiView launcher", desc: "Live favorites at the top of Home, ready to watch together. Channels with their bell on count too. Off, Home always starts with the top streams." },
+    { kind: "toggle", id: "homeFollowedOnly", title: "Only channels you follow", desc: "Home shows the live channels you follow and nothing else. No top streams, recommended or category rows. Twitch only." },
     { kind: "toggle", id: "homeContinueRow", title: "Continue where you left off", desc: "The row of VODs you were partway through." },
     { kind: "toggle", id: "homeRecommendedRow", title: "Live channels we think you'll like", desc: "The recommended streams row." },
-    { kind: "toggle", id: "livePreviews", title: "Video on hover", desc: "Hovering a live stream or a VOD (Home, Browse, a channel's Videos, the sidebar's preview card) plays it there, muted." },
+    { kind: "toggle", id: "livePreviews", title: "Video on hover", desc: "Hovering a stream or VOD plays it there, muted. On Home, Browse, a channel's Videos and the sidebar's preview card." },
     { kind: "group", title: "MultiView" },
     { kind: "segmented", id: "multiviewLayout", title: "Default layout", desc: "Focus puts one stream big once there are 3 or more. The Home launcher uses its own choice.",
       options: [{ value: "spotlight", label: "Focus" }, { value: "grid", label: "Grid" }] },
-    { kind: "segmented", id: "multiviewQuality", title: "Quality", desc: "Auto plays each stream at the quality that fits its size, which is much easier on your graphics card and connection. You can still pick one per stream.",
+    { kind: "segmented", id: "multiviewQuality", title: "Quality", desc: "Auto plays each stream at the quality that fits its size. That's much easier on your graphics card and connection. You can still pick one per stream.",
       options: [{ value: "auto", label: "Auto" }, { value: "best", label: "Source" }] },
     { kind: "segmented", id: "multiviewSound", title: "Sound when opening", desc: "Which stream you hear when MultiView opens.",
       options: [{ value: "first", label: "First stream" }, { value: "muted", label: "All muted" }] },
   ]},
   { id: "twitch", label: "Twitch account", icon: '<path d="M4 3h16v11l-4 4h-4l-3 3H7v-3H4z"/><path d="M11 7v5M16 7v5"/>', rows: [
-    { kind: "action", title: "Twitch connection", desc: "The extra Twitch login used for pinned messages, predictions, polls, badges, following and drops.", button: "Manage…", run: () => { closeSettingsPanel(); actions.openTwitchConnection?.(); } },
+    { kind: "action", title: "Twitch connection", desc: "The extra Twitch login for pinned messages, predictions and drops. It's also used for polls, badges and following.", button: "Manage…", run: () => { closeSettingsPanel(); actions.openTwitchConnection?.(); } },
     { kind: "toggle", id: "autoClaimDrops", title: "Auto-claim drops", desc: "Claim Twitch Drops as soon as they're ready." },
-    { kind: "segmented", id: "dropsAutopilot", title: "Drops autopilot", desc: "When the stream you're earning drops on ends, find another live stream with the same campaign. Ask offers the switch; Automatically switches after a 10-second countdown you can cancel. Raids still take you along as usual.",
+    { kind: "segmented", id: "dropsAutopilot", title: "Drops autopilot", desc: "When your drops stream ends, find another with the same campaign. Automatically switches after a 10-second countdown you can cancel.",
       options: [{ value: "ask", label: "Ask" }, { value: "auto", label: "Automatically" }, { value: "off", label: "Off" }] },
-    { kind: "toggle", id: "autoClaimBonus", title: "Auto-claim channel points bonus", desc: "Claim the bonus chest Twitch offers while you watch, within about a minute of it appearing." },
+    { kind: "toggle", id: "autoClaimBonus", title: "Auto-claim channel points bonus", desc: "Claims the bonus chest while you watch. Within about a minute of it appearing." },
   ]},
   { id: "appearance", label: "Appearance", icon: '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A5.6 5.6 0 0 0 22 9.9C22 5.5 17.5 2 12 2z"/>', rows: [
-    { kind: "looks", title: "Saved looks", desc: "Your whole look (theme, colors, customized parts and custom CSS) saved under a name. Click one to switch to it." },
+    { kind: "group", title: "Theme" },
     { kind: "themes", title: "Theme", desc: "A starting look for the whole app. Your color changes below go on top of it." },
-    { kind: "accent", title: "Accent color", desc: "Buttons, the seek bar, Drops tags, highlights and glows. Theme uses the theme's own color (Mosaic's is the platform's). Platform always uses Twitch purple, and Kick green in Kick mode." },
-    { kind: "cardsize", id: "cardSize", title: "Card size", desc: "How big the stream, video and category cards are on Home, Browse and Videos: each step puts one stream more or fewer on a row." },
+    { kind: "accent", title: "Accent color", desc: "Buttons, the seek bar, Drops tags, highlights and glows. Theme uses the theme's own color. Platform uses Twitch purple, and Kick green in Kick mode." },
+    { kind: "cardsize", id: "cardSize", title: "Card size", desc: "How big the cards on Home, Browse and Videos are. Each step puts one stream more or fewer on a row." },
+    { kind: "looks", title: "Saved looks", desc: "Save your whole look under a name, and click one to switch to it. A look is the theme, colors, customized parts and custom CSS." },
     { kind: "group", title: "Colors" },
     ...THEME_PARTS.map((p) => ({ kind: "color", part: p.key, title: p.title, desc: p.desc })),
     { kind: "action", title: "Reset colors", desc: "Go back to the theme's own colors.", button: "Reset",
       run: () => { setSetting("themeColors", {}); return "Reset"; } },
     { kind: "group", title: "Customize" },
-    { kind: "action", title: "Customize parts", desc: "Click anything in Mosaic, like the sidebar, chat, stream cards or the seek bar, and change its colors and corners, or hide it.", button: "Start",
+    { kind: "action", title: "Customize parts", desc: "Click anything in Mosaic to change its colors and corners, or hide it.", button: "Start",
       run: () => { closeSettingsPanel(); configureCustomize({ onDone: () => openSettingsPanel("appearance", "Your changes") }); startPicking(); } },
     { kind: "changes", title: "Your changes", desc: "Parts you've customized." },
-    { kind: "allparts", title: "All parts", desc: "Everything you can customize, including things that only show up now and then, like hype trains, raids and predictions." },
+    { kind: "allparts", title: "All parts", desc: "Everything you can customize, in one list. It includes things that only show up now and then, like hype trains, raids and predictions." },
     { kind: "action", title: "Reset all parts", desc: "Undo every part you've customized.", button: "Reset", danger: true, confirm: true,
       run: () => { setSetting("customParts", {}); return "Reset"; } },
     { kind: "group", title: "Custom CSS" },
     { kind: "toggle", id: "customCssOn", title: "Use custom CSS", desc: "Turn this off to go back to normal at once, without losing what you wrote." },
-    { kind: "code", id: "customCss", title: "Custom CSS", desc: "Your own CSS rules, applied on top of everything. For anything the picker doesn't cover. Only paste CSS you understand: it can make Mosaic hard to use. Use custom CSS above is the quick way back, and if it hides Settings itself, press Ctrl+Alt+Shift+S to switch custom CSS and customized parts off until you restart." },
+    { kind: "code", id: "customCss", title: "Custom CSS", desc: "Your own CSS rules, applied on top of everything. Only paste CSS you understand: it can make Mosaic hard to use. If it hides Settings, press Ctrl+Alt+Shift+S to switch it off until you restart." },
     { kind: "group", title: "Share" },
-    { kind: "action", title: "Copy theme code", desc: "Your theme, colors, customized parts and custom CSS as one code you can send to someone or keep.", button: "Copy",
+    { kind: "action", title: "Copy theme code", desc: "Your whole look as one code you can keep or send to someone. The theme, colors, customized parts and custom CSS.", button: "Copy",
       run: async () => copyThemeCode() },
-    { kind: "import", title: "Use a theme code", desc: "Paste a theme code someone shared. It replaces your current theme, colors, parts and custom CSS." },
+    { kind: "import", title: "Use a theme code", desc: "Paste a code someone shared. It replaces your current look. That's the theme, colors, parts and custom CSS." },
   ]},
   { id: "app", label: "App", icon: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/>', rows: [
+    { kind: "group", title: "Start & close" },
     { kind: "toggle", id: "autostart", title: "Start with your computer", desc: "Open Mosaic when you sign in." },
-    { kind: "toggle", id: "startMinimized", title: "Start minimized", desc: "When Mosaic starts with your computer, go straight to the tray." },
-    { kind: "toggle", id: "rememberWindow", title: "Remember window position", desc: "Open where you left the window last time: its size, position and screen, maximized or not. Off: always open maximized on the main screen." },
+    { under: "autostart", kind: "toggle", id: "startMinimized", title: "Start minimized", desc: "When Mosaic starts with your computer, go straight to the tray." },
+    { kind: "toggle", id: "rememberWindow", title: "Remember window position", desc: "Open where you left the window last time. Its size, position and screen, maximized or not. Off, Mosaic always opens maximized on the main screen." },
     { kind: "toggle", id: "closeToTray", title: "Minimize to tray on close", desc: "Closing the window keeps Mosaic running in the system tray." },
-    { kind: "segmented", id: "uiZoom", title: "Interface zoom", desc: "Scale the whole app, for small or high-resolution screens.",
-      options: [0.9, 1, 1.1, 1.25].map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })) },
-    { kind: "toggle", id: "reduceMotion", title: "Reduce motion", desc: "Turn off animations and glows." },
-    { kind: "toggle", id: "videoContextMenu", title: "Browser right-click menu", desc: "Show the browser's own menu when you right-click: on video (loop, save frame, picture in picture) and in text boxes (cut, copy, paste). Keyboard shortcuts like Ctrl+C and Ctrl+V work either way." },
-    { kind: "toggle", id: "devTools", title: "Developer tools", desc: "Lets Inspect and Ctrl+Shift+I open the developer tools, for troubleshooting. Leave this off unless you need it: anyone who asks you to paste code into them is trying to take over your Twitch account. Turning it off applies the next time Mosaic starts." },
-    { kind: "toggle", id: "autoUpdateCheck", title: "Check for updates automatically", desc: "At startup and every 15 minutes." },
-    { kind: "action", title: "Check for updates", desc: "", button: "Check now", run: async () => actions.checkForUpdatesNow?.() },
-    { kind: "toggle", id: "lunaButton", title: "Amazon Luna button", desc: "The crown in the header with the games and loot you can claim with Prime, as on twitch.tv." },
-    { kind: "toggle", id: "notificationsButton", title: "Notifications button", desc: "The bell in the header with your Twitch notifications, as on twitch.tv. Uses the Twitch connection for drops and points." },
-    { kind: "toggle", id: "showWhatsNew", title: "Show what's new after updates", desc: "A list of what changed, the first time Mosaic starts after an update." },
-    { kind: "action", title: "What's new", desc: "What changed in this version and the ones before it.", button: "Open",
-      run: () => { closeSettingsPanel(); actions.openWhatsNew?.(); } },
-    { kind: "action", title: "Keyboard shortcuts", desc: "Every key Mosaic answers to. Press ? anywhere to see them.", button: "Show",
-      run: () => { closeSettingsPanel(); actions.openShortcuts?.(); } },
-    { kind: "action", title: "Welcome tour", desc: "A look around Mosaic in short parts: finding streams, watching, chat, MultiView, drops and themes.", button: "Open",
-      run: () => { closeSettingsPanel(); actions.openWelcome?.(); } },
-    { kind: "action", title: "Watch stats", desc: "How much you've watched, your top channels and your streak.", button: "Open",
-      run: () => { closeSettingsPanel(); actions.openWatchStats?.(); } },
-    { kind: "group", title: "Tabs" },
+    { kind: "group", title: "Tabs & header" },
     { kind: "segmented", id: "startTab", title: "Open on", desc: "The page Mosaic shows when it starts.",
       options: [{ value: "home", label: "Home" }, { value: "browse", label: "Browse" }, { value: "videos", label: "Videos" }] },
     { kind: "toggle", id: "showBrowseTab", title: "Browse tab", desc: "Categories and live channels across Twitch." },
-    { kind: "toggle", id: "followingTab", title: "Following tab on Browse", desc: "The channels you follow that are live, the categories you follow, and everyone you follow, on one page." },
+    { under: "showBrowseTab", kind: "toggle", id: "followingTab", title: "Following tab on Browse", desc: "Everyone you follow and the categories you follow, on one page." },
     { kind: "toggle", id: "showVideosTab", title: "Videos tab", desc: "New past broadcasts from the channels you follow, in one list or by channel." },
-    { kind: "toggle", id: "videosContinue", title: "Continue watching on Videos", desc: "Start the Videos tab with the videos you're partway through, as on Home." },
+    { under: "showVideosTab", kind: "toggle", id: "videosContinue", title: "Continue watching on Videos", desc: "Start the Videos tab with the videos you're partway through, as on Home." },
     { kind: "toggle", id: "showMultiViewTab", title: "MultiView tab", desc: "Watch several streams at once. Still opens from the command palette (Ctrl+K) when hidden." },
     { kind: "toggle", id: "showDropsTab", title: "Drops tab", desc: "Your Twitch Drops progress and campaigns." },
+    { kind: "toggle", id: "lunaButton", title: "Amazon Luna button", desc: "The crown with the games and loot you can claim with Prime." },
+    { kind: "toggle", id: "notificationsButton", title: "Notifications button", desc: "The bell with your Twitch notifications. Uses the Twitch connection for drops and points." },
+    { kind: "group", title: "Display" },
+    { kind: "segmented", id: "uiZoom", title: "Interface zoom", desc: "Scale the whole app, for small or high-resolution screens.",
+      options: [0.9, 1, 1.1, 1.25].map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })) },
+    { kind: "toggle", id: "reduceMotion", title: "Reduce motion", desc: "Turn off animations and glows." },
+    { kind: "group", title: "Updates" },
+    { kind: "toggle", id: "autoUpdateCheck", title: "Check for updates automatically", desc: "At startup and every 15 minutes." },
+    { kind: "action", title: "Check for updates", desc: "", button: "Check now", run: async () => actions.checkForUpdatesNow?.() },
+    { kind: "toggle", id: "showWhatsNew", title: "Show what's new after updates", desc: "A list of what changed, the first time Mosaic starts after an update." },
+    { kind: "action", title: "What's new", desc: "What changed in this version and the ones before it.", button: "Open",
+      run: () => { closeSettingsPanel(); actions.openWhatsNew?.(); } },
+    { kind: "group", title: "Help & stats" },
+    { kind: "action", title: "Welcome tour", desc: "A look around Mosaic in short parts.", button: "Open",
+      run: () => { closeSettingsPanel(); actions.openWelcome?.(); } },
+    { kind: "action", title: "Keyboard shortcuts", desc: "Every key Mosaic answers to. Press ? anywhere to see them.", button: "Show",
+      run: () => { closeSettingsPanel(); actions.openShortcuts?.(); } },
+    { kind: "action", title: "Watch stats", desc: "How much you've watched, your top channels and your streak.", button: "Open",
+      run: () => { closeSettingsPanel(); actions.openWatchStats?.(); } },
     { kind: "group", title: "Backup" },
-    { kind: "action", title: "Back up settings", desc: "Save your settings, favorites, hidden channels, filters, bells and notes to a file in Downloads.", button: "Back up",
+    { kind: "action", title: "Back up settings", desc: "Save your settings to a file in Downloads. Favorites, hidden channels, filters, bells and notes are in it too.", button: "Back up",
       run: async () => { const path = await actions.exportBackup?.(); return path ? `Saved to ${path}` : "Couldn't save"; } },
     { kind: "action", title: "Restore from a backup", desc: "Load a Mosaic backup file. Mosaic reloads to apply it.", button: "Restore…", run: () => pickBackupFile() },
-    { kind: "group", title: "Data" },
+    { kind: "group", title: "Troubleshooting" },
+    { kind: "toggle", id: "videoContextMenu", title: "Browser right-click menu", desc: "Show the browser's own menu when you right-click a video or a text box, with options like loop, save frame, copy and paste." },
+    { kind: "toggle", id: "devTools", title: "Developer tools", desc: "Lets Inspect and Ctrl+Shift+I open the developer tools, for troubleshooting. Leave this off unless you need it: anyone who asks you to paste code into them is trying to take over your Twitch account. Turning it off applies the next time Mosaic starts." },
+    { kind: "group", title: "Clear data" },
     { kind: "action", title: "Track ID history", desc: "Songs you've identified.", button: "Clear", danger: true, confirm: true,
       run: () => { try { localStorage.removeItem("trackIdHistory"); } catch { /* ignore */ } return "Cleared"; } },
     { kind: "action", title: "VOD heatmap cache", desc: "Saved chat heatmaps, rebuilt the next time you open a VOD.", button: "Clear", danger: true, confirm: true,
@@ -365,6 +389,8 @@ export function openSettingsPanel(section, focusTitle) {
 function focusRow(title) {
   const row = [...panelEl.querySelectorAll(".settings-row, .settings-themes-row")].find((r) => r.querySelector(".settings-row-title")?.textContent === title);
   if (!row) return;
+  // one that isn't showing (the toggle it depends on is off): show that toggle instead
+  if (row.hidden) { focusRow(findRow(row.dataset.under)?.title); return; }
   row.scrollIntoView?.({ block: "center" });
   row.classList.remove("flash");
   void row.offsetWidth; // restart the animation
@@ -393,7 +419,7 @@ function render() {
   const nav = panelEl.querySelector(".settings-nav-list");
   nav.replaceChildren();
   for (const sec of SECTIONS) {
-    const hits = sec.rows.filter((r) => r.title && matches(r)).length;
+    const hits = sec.rows.filter((r) => r.title && r.kind !== "group" && matches(r)).length;
     const b = el("button", "settings-nav-item" + (!query && sec.id === current ? " active" : "") + (query && !hits ? " dim" : ""));
     b.type = "button";
     b.innerHTML = ICON(sec.icon);
@@ -432,17 +458,27 @@ function render() {
     title.textContent = "Search results";
     let any = false;
     for (const sec of SECTIONS) {
-      const hits = sec.rows.filter((r) => r.title && matches(r));
+      const hits = sec.rows.filter((r) => r.title && r.kind !== "group" && matches(r));
       if (!hits.length) continue;
       any = true;
       rows.appendChild(el("div", "settings-group", sec.label));
-      for (const r of hits) rows.appendChild(buildRow(r));
+      const card = el("div", "settings-card");
+      for (const r of hits) card.appendChild(buildRow(r));
+      rows.appendChild(card);
     }
     if (!any) rows.appendChild(el("div", "settings-empty", `No settings match "${query}"`));
   } else {
     const sec = SECTIONS.find((s) => s.id === current) || SECTIONS[0];
     title.textContent = sec.label;
-    for (const r of sec.rows) rows.appendChild(buildRow(r));
+    // each heading's settings share a card
+    let card = null;
+    for (const r of sec.rows) {
+      const row = buildRow(r);
+      if (["group", "preview", "info"].includes(r.kind)) { rows.appendChild(row); card = null; continue; }
+      if (r.under) { row.classList.add("settings-row-under"); row.dataset.under = r.under; }
+      if (!card) { card = el("div", "settings-card"); rows.appendChild(card); }
+      card.appendChild(row);
+    }
   }
   refreshValues();
   markCurrentGroup();
@@ -459,6 +495,20 @@ function markCurrentGroup() {
   // scrolled to the very end: the last heading, even if it can't reach the top
   if (list.scrollTop + list.clientHeight >= list.scrollHeight - 2 && heads.length) idx = heads.length - 1;
   panelEl.querySelectorAll(".settings-nav-subitem").forEach((b) => b.classList.toggle("active", Number(b.dataset.group) === idx));
+}
+
+const isDefault = (id) => JSON.stringify(getSetting(id)) === JSON.stringify(DEFAULTS[id]);
+
+// puts a setting you changed back to its default; there only while it's changed (refreshValues)
+function buildReset(r) {
+  const b = el("button", "settings-row-reset");
+  b.type = "button";
+  b.dataset.reset = r.id;
+  b.title = "Back to default";
+  b.setAttribute("aria-label", `Set ${r.title} back to default`);
+  b.innerHTML = ICON('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>', 14);
+  b.addEventListener("click", () => setSetting(r.id, structuredClone(DEFAULTS[r.id])));
+  return b;
 }
 
 function buildRow(r) {
@@ -479,6 +529,7 @@ function buildRow(r) {
   if (r.desc) text.append(el("div", "settings-row-desc", r.desc));
   row.appendChild(text);
   const ctl = el("div", "settings-row-control");
+  if (r.id in DEFAULTS && r.kind !== "text" && r.kind !== "code") row.appendChild(buildReset(r));
   row.appendChild(ctl);
 
   if (r.kind === "toggle") {
@@ -878,6 +929,8 @@ function buildPreview() {
 // changed: the setting that just changed (undefined = refresh everything)
 function refreshValues(changed) {
   if (!panelEl) return;
+  panelEl.querySelectorAll("[data-under]").forEach((row) => { row.hidden = !getSetting(row.dataset.under); });
+  panelEl.querySelectorAll("[data-reset]").forEach((b) => b.classList.toggle("on", !isDefault(b.dataset.reset)));
   panelEl.querySelectorAll(".settings-switch").forEach((sw) => {
     const on = !!getSetting(sw.dataset.setting);
     sw.classList.toggle("on", on);

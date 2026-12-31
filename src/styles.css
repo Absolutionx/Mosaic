@@ -9040,6 +9040,31 @@ body.chat-show-timestamps .chat-ts {
 .settings-row-title { font-size: 13.5px; font-weight: 700; }
 .settings-row-desc { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--m-muted, #9aa5b4); }
 .settings-row-control { flex: 0 0 auto; }
+/* Settings itself (What's new shares the panel): each heading's settings in a card */
+.settings-panel:not(.whatsnew-panel) { grid-template-columns: 220px minmax(0, 1fr); }
+.settings-panel:not(.whatsnew-panel) .settings-rows { padding: 4px 24px 28px; }
+.settings-panel:not(.whatsnew-panel) .settings-group {
+  margin: 26px 2px 10px; font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--m-text, #e7ebf2);
+}
+.settings-panel:not(.whatsnew-panel) .settings-rows > :first-child { margin-top: 14px; }
+.settings-card {
+  padding: 0 16px; border: 1px solid var(--m-border-soft, #212832); border-radius: 12px;
+  background: color-mix(in srgb, var(--m-surface-2, #1c222c) 62%, transparent);
+}
+.settings-card > :last-child { border-bottom: none; }
+.settings-card .settings-row { gap: 14px; }
+.settings-card .settings-row[hidden] { display: none; }
+.settings-card .settings-row-title { font-size: 14px; }
+.settings-card .settings-row-desc { margin-top: 3px; font-size: 12.5px; line-height: 1.5; max-width: 76ch; text-wrap: pretty; }
+/* one that depends on the toggle above it */
+.settings-row-under { margin-left: 2px; padding-left: 16px; box-shadow: inset 2px 0 0 var(--m-border, #29313d); }
+.settings-row-reset {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border: none; border-radius: 7px; background: none; color: var(--m-muted, #9aa5b4); cursor: pointer; visibility: hidden;
+}
+.settings-row-reset.on { visibility: visible; }
+.settings-row-reset:hover { background: var(--m-raised, #232b36); color: var(--m-text, #e7ebf2); }
+.settings-row-reset:focus-visible { outline: none; border-radius: 7px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75); }
 /* switch */
 .settings-switch {
   position: relative; width: 40px; height: 23px; padding: 0; border: none; border-radius: 999px;
@@ -12003,7 +12028,7 @@ body.no-stream-info-overlay .mv-tile-top { display: none; }
 .settings-nav-sub { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 20px; padding-left: 10px; border-left: 1px solid var(--m-border-soft, #212832); }
 .settings-nav-subitem {
   width: 100%; padding: 5px 8px; border: none; border-radius: 6px; background: none; cursor: pointer;
-  font-family: inherit; font-size: 12px; font-weight: 600; text-align: left; color: var(--m-faint, #697386);
+  font-family: inherit; font-size: 12px; font-weight: 600; text-align: left; color: var(--m-muted, #9aa5b4);
 }
 .settings-nav-subitem:hover { color: var(--m-text, #e7ebf2); background: var(--m-surface, #161b22); }
 .settings-nav-subitem.active { color: var(--m-text, #e7ebf2); }
