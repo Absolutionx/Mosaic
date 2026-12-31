@@ -1837,7 +1837,12 @@ async function resolveKickDvr(channel, info) {
 // shared tail of both Kick entry points (tryKickFailover for a mid-session end, watchChannel's
 // offline branch for entering a Twitch-offline channel): flips into Kick mode, attaches the feed, and
 // swaps chat. callers have already decided to switch and arranged session/UI state; this does the common parts so both land identically
+// a Twitch stream keeps downloading after the player lets go of it, until the next start_stream takes over. what
+// doesn't go on to start one (a VOD, Kick, an offline channel) has to end it
+const endRelay = () => { invoke("stop_stream").catch((err) => console.warn("[main] failed to stop relay:", err)); };
+
 async function attachKickStream(channel, info, statusText) {
+  endRelay();
   session.kickFailover = { channel };
   // we're on Kick now, so a reload should resume Kick, not retry the ended Twitch channel. `channel` is the Kick slug the failover resolved to
   rememberSession({ kind: "kickLive", id: channel });
@@ -2217,6 +2222,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
   if (session.intendedChannel !== channel) return; // stopped or switched while chat connected
 
   if (!isLive) {
+    endRelay(); // the channel you came from
     // Twitch reports offline, but simulcasters often keep Kick going, so check Kick before settling into offline chat-only. doubles as the practical way to exercise failover on demand. lookup errors mean "couldn't check", not "not on Kick" (unofficial API), and fall through
     const kickSlug = kickSlugFor(channel); // alias-aware (see kick-aliases.js)
     let kickInfo = null;
@@ -2450,6 +2456,7 @@ async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", start
     session.playing = false;
     syncWatchBtn();
   }
+  endRelay();
 
   // starting playback always returns to the full-size player: if the mini player was floating (we
   // came from a page while something played), turn it off first so the new video doesn't open inside
@@ -2569,6 +2576,7 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
     session.playing = false;
     syncWatchBtn();
   }
+  endRelay();
 
   // starting playback always returns to the full-size player: if the mini player was floating (we
   // came from a page while something played), turn it off first so the new video doesn't open inside
@@ -2644,6 +2652,7 @@ async function watchKickChannel(channel) {
     session.playing = false;
     syncWatchBtn();
   }
+  endRelay();
 
   // starting playback always returns to the full-size player: if the mini player was floating (we
   // came from a page while something played), turn it off first so the new video doesn't open inside
@@ -2996,10 +3005,7 @@ function stopPlayback({ returnToPage = true, goHome = false } = {}) {
   session.liveDvrM3u8Cache = null;
   chat.disconnect();
   playbackControls.stop();
-  // playbackControls.stop() only tears down the FRONTEND. the relay's streamlink survives a client disconnect by design, so without this it keeps downloading until the next start_stream reaps it. every other stop() site is followed by a start that reaps the old process; this is the one path that stops without starting, so it must say so
-  invoke("stop_stream").catch((err) =>
-    console.warn("[main] failed to stop relay:", err),
-  );
+  endRelay();
   session.playing = false;
   deactivateMiniPlayer();   // no stream to preview once stopped
   resetMiniPlayerDismissal();
