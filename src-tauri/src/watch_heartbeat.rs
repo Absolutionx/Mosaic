@@ -139,7 +139,7 @@ fn random_hex_id() -> String {
 impl WatchHeartbeatService {
     pub fn new(app: AppHandle) -> Self {
         Self {
-            client: Client::new(),
+            client: crate::http::client(),
             app,
             target: RwLock::new(None),
             playing: AtomicBool::new(false),

@@ -2076,12 +2076,16 @@ function startChatHeatmap(videoId, totalSeconds) {
 // change meanwhile (another channel or VOD was picked, or it was stopped, e.g. closed to the tray)
 let watchSeq = 0;
 
+let vodSaved = ""; // what was saved last: a paused VOD has nothing new to write
 function maybeSaveVodProgress() {
   if (!session.playing || !playbackControls.isVod || !session.intendedChannel?.startsWith("vod:")) return;
   const videoId = session.intendedChannel.slice("vod:".length);
   const positionSecs = playbackControls.lastKnownPosition;
   const totalSecs = playbackControls.vodTotalSeconds;
   if (!totalSecs) return; // nothing meaningful to compare position against
+  const now = `${videoId}|${positionSecs}`;
+  if (now === vodSaved) return;
+  vodSaved = now;
   // attach display metadata (for Home's "Continue where you left off") when we have it for this VOD;
   // when we don't (e.g. a session-restored VOD), the backend keeps whatever it recorded before
   const meta = session.vodMeta && session.vodMeta.videoId === videoId ? session.vodMeta : null;
@@ -2093,6 +2097,7 @@ function maybeSaveVodProgress() {
     thumbnailUrl: meta?.thumbnailUrl || null,
     createdAt: meta?.createdAt || null,
   }).catch((err) => {
+    vodSaved = "";
     console.warn("Failed to save VOD progress:", err);
   });
 }

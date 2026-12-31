@@ -171,9 +171,31 @@ pub struct ChatEmitter {
     app: AppHandle,
     token: u64,
     channel: String,
+    waiting: std::sync::Mutex<Waiting>,
 }
 
+// chat lines on their way to the page. in a busy chat each one used to be its own event and its own redraw, 50 or
+// more a second; they now go together, at most every CHAT_BATCH. a line in a quiet chat still goes at once
+#[derive(Default)]
+struct Waiting { lines: Vec<serde_json::Value>, sent: Option<std::time::Instant> }
+const CHAT_BATCH: std::time::Duration = std::time::Duration::from_millis(80);
+
 impl ChatEmitter {
+    // when the waiting lines are due (None: nothing waits)
+    fn due(&self) -> Option<std::time::Instant> {
+        let w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        if w.lines.is_empty() { return None; }
+        Some(w.sent.map_or_else(std::time::Instant::now, |t| t + CHAT_BATCH))
+    }
+    fn flush(&self) {
+        let lines = {
+            let mut w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+            if w.lines.is_empty() { return; }
+            w.sent = Some(std::time::Instant::now());
+            std::mem::take(&mut w.lines)
+        };
+        if crate::chat_commands::is_current_chat(self.token) { let _ = self.app.emit("chat-messages", lines); }
+    }
     pub fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
         if !crate::chat_commands::is_current_chat(self.token) {
             return Ok(());
@@ -182,6 +204,13 @@ impl ChatEmitter {
         if let Some(obj) = value.as_object_mut() {
             obj.insert("channel".into(), serde_json::Value::String(self.channel.clone()));
         }
+        if event == "chat-message" {
+            self.waiting.lock().unwrap_or_else(|e| e.into_inner()).lines.push(value);
+            if self.due().is_some_and(|t| t <= std::time::Instant::now()) { self.flush(); }
+            return Ok(());
+        }
+        // in order: a deleted message has to be there before it's removed
+        self.flush();
         self.app.emit(event, value)
     }
 }
@@ -201,7 +230,7 @@ pub async fn run_chat_client(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
         .collect();
-    let app = ChatEmitter { app, token, channel: channel_lower.clone() };
+    let app = ChatEmitter { app, token, channel: channel_lower.clone(), waiting: Default::default() };
     let emit_status = |status: &str| {
         let _ = app.emit("chat-status", ChatStatusEvent { status: status.into() });
     };
@@ -303,7 +332,11 @@ pub async fn run_chat_client(
 
         // inner connection loop. breaks with a human-readable reason when the connection should be re-established; returns outright when stop_rx fires
         let disconnect_reason: String = loop {
+            let due = app.due();
             tokio::select! {
+                _ = async {
+                    match due { Some(t) => tokio::time::sleep_until(t.into()).await, None => std::future::pending().await }
+                } => app.flush(),
                 _ = &mut stop_rx => {
                     let _ = write.send(Message::Close(None)).await;
                     emit_status("disconnected");

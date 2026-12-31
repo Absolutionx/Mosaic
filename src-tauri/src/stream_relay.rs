@@ -39,8 +39,8 @@ const SNAPSHOT_TAIL_TRIM_THRESHOLD: usize = 4 * 1024 * 1024;
 // Twitch ad filtering. streamlink 7.5 (July 2025) filters ads ALWAYS and deprecated --twitch-disable-ads
 // ("has been disabled and will be removed in the future"); older versions only filter with the flag. once a
 // future streamlink drops the flag, passing it would make every live stream fail to start, so it's sent only
-// to versions that need it. the version is read once in the background at startup (probe_streamlink_version);
-// until it's known, or if it can't be read, the flag is sent, which works on every version released so far
+// to versions that need it. the version is read once, when Streamlink is about to be used (right away with the
+// built-in loader off); if it can't be read, the flag is sent, which works on every version released so far
 static STREAMLINK_FILTERS_ADS_ITSELF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn twitch_disable_ads_arg() -> &'static [&'static str] {
@@ -54,6 +54,12 @@ fn version_filters_ads(version_output: &str) -> Option<bool> {
     let major = parts.next()??;
     let minor = parts.next().flatten().unwrap_or(0);
     Some(major > 7 || (major == 7 && minor >= 5))
+}
+
+// once, before Streamlink's first use
+pub(crate) async fn know_streamlink_version() {
+    static KNOWN: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    KNOWN.get_or_init(probe_streamlink_version).await;
 }
 
 pub async fn probe_streamlink_version() {
@@ -422,6 +428,7 @@ async fn spawn_pipeline(
             }
         }
     }
+    know_streamlink_version().await;
     let mut sl_cmd = Command::new(resolve_streamlink_path());
     sl_cmd
         .arg(target_url)
@@ -706,6 +713,55 @@ fn evict_overflow_if_needed(cache: &mut CachedStream, incoming_bytes: usize) {
                 cache.evicted_any = true;
             }
             None => break,
+        }
+    }
+    // past this size a new viewer only gets what starts at the newest fragment (see SNAPSHOT_TAIL_TRIM_THRESHOLD),
+    // so what lies before it isn't kept: about 4 MB per stream instead of 16
+    let w = &cache.walker;
+    let Some(newest) = w.latest_frag_abs.filter(|_| !w.dead && w.latest_init_complete) else { return };
+    while cache.overflow_byte_count > SNAPSHOT_TAIL_TRIM_THRESHOLD {
+        let start = cache.total_bytes - (cache.overflow_byte_count + incoming_bytes) as u64;
+        if cache.overflow.front().is_none_or(|c| start + c.len() as u64 > newest) { break; }
+        if let Some(c) = cache.overflow.pop_front() {
+            cache.overflow_byte_count -= c.len();
+            cache.evicted_any = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    fn b(kind: &[u8; 4], body: usize) -> Vec<u8> {
+        let mut v = ((body + 8) as u32).to_be_bytes().to_vec();
+        v.extend_from_slice(kind);
+        v.resize(body + 8, 7);
+        v
+    }
+    // an hour of stream: the cache stays small, and always still holds the newest fragment from its start
+    #[test]
+    fn keeps_little_and_always_the_newest_fragment() {
+        for (mdat, limit) in [(300_000, 4_500_000), (6_000_000, 13_000_000)] {
+            let mut stream = [b(b"ftyp", 16), b(b"moov", 900)].concat();
+            for _ in 0..40_000_000 / mdat { stream.extend([b(b"moof", 100), b(b"mdat", mdat)].concat()); }
+            let mut c = CachedStream::default();
+            for chunk in stream.chunks(64 * 1024) {
+                let base = c.total_bytes;
+                c.walker.feed(chunk, base);
+                c.total_bytes += chunk.len() as u64;
+                evict_overflow_if_needed(&mut c, chunk.len());
+                c.overflow_byte_count += chunk.len();
+                c.overflow.push_back(Arc::from(chunk));
+                assert!(c.overflow_byte_count <= limit, "{}", c.overflow_byte_count);
+                let start = c.total_bytes - c.overflow_byte_count as u64;
+                if let Some(f) = c.walker.latest_frag_abs {
+                    assert!(f >= start);
+                    let flat = c.overflow.iter().cloned().collect::<Vec<_>>().concat();
+                    let at = (f - start) as usize;
+                    if flat.len() >= at + 8 { assert_eq!(&flat[at + 4..at + 8], b"moof"); }
+                }
+            }
+            assert!(c.evicted_any);
         }
     }
 }
@@ -1843,7 +1899,7 @@ async fn handle_connection(
     //   3. full contiguous payload, only when the cache is truly contiguous; a gapped stream is the CHUNK_DEMUXER_ERROR_APPEND_FAILED poison. if gapped and underivable, refuse with a 503 so the client retries against a fresher cache
     let decided: Option<(Vec<u8>, Vec<Arc<[u8]>>, String)> = if want_trim {
         // flattened once; both the walker-aligned path and the re-derivation recovery index into the same window. overflow[0] sits at absolute offset total_bytes - overflow_total
-        let flat: Vec<u8> = overflow_chunks.iter().flat_map(|c| c.iter().copied()).collect();
+        let flat: Vec<u8> = overflow_chunks.concat();
         let aligned = walker_facts.and_then(|(latest_init, frag_abs, total_bytes)| {
             let overflow_start_abs = total_bytes - overflow_total as u64;
             if frag_abs < overflow_start_abs {
@@ -2618,8 +2674,19 @@ pub async fn preload_set(
 #[tauri::command]
 pub async fn stop_stream(state: tauri::State<'_, Arc<StreamRelayState>>) -> Result<(), String> {
     // bump the start-request counter so any start_relay currently spawning (e.g. the user hit Stop while a channel was still starting) sees itself superseded and aborts, rather than completing and storing a fresh relay that plays after the user asked to stop
-    state.start_requests.fetch_add(1, Ordering::SeqCst);
+    let ticket = state.start_requests.fetch_add(1, Ordering::SeqCst) + 1;
     stop_current_stream(state.inner()).await;
+    {
+        // give the kept video back too (some 5 MB), unless a newer start owns it by now. locked in the order
+        // handle_connection uses, and the generation moves on so a last read from the old pump is dropped
+        let mut tx = state.chunk_tx.lock().await;
+        let mut cache = state.cache.lock().await;
+        if state.start_requests.load(Ordering::SeqCst) == ticket {
+            *tx = None;
+            *cache = CachedStream::default();
+            state.generation.fetch_add(1, Ordering::SeqCst);
+        }
+    }
     if let Ok(mut cur) = state.current_login.lock() {
         *cur = None;
     }

@@ -13,6 +13,12 @@ let timer = null;
 // followed channels (sidebar rows) that had a train at the last check. null until the first check, so
 // trains already running when Mosaic starts don't all notify at once
 let knownTrains = null;
+// what the last check found. a list that was only redrawn gets its glows back from this, without asking again
+let last = { ids: new Set(), map: new Map(), at: 0 };
+
+// false in theater (the sidebar shrinks to nothing) and fullscreen: nothing could glow
+const canBeSeen = (el) => (el.checkVisibility?.({ visibilityProperty: true }) ?? true)
+  && el.closest("#channels-sidebar")?.clientWidth !== 0;
 
 async function notifyTrain(name, a) {
   try {
@@ -25,7 +31,7 @@ async function notifyTrain(name, a) {
   } catch { /* notifications unavailable */ }
 }
 
-async function tick() {
+async function tick({ redrawn = false } = {}) {
   // glow: Settings > Sidebar (only while the window is visible; a visibilitychange re-tick catches up).
   // notify: Settings > Notifications > Hype trains, which also runs while hidden / in the tray
   const glow = !!getSetting("hypeGlow"), notify = !!getSetting("hypeTrainNotify");
@@ -33,15 +39,19 @@ async function tick() {
   if (document.hidden && !notify) return;
   const els = [...document.querySelectorAll("[data-hype-id]")];
   const ids = [...new Set(els.map((el) => el.dataset.hypeId).filter(Boolean))];
-  if (!ids.length) return;
+  if (!ids.length || (!notify && !els.some(canBeSeen))) return;
 
-  let active = [];
-  try {
-    active = await invoke("get_active_hype_trains", { channelIds: ids });
-  } catch {
-    return; // network/GQL hiccup — leave glows as-is
+  let map = last.map;
+  if (!(redrawn && Date.now() - last.at < 20000 && ids.every((id) => last.ids.has(id)))) {
+    let active = [];
+    try {
+      active = await invoke("get_active_hype_trains", { channelIds: ids });
+    } catch {
+      return; // network/GQL hiccup — leave glows as-is
+    }
+    map = new Map((Array.isArray(active) ? active : []).map((a) => [String(a.channel_id), a]));
+    last = { ids: new Set(ids), map, at: Date.now() };
   }
-  const map = new Map((Array.isArray(active) ? active : []).map((a) => [String(a.channel_id), a]));
 
   if (notify) {
     // followed channels are the sidebar rows (Home / Browse cards include channels you don't follow)
@@ -88,7 +98,7 @@ export function startHypeBadgePolling() {
       for (const node of m.addedNodes) {
         if (node.nodeType === 1 && (node.matches?.("[data-hype-id]") || node.querySelector?.("[data-hype-id]"))) {
           clearTimeout(debounce);
-          debounce = setTimeout(tick, 300);
+          debounce = setTimeout(tick, 300, { redrawn: true });
           return;
         }
       }
@@ -97,6 +107,9 @@ export function startHypeBadgePolling() {
   // only where cards live (sidebar, Home, Browse). observing the whole page ran this on every chat message
   const roots = ["channels-sidebar", "home-feed", "browse-page"].map((id) => document.getElementById(id)).filter(Boolean);
   for (const root of roots.length ? roots : [document.body]) obs.observe(root, { childList: true, subtree: true });
+  // out of theater, fullscreen or MultiView: the sidebar is back
+  const view = new MutationObserver(() => { clearTimeout(debounce); debounce = setTimeout(tick, 300, { redrawn: true }); });
+  for (const el of [document.getElementById("app"), document.body]) if (el) view.observe(el, { attributeFilter: ["class"] });
 }
 
 // let a view trigger an immediate refresh right after it renders new cards

@@ -5,6 +5,7 @@
 // richer EventSub ones so a moderated channel doesn't log each action twice. Session-scoped.
 
 import { listen } from "@tauri-apps/api/event";
+import { listenChatLines } from "./chat/shared.js";
 
 const LOG_MAX = 300;
 let log = [];
@@ -81,7 +82,7 @@ export function initModLog(chat) {
 
   // capture messages sent by mods/broadcaster for the "Mod Chat" tab. own messages don't arrive over
   // "chat-message" (IRC never echoes them), so they come via the "mosaic-own-message" window event.
-  listen("chat-message", (e) => captureModMessage(e.payload || {})).catch(() => {});
+  listenChatLines((e) => captureModMessage(e.payload || {})).catch(() => {});
   window.addEventListener("mosaic-own-message", (e) => captureModMessage((e && e.detail) || {}));
 }
 

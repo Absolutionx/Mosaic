@@ -120,6 +120,8 @@ pub(crate) fn recent_pieces(login: &str, secs: f64) -> Vec<Segment> {
 pub async fn live_source(enabled: Option<bool>, channel: Option<String>) -> Option<serde_json::Value> {
     if let Some(on) = enabled {
         ENABLED.store(on, Ordering::Relaxed);
+        // about to be used: starting it takes a moment
+        if !on { tauri::async_runtime::spawn(crate::stream_relay::know_streamlink_version()); }
     }
     let i = infos().lock().ok()?.get(&channel?.to_ascii_lowercase())?.clone();
     let n = |a: &AtomicU64| a.load(Ordering::Relaxed);

@@ -216,9 +216,6 @@ fn main() {
             // a pinned taskbar button can keep the previous version's icon after an update (icon_refresh.rs)
             icon_refresh::refresh_after_update(app.handle());
 
-            // which streamlink is installed decides whether it still needs --twitch-disable-ads (stream_relay.rs)
-            tauri::async_runtime::spawn(stream_relay::probe_streamlink_version());
-
             // Linux: draw text the way Windows does. full hinting snaps letters to whole pixels and leaves uneven
             // gaps; slight only sharpens them top to bottom. "rgb" is what Windows calls ClearType: without it the
             // text is drawn in greys and looks softer. a screen set up as bgr or turned on its side keeps its order

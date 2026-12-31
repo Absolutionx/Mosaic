@@ -31,6 +31,7 @@ window.addEventListener("mosaic:streamlink-status", renderButton);
 // How often to re-check while the app stays open. 15 minutes is frequent enough that a push reaches
 // active users promptly without hammering the release endpoint.
 const POLL_MS = 15 * 60 * 1000;
+let _lastCheck = 0;
 
 // fails open: any error just means no button, never a blocked startup
 export async function checkForUpdate() {
@@ -40,7 +41,7 @@ export async function checkForUpdate() {
     _pollTimer = setInterval(() => { _runCheck(); }, POLL_MS);
     // A user flipping back to the app is a natural moment to re-check, and catches updates pushed
     // while the machine was asleep or the window was in the background between interval ticks.
-    window.addEventListener("focus", () => { _runCheck(); });
+    window.addEventListener("focus", () => { if (Date.now() - _lastCheck > 5 * 60 * 1000) _runCheck(); });
   }
 
   await _runCheck({ startup: true });
@@ -63,6 +64,7 @@ export async function checkForUpdatesNow() {
 async function _runCheck({ startup = false, manual = false } = {}) {
   if (_updating || _shown) return;
   if (!manual && !getSetting("autoUpdateCheck")) return; // Settings > App > Check for updates automatically
+  _lastCheck = Date.now();
   try {
     const update = await check();
     if (!update?.available) return;

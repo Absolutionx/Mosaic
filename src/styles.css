@@ -11977,8 +11977,8 @@ body.no-stream-info-overlay .mv-tile-top { display: none; }
 .home-grid-thumb:not(.loaded):not(.no-thumb) {
   background: linear-gradient(90deg, #1b2029 25%, #262d38 50%, #1b2029 75%);
   background-size: 200% 100%;
-  animation: chat-clip-shimmer 1.3s ease-in-out infinite;
 }
+.home-grid-thumb.in-view:not(.loaded):not(.no-thumb) { animation: chat-clip-shimmer 1.3s ease-in-out infinite; }
 /* minimized: a small pill with the channel's name and its buttons; the stream keeps playing */
 #app.mini-player-active #video-frame.mini-player-minimized { width: 230px !important; }
 #app.mini-player-active #video-frame.mini-player-minimized #video-region { display: none !important; }

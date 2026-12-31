@@ -331,6 +331,7 @@ export const chatVodReplayMixin = {
         console.log(`[vod-chat] ${_ts()} FORWARD SEEK (poll) detected  pos=${pos.toFixed(1)} > lastPos=${lastPosition.toFixed(1)}+threshold`);
         await resetAndFetch(pos);
       }
+      const moved = pos !== lastPosition; // not while paused, or after the end
       lastPosition = pos;
 
       // pre-fetch when the queue runs low vs lookahead. two cases: (1) normal, fetchCursor is set,
@@ -346,7 +347,7 @@ export const chatVodReplayMixin = {
           // retrying. retry until a real fetch confirms empty
           console.log(`[vod-chat] ${_ts()} PRE-FETCH (recover stalled reset)  pos=${pos.toFixed(1)}`);
           fetchPage(pos);
-        } else if (cursorExhausted && performance.now() - lastExhaustedRetryAt >= exhaustedRetryDelay) {
+        } else if (cursorExhausted && moved && performance.now() - lastExhaustedRetryAt >= exhaustedRetryDelay) {
           // the frontier (fetchedUpTo) or playback position, whichever is further: not pos alone
           // (wasted refetch when behind the frontier), not fetchedUpTo alone (playback can overtake it
           // on quiet stretches). plus the forward-search nudge

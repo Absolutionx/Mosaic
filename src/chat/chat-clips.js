@@ -13,7 +13,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import Hls from "hls.js";
+import { Hls, workerPath } from "../vod-player.js";
 import { watchReplay } from "../replay-watch.js";
 
 // clips.twitch.tv/<slug>, clips.twitch.tv/embed?clip=<slug>, (www.|m.)twitch.tv/<channel>/clip/<slug>
@@ -209,7 +209,7 @@ export async function openClipPlayer(info) {
       { kind, code, message: video.error && video.error.message, src });
   }, { once: true });
   if (kind === "hls" && Hls.isSupported()) {
-    hls = new Hls({ enableCEA708Captions: false, subtitleDisplay: false }); // no auto-shown captions (see vod-player.js)
+    hls = new Hls({ workerPath, enableCEA708Captions: false, subtitleDisplay: false }); // no auto-shown captions (see vod-player.js)
     hls.on(Hls.Events.ERROR, (_e, data) => {
       if (data && data.fatal) fail("Couldn't play this clip here. Try Open on Twitch.", data);
     });

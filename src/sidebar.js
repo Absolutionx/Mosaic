@@ -141,20 +141,25 @@ export class ChannelsSidebar {
   async refresh() {
     // go-live detection runs independently of which platform the sidebar is showing (see
     // _pollTwitchGoLive): notifications must keep firing for Twitch follows even while viewing Kick.
-    // the Recommended list is only for looking at, so it isn't fetched while the window is hidden (tray,
-    // minimized); it catches up the moment the window is back
-    const jobs = [this.refreshFollowed(), this._pollTwitchGoLive()];
+    // the lists are only for looking at, so they aren't fetched while the window is hidden (tray, minimized);
+    // they catch up the moment the window is back. two settings do need the followed one: hype train
+    // notifications read its rows, and preloading needs to know which favorites are live
+    const jobs = [this._pollTwitchGoLive()];
     if (document.hidden) {
-      if (!this._topLiveStaleHook) {
-        this._topLiveStaleHook = true;
+      if (!this._staleHook) {
+        this._staleHook = true;
         document.addEventListener("visibilitychange", () => {
-          if (!document.hidden && this._topLiveStale) { this._topLiveStale = false; this.refreshTopLive(); }
+          if (document.hidden || !this._stale) return;
+          this._stale = false;
+          this.refreshFollowed();
+          this.refreshTopLive();
         });
       }
-      this._topLiveStale = true;
+      this._stale = true;
+      if (getSetting("hypeTrainNotify") || getSetting("preloadFavorites")) jobs.push(this.refreshFollowed());
     } else {
-      this._topLiveStale = false;
-      jobs.push(this.refreshTopLive());
+      this._stale = false;
+      jobs.push(this.refreshFollowed(), this.refreshTopLive());
     }
     await Promise.all(jobs);
   }
