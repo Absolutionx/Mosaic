@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { pushEscape } from "./escape-stack.js";
 import { fmtDateMDY } from "./format.js";
+import { getSetting } from "./settings.js";
+import { showAppToast } from "./app-toast.js";
 
 const QUALITIES = [
   { value: "best", label: "Source" },
@@ -192,7 +194,12 @@ async function ensureListening() {
   await listen("vod-download-done", (e) => {
     const d = downloads.get(e.payload.id);
     if (!d) return;
-    if (e.payload.ok) { d.state = "done"; d.path = e.payload.path || d.path; d.seconds = d.total || d.seconds; }
+    if (e.payload.ok) {
+      d.state = "done";
+      d.path = e.payload.path || d.path;
+      d.short = d.recent && e.payload.seconds < d.total - 5 ? e.payload.seconds : null; // Twitch had less than you asked for
+      d.seconds = d.total || d.seconds;
+    }
     else if (e.payload.cancelled) downloads.delete(e.payload.id);
     else { d.state = "failed"; d.error = e.payload.error || "Download failed"; }
     renderPanel();
@@ -203,6 +210,21 @@ function addDownload(d) {
   ensureListening();
   downloads.set(d.id, { ...d, seconds: 0, state: "running" });
   renderPanel();
+}
+
+// the last seconds of the live stream that's playing, as a file (downloads.rs, save_recent). s: { channel, title, audioOnly }
+export async function saveRecent(s, seconds) {
+  try {
+    const res = await invoke("save_recent", {
+      channel: s.channel, seconds, audioOnly: !!s.audioOnly, name: suggestedName({ channel: s.channel, title: s.title, createdAt: new Date().toISOString() }),
+    });
+    addDownload({ id: res.id, file: res.file, path: res.path, total: res.total, recent: true });
+  } catch (err) {
+    const none = /nothing to save/.test(String(err));
+    showAppToast(!none ? `Couldn't save it: ${err}`
+      : getSetting("builtinLoader") ? "There's nothing to save yet. Try again in a few seconds."
+      : "Saving the last minutes needs the Built-in stream loader (Settings › Player).", { error: true });
+  }
 }
 
 export function hasDownloads() { return downloads.size > 0; }
@@ -231,7 +253,7 @@ function renderPanel() {
     const row = el("div", `dl-item ${d.state}`);
     row.appendChild(el("div", "dl-item-name", d.file));
     const pct = d.total ? Math.min(100, Math.round((d.seconds / d.total) * 100)) : null;
-    const sub = d.state === "done" ? "Done"
+    const sub = d.state === "done" ? (d.short ? `Done. Twitch only had the last ${fmtClock(d.short)}.` : "Done")
       : d.state === "failed" ? d.error
       : pct != null ? `${pct}% · ${fmtClock(d.seconds)} of ${fmtClock(d.total)}` : `${fmtClock(d.seconds)} saved`;
     row.appendChild(el("div", "dl-item-sub", sub));

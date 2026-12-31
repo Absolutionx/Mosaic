@@ -29,13 +29,14 @@ import { showRaidBanner, showRaidArrived, hideRaidBanner } from "./raid-banner.j
 import { dropsAutopilot } from "./drops-autopilot.js";
 import { initClips, toggleClipPanel } from "./clips.js";
 import { initChatOverlay } from "./chat-overlay.js";
-import { openDownloadDialog } from "./vod-downloads.js";
+import { openDownloadDialog, saveRecent } from "./vod-downloads.js";
 import { initEmoteCards } from "./emote-card.js";
 import { startWatchTracking } from "./watch-stats.js";
 import { maybeShowWhatsNew, openWhatsNew } from "./whats-new.js";
-import { maybeInviteToLoader, sendLoaderFeedback } from "./loader-invite.js";
+import { maybeInviteToLoader, sendLoaderFeedback, skipLoaderInvite } from "./loader-invite.js";
 import { initNotificationsPanel } from "./notifications-panel.js";
 import { initLunaPanel } from "./luna-panel.js";
+import { initCompactHeader } from "./header-compact.js";
 import { openDropsHub, configureDropsHub } from "./drops-hub.js";
 import { initPlayerMenu } from "./player-stats.js";
 import { initAudioNormalizer, normalizerReduction } from "./audio-normalizer.js";
@@ -138,7 +139,7 @@ const appWindow = getCurrentWindow();
 // a new install opens on the welcome (welcome.js), covering the app from the first frame. checked this early,
 // before anything at startup saves a setting, since "nothing saved yet" is how a new install is told apart
 // (desktop only for now: its setup and tour are about the desktop window; the phone layout has its own)
-if (!isAndroid && isNewInstall()) openWelcome({ cover: true });
+if (!isAndroid && isNewInstall()) { skipLoaderInvite(); openWelcome({ cover: true }); }
 if (!isAndroid) initShortcuts(); // a keyboard list: a phone has no keys to list
 const homeTab = document.getElementById("home-tab");
 const browseTab = document.getElementById("browse-tab");
@@ -227,11 +228,11 @@ try {
 function scheduleTwitchReconnect(reason) {
   if (session.streamRecoveryAttempts >= 4) {
     // out of Twitch retries. last-ditch: maybe Kick came up during the retries (streamer restarted on Kick a beat after ending Twitch)
-    tryKickFailover(session.intendedChannel).then((switched) => {
-      if (!switched) setStatus("Stream connection lost - unable to recover automatically.");
-    });
+    const channel = session.intendedChannel, seq = watchSeq;
+    tryKickFailover(channel).then((switched) => { if (!switched && seq === watchSeq) waitForConnection(channel); });
     return;
   }
+  const turn = ++reconnectTurn;
   session.streamRecoveryAttempts++;
   session.lastStreamRecoveryAt = Date.now();
   const delaySecs = Math.min(2 * session.streamRecoveryAttempts, 10);
@@ -239,11 +240,62 @@ function scheduleTwitchReconnect(reason) {
   const channelAtDeath = session.intendedChannel;
   setTimeout(() => {
     // re-validate: the user may have stopped or switched during the delay, so this recovery may belong to a session that no longer exists
-    if (session.playing && session.intendedChannel === channelAtDeath && !session.intendedChannel.startsWith("vod:")) {
+    if (turn === reconnectTurn && session.playing && session.intendedChannel === channelAtDeath && !session.intendedChannel.startsWith("vod:")) {
       console.warn(`[main] auto-restarting stream after relay death (attempt ${session.streamRecoveryAttempts})`);
       restartStreamWithQuality(session.currentQuality, { auto: true });
     }
   }, delaySecs * 1000);
+}
+
+// after the quick retries: the internet is out, or Twitch or the streamer is. keeps checking until the stream can
+// play again, instead of leaving it stopped. a stream that has ended is only waited for a while (the streamer's own
+// connection dropping looks the same), or as long as you stay with "Play when the channel goes live" on
+let reconnectTurn = 0; // moves on with each new try and each start, so an older one's timer does nothing
+let reconnectWait = 10_000; // grows with each look, back to the start once it plays
+const ENDED_WAIT_MS = 10 * 60_000;
+function waitForConnection(channel) {
+  const turn = ++reconnectTurn, seq = watchSeq;
+  const stillWanted = () => turn === reconnectTurn && seq === watchSeq && session.playing && session.intendedChannel === channel && !session.kickFailover;
+  let timer = null, busy = false, endedAt = 0;
+  const stop = () => { clearTimeout(timer); window.removeEventListener("online", backOnline); };
+  const look = async () => {
+    if (busy) return;
+    clearTimeout(timer);
+    if (!stillWanted()) { stop(); return; }
+    busy = true;
+    let stream; // undefined: couldn't ask
+    try { stream = JSON.parse(await invoke("get_stream_for_login", { login: channel })); }
+    catch (err) { if (/log(ged)? in/i.test(String(err))) stream = {}; } // only answers when logged in: just try it
+    busy = false;
+    if (!stillWanted()) { stop(); return; }
+    if (stream) {
+      stop();
+      console.warn("[main] the connection is back, restarting the stream");
+      // two quick tries before it comes back here
+      session.streamRecoveryAttempts = 3;
+      session.lastStreamRecoveryAt = Date.now();
+      restartStreamWithQuality(session.currentQuality, { auto: true });
+      return;
+    }
+    if (stream === null) {
+      endedAt ||= Date.now();
+      setStatus(`${channel} has ended the stream.`);
+      if (Date.now() - endedAt > ENDED_WAIT_MS && !getSetting("playWhenLive")) { stop(); return; }
+    } else {
+      endedAt = 0;
+      setStatus("No connection to Twitch. The stream starts again when it's back.");
+    }
+    again();
+  };
+  const again = () => {
+    clearTimeout(timer);
+    timer = setTimeout(look, reconnectWait);
+    reconnectWait = Math.min(reconnectWait * 1.5, 60_000);
+  };
+  const backOnline = () => { clearTimeout(timer); timer = setTimeout(look, 1500); };
+  window.addEventListener("online", backOnline);
+  setStatus("Lost the connection to the stream. It starts again when it's back.");
+  again();
 }
 
 // looksLikeStreamEnded is the single source of truth for "did the broadcast end?": streamlink's
@@ -602,6 +654,14 @@ function clipRangeContext(live, twitch) {
   return null;
 }
 
+// a live Twitch stream whose last minutes can be saved to this computer (vod-downloads.js, saveRecent), or null.
+// Kick and a rewound stream don't come through the built-in loader
+function liveToSave() {
+  const channel = playbackControls.currentChannel;
+  if (!session.playing || !channel || playbackControls.isVod || playbackControls._isKickSession || playbackControls._liveDvr) return null;
+  return { channel, title: document.getElementById("channel-info-title")?.textContent?.trim() || "", audioOnly: playbackControls.currentQuality === "audio_only" && !playbackControls.autoQualityMode };
+}
+
 // clipping: the clip button opens the clip panel (clips.js), Alt+X clips instantly
 initClips({
   getContext: () => {
@@ -616,6 +676,7 @@ initClips({
       roomId: chat.roomId,
       channel: chat.channel,
       streamTitle: document.getElementById("channel-info-title")?.textContent?.trim() || "",
+      save: liveToSave(),
       behindLive: playbackControls.secondsBehindLive(),
       rewound: !!playbackControls._liveDvr,
       // a Twitch stream, known from the player rather than chat's room id (the clip command finds the channel itself)
@@ -1163,6 +1224,7 @@ function paletteActions() {
     }
     if (!playbackControls.isVod && !kick) {
       add("Create a clip", "Current stream", () => toggleClipPanel(document.getElementById("clip-btn")), { keys: ["Alt", "X"], suggested: true });
+      if (liveToSave()) add("Save the last 2 minutes to your PC", "Current stream", () => saveRecent(liveToSave(), 120), { keys: ["Alt", "S"], suggested: true });
     }
     add("Identify song (Track ID)", "Current stream", () => trackId.identify());
     const f = currentChannelFollowState();
@@ -1573,17 +1635,29 @@ function fitHeaderLauncher() {
   const nav = header?.querySelector(".nav-tabs");
   if (!launcher || !nav) return;
   const acts = header.querySelector(".titlebar-action-buttons");
+  // "Now watching" sits between the tabs and the box: it gets the room there is (its play icon at least), and the
+  // name shortens to fit. it used to run on underneath the box
+  const pill = header.querySelector("#back-to-stream-btn");
+  const pillOn = !!pill && pill.style.display !== "none";
+  const fitPill = () => {
+    if (!pillOn) return;
+    const end = launcher.offsetWidth ? launcher.getBoundingClientRect().left : acts.getBoundingClientRect().left;
+    const room = Math.floor(end - nav.getBoundingClientRect().right - 18 - 12);
+    pill.style.maxWidth = `${Math.max(38, Math.min(240, room))}px`;
+    pill.classList.toggle("name-only", room < 225); // just the channel, without "Now watching:"
+    pill.classList.toggle("icon-only", room < 90);
+  };
   const place = () => {
     launcher.style.left = launcher.style.width = launcher.style.transform = launcher.style.maxWidth = launcher.style.right = launcher.style.minWidth = "";
     const hr = header.getBoundingClientRect();
     if (!hr.width) return true;
-    const from = nav.getBoundingClientRect().right - hr.left + 16;
+    const from = nav.getBoundingClientRect().right - hr.left + 16 + (pillOn ? 52 : 0);
     const to = (acts && acts.offsetWidth ? acts.getBoundingClientRect().left : hr.right - 160) - hr.left - 16;
     const w = Math.min(280, launcher.offsetWidth || 280);
     const centred = hr.width / 2 - w / 2;
     if (centred >= from && centred + w <= to) return true;
     const room = to - from;
-    if (room < 120) return false;
+    if (room < (pillOn ? 160 : 120)) return false;
     const width = Math.min(280, room);
     Object.assign(launcher.style, { left: `${from + (room - width) / 2}px`, right: "auto", transform: "none", width: `${width}px`, maxWidth: "none", minWidth: "0" });
     return true;
@@ -1591,10 +1665,10 @@ function fitHeaderLauncher() {
   // each step gives a little more room; the last one swaps the box for the button
   const steps = ["header-tight", "header-tighter", "header-cramped"];
   header.classList.remove(...steps);
-  if (place()) return;
+  if (place()) return fitPill();
   for (const step of steps) {
     header.classList.add(step);
-    if (step === "header-cramped" || place()) return;
+    if (step === "header-cramped" || place()) return fitPill();
   }
 }
 {
@@ -1604,7 +1678,7 @@ function fitHeaderLauncher() {
   // the tabs and the buttons change width too (a tab hidden, the Update button showing, logging in)
   if ("ResizeObserver" in window) {
     const ro = new ResizeObserver(refit);
-    for (const el of [document.querySelector(".nav-tabs"), document.querySelector(".titlebar-action-buttons")]) if (el) ro.observe(el);
+    for (const el of [document.querySelector(".nav-tabs"), document.querySelector(".titlebar-action-buttons"), document.getElementById("back-to-stream-btn")]) if (el) ro.observe(el);
   }
   document.fonts?.ready.then(refit);
   refit();
@@ -1952,7 +2026,12 @@ async function resolveKickDvr(channel, info) {
 // shared tail of both Kick entry points (tryKickFailover for a mid-session end, watchChannel's
 // offline branch for entering a Twitch-offline channel): flips into Kick mode, attaches the feed, and
 // swaps chat. callers have already decided to switch and arranged session/UI state; this does the common parts so both land identically
+// a Twitch stream keeps downloading after the player lets go of it, until the next start_stream takes over. what
+// doesn't go on to start one (a VOD, Kick, an offline channel) has to end it
+const endRelay = () => { invoke("stop_stream").catch((err) => console.warn("[main] failed to stop relay:", err)); };
+
 async function attachKickStream(channel, info, statusText) {
+  endRelay();
   session.kickFailover = { channel };
   // we're on Kick now, so a reload should resume Kick, not retry the ended Twitch channel. `channel` is the Kick slug the failover resolved to
   rememberSession({ kind: "kickLive", id: channel });
@@ -2075,7 +2154,10 @@ async function restartStreamWithQuality(quality, { auto = false } = {}) {
     try {
       const m3u8Url = await invoke("get_live_m3u8_url", { channel: restartChannel, quality, lowLatency: isAndroid ? phoneLowLatency() : null });
       if (session.intendedChannel !== restartChannel || session.currentQuality !== quality) return;
+      reconnectTurn++; // playing again: nothing left to retry
+      reconnectWait = 10_000;
       playbackControls.start(restartChannel, m3u8Url, quality, 0, 0, { nativeHlsLive: true });
+      setStatus(`Playing: ${restartChannel}`);
       if (session.kickFailover) {
         invoke("stop_kick_chat").catch(() => {});
         session.kickFailover = null;
@@ -2084,6 +2166,11 @@ async function restartStreamWithQuality(quality, { auto = false } = {}) {
     } catch (err) {
       if (String(err).includes("superseded")) return;
       console.error("Failed to switch live quality (native HLS):", err);
+      // a reconnect that failed: the next one (scheduleTwitchReconnect, then waitForConnection)
+      if (auto && session.playing && session.intendedChannel === restartChannel && !session.kickFailover) {
+        scheduleTwitchReconnect(String(err));
+        return;
+      }
       setStatus(`Error switching quality: ${err}`);
     }
   } else {
@@ -2099,6 +2186,8 @@ async function restartStreamWithQuality(quality, { auto = false } = {}) {
       const switchStartedAt = performance.now();
       const relayUrl = await invoke("start_stream", { channel: restartChannel, quality, lowLatency: session.lowLatency });
       if (session.intendedChannel !== restartChannel) return; // superseded mid-restart
+      reconnectTurn++; // playing again: nothing left to retry
+      reconnectWait = 10_000;
       playbackControls.lowLatency = session.lowLatency;
       playbackControls.start(restartChannel, relayUrl, quality);
       reportQualitySwitchTiming(quality, switchStartedAt, performance.now());
@@ -2186,12 +2275,16 @@ function startChatHeatmap(videoId, totalSeconds) {
 // change meanwhile (another channel or VOD was picked, or it was stopped, e.g. closed to the tray)
 let watchSeq = 0;
 
+let vodSaved = ""; // what was saved last: a paused VOD has nothing new to write
 function maybeSaveVodProgress() {
   if (!session.playing || !playbackControls.isVod || !session.intendedChannel?.startsWith("vod:")) return;
   const videoId = session.intendedChannel.slice("vod:".length);
   const positionSecs = playbackControls.lastKnownPosition;
   const totalSecs = playbackControls.vodTotalSeconds;
   if (!totalSecs) return; // nothing meaningful to compare position against
+  const now = `${videoId}|${positionSecs}`;
+  if (now === vodSaved) return;
+  vodSaved = now;
   // attach display metadata (for Home's "Continue where you left off") when we have it for this VOD;
   // when we don't (e.g. a session-restored VOD), the backend keeps whatever it recorded before
   const meta = session.vodMeta && session.vodMeta.videoId === videoId ? session.vodMeta : null;
@@ -2203,6 +2296,7 @@ function maybeSaveVodProgress() {
     thumbnailUrl: meta?.thumbnailUrl || null,
     createdAt: meta?.createdAt || null,
   }).catch((err) => {
+    vodSaved = "";
     console.warn("Failed to save VOD progress:", err);
   });
 }
@@ -2332,6 +2426,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
   if (session.intendedChannel !== channel) return; // stopped or switched while chat connected
 
   if (!isLive) {
+    endRelay(); // the channel you came from
     // Twitch reports offline, but simulcasters often keep Kick going, so check Kick before settling into offline chat-only. doubles as the practical way to exercise failover on demand. lookup errors mean "couldn't check", not "not on Kick" (unofficial API), and fall through
     const kickSlug = kickSlugFor(channel); // alias-aware (see kick-aliases.js)
     let kickInfo = null;
@@ -2567,6 +2662,7 @@ async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", start
     session.playing = false;
     syncWatchBtn();
   }
+  endRelay();
 
   // starting playback always returns to the full-size player: if the mini player was floating (we
   // came from a page while something played), turn it off first so the new video doesn't open inside
@@ -2686,6 +2782,7 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
     session.playing = false;
     syncWatchBtn();
   }
+  endRelay();
 
   // starting playback always returns to the full-size player: if the mini player was floating (we
   // came from a page while something played), turn it off first so the new video doesn't open inside
@@ -2761,6 +2858,7 @@ async function watchKickChannel(channel) {
     session.playing = false;
     syncWatchBtn();
   }
+  endRelay();
 
   // starting playback always returns to the full-size player: if the mini player was floating (we
   // came from a page while something played), turn it off first so the new video doesn't open inside
@@ -2947,6 +3045,15 @@ configureWelcome({
   depsChanged: () => checkStreamDeps(),
 });
 
+// Settings > App > Tabs & header: the tabs that slide out and the menu under your profile picture
+if (!isAndroid) initCompactHeader({
+  account: () => (isKick()
+    ? { kick: true, login: kickLogin, name: kickLogin, canLogIn: kickOAuthConfigured, logIn: () => kickLoginBtn.click(), signOut: () => kickUserMenuSignout.click() }
+    : { kick: false, login: auth.login, name: auth.login ? loginBtn.title || auth.login : null, canLogIn: true, logIn: () => loginBtn.click(), signOut: () => document.getElementById("user-menu-signout")?.click() }),
+  openSettings: () => openSettingsPanel(),
+  openChannel: ({ kick, login }) => { channelInput.value = login; if (kick) watchKickChannel(login); else watchChannel(login); },
+});
+
 function setKickLoggedInUi(login) {
   kickLogin = login || null;
   const loggedIn = Boolean(kickLogin);
@@ -3114,10 +3221,7 @@ function stopPlayback({ returnToPage = true, goHome = false } = {}) {
   session.liveDvrM3u8Cache = null;
   chat.disconnect();
   playbackControls.stop();
-  // playbackControls.stop() only tears down the FRONTEND. the relay's streamlink survives a client disconnect by design, so without this it keeps downloading until the next start_stream reaps it. every other stop() site is followed by a start that reaps the old process; this is the one path that stops without starting, so it must say so
-  invoke("stop_stream").catch((err) =>
-    console.warn("[main] failed to stop relay:", err),
-  );
+  endRelay();
   session.playing = false;
   deactivateMiniPlayer();   // no stream to preview once stopped
   resetMiniPlayerDismissal();
@@ -3171,7 +3275,7 @@ document.addEventListener("mosaic:lurk", (e) => syncPreload(e.detail?.on ? 0 : 3
 // whenever the window is hidden to the tray so the app stays quiet and light while still receiving
 // whispers and live/category notifications (those run in the still-alive webview).
 {
-  const closeToTray = localStorage.getItem("closeToTray") !== "0"; // default on
+  const closeToTray = getSetting("closeToTray");
   invoke("set_close_to_tray", { enabled: closeToTray }).catch(() => {});
   listen("hidden-to-tray", () => {
     // nothing preloads while Mosaic sits in the tray; it starts again when the window comes back

@@ -150,12 +150,11 @@ fn parse_tags(tag_str: &str) -> HashMap<String, String> {
 // just never resolves while the status still says connected. confirmed as the cause of "live chat
 // occasionally just stops." so now:
 //   - any disconnect (close, error, RECONNECT, or silence timeout) tears down the socket and reconnects
-//     with exponential backoff (1s doubling to a 30s cap, reset after any connection surviving 60s, so
+//     with exponential backoff (1s doubling to a 30s cap, 15s while Twitch can't be reached, reset after any connection surviving 60s, so
 //     a flapping network doesn't hammer Twitch while a one-off blip recovers in a second).
-//   - a keepalive PINGs Twitch every 60s and treats 3 minutes with no inbound frames of ANY kind as
-//     dead, that bound converts the silent half-open case into an ordinary reconnect. (Twitch's own
-//     PINGs arrive ~every 5 min; ours provoke PONG traffic well inside the timeout on a healthy
-//     connection, so 3 quiet minutes really means dead.)
+//   - after 15 quiet seconds it PINGs Twitch, and 35s with no inbound frames of ANY kind counts as dead (http.rs,
+//     Quiet), which turns the silent half-open case into an ordinary reconnect. on a healthy connection Twitch
+//     answers right away. (it used to wait 3 minutes: after an internet drop the stream was back long before chat)
 //   - stop_rx still ends everything immediately, including mid-backoff.
 //
 // reconnects re-run the full handshake and JOIN; room_id_sent resets so the frontend re-receives
@@ -171,9 +170,31 @@ pub struct ChatEmitter {
     app: AppHandle,
     token: u64,
     channel: String,
+    waiting: std::sync::Mutex<Waiting>,
 }
 
+// chat lines on their way to the page. in a busy chat each one used to be its own event and its own redraw, 50 or
+// more a second; they now go together, at most every CHAT_BATCH. a line in a quiet chat still goes at once
+#[derive(Default)]
+struct Waiting { lines: Vec<serde_json::Value>, sent: Option<std::time::Instant> }
+const CHAT_BATCH: std::time::Duration = std::time::Duration::from_millis(80);
+
 impl ChatEmitter {
+    // when the waiting lines are due (None: nothing waits)
+    fn due(&self) -> Option<std::time::Instant> {
+        let w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        if w.lines.is_empty() { return None; }
+        Some(w.sent.map_or_else(std::time::Instant::now, |t| t + CHAT_BATCH))
+    }
+    fn flush(&self) {
+        let lines = {
+            let mut w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+            if w.lines.is_empty() { return; }
+            w.sent = Some(std::time::Instant::now());
+            std::mem::take(&mut w.lines)
+        };
+        if crate::chat_commands::is_current_chat(self.token) { let _ = self.app.emit("chat-messages", lines); }
+    }
     pub fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
         if !crate::chat_commands::is_current_chat(self.token) {
             return Ok(());
@@ -182,6 +203,13 @@ impl ChatEmitter {
         if let Some(obj) = value.as_object_mut() {
             obj.insert("channel".into(), serde_json::Value::String(self.channel.clone()));
         }
+        if event == "chat-message" {
+            self.waiting.lock().unwrap_or_else(|e| e.into_inner()).lines.push(value);
+            if self.due().is_some_and(|t| t <= std::time::Instant::now()) { self.flush(); }
+            return Ok(());
+        }
+        // in order: a deleted message has to be there before it's removed
+        self.flush();
         self.app.emit(event, value)
     }
 }
@@ -201,7 +229,7 @@ pub async fn run_chat_client(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
         .collect();
-    let app = ChatEmitter { app, token, channel: channel_lower.clone() };
+    let app = ChatEmitter { app, token, channel: channel_lower.clone(), waiting: Default::default() };
     let emit_status = |status: &str| {
         let _ = app.emit("chat-status", ChatStatusEvent { status: status.into() });
     };
@@ -211,9 +239,9 @@ pub async fn run_chat_client(
 
     let mut backoff_secs: u64 = 1;
     let mut first_attempt = true;
+    let mut told_failed = false;
 
-    // failed connection attempts in a row. only the third gets a line in chat: a phone dropping off the network
-    // for a moment (switching networks, the screen turning off) used to fill chat with a line per retry
+    // failed connection attempts in a row
     let mut failed_attempts: u32 = 0;
 
     // macro-free helper for "wait out the backoff unless stop fires first", used from two places below. returns
@@ -237,21 +265,23 @@ pub async fn run_chat_client(
             emit_status("reconnecting");
         }
 
-        let (ws_stream, _) = match tokio_tungstenite::connect_async(TWITCH_IRC_WS).await {
-            Ok(pair) => pair,
+        let ws_stream = match crate::http::ws_connect(TWITCH_IRC_WS).await {
+            Ok(ws) => ws,
             Err(e) => {
                 emit_status("reconnecting");
+                // said once: during an outage this comes round every few seconds
+                // (a first connection says so at once, a lost one after a few tries: a phone changing networks is
+                // usually back by then)
                 failed_attempts += 1;
-                if first_attempt && failed_attempts == 1 {
-                    emit_system(format!("Couldn't connect to Twitch chat ({e}). Trying again..."));
-                } else if failed_attempts == 3 {
-                    emit_system("Still can't reach Twitch chat. Is the internet connection down? Mosaic keeps trying.".into());
+                if !told_failed && (first_attempt || failed_attempts >= 3) {
+                    told_failed = true;
+                    emit_system(format!("Can't reach Twitch chat ({e}). It reconnects by itself."));
                 }
                 if backoff_or_stop(&mut stop_rx, backoff_secs).await {
                     emit_status("disconnected");
                     return;
                 }
-                backoff_secs = (backoff_secs * 2).min(30);
+                backoff_secs = (backoff_secs * 2).min(15);
                 first_attempt = false;
                 continue 'outer;
             }
@@ -304,30 +334,41 @@ pub async fn run_chat_client(
         failed_attempts = 0;
 
         let connected_at = std::time::Instant::now();
-        let mut last_inbound = std::time::Instant::now();
-        let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(60));
-        // a tokio interval's first tick fires immediately, skip it so the first keepalive PING goes out at t+60s, not t+0
-        keepalive.tick().await;
+        told_failed = false;
+        let mut quiet = crate::http::Quiet::new(15, 35);
+        let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(5));
 
         let mut room_id_sent = false;
 
         // inner connection loop. breaks with a human-readable reason when the connection should be re-established; returns outright when stop_rx fires
         let disconnect_reason: String = loop {
+            let due = app.due();
             tokio::select! {
+                _ = async {
+                    match due { Some(t) => tokio::time::sleep_until(t.into()).await, None => std::future::pending().await }
+                } => app.flush(),
                 _ = &mut stop_rx => {
                     let _ = write.send(Message::Close(None)).await;
                     emit_status("disconnected");
                     return;
                 }
                 _ = keepalive.tick() => {
-                    if last_inbound.elapsed() > std::time::Duration::from_secs(180) {
-                        // see the doc comment: the half-open TCP case, no frames of any kind in 3 minutes on a connection that should carry Twitch PINGs every ~5 min and our PING every 60s
-                        break "went silent (no data for 3 minutes)".to_string();
+                    match quiet.now() {
+                        crate::http::QuietNow::Fine => {}
+                        // the half-open TCP case, see the doc comment
+                        crate::http::QuietNow::Dead => break "lost its connection".to_string(),
+                        // a send error here is itself a dead-connection signal
+                        crate::http::QuietNow::Ask => if write.send(Message::Text("PING :keepalive".to_string())).await.is_err() {
+                            break "lost its connection".to_string();
+                        }
                     }
-                    // provoke a PONG so a healthy-but-quiet channel keeps last_inbound fresh. a send error here is itself a dead-connection signal
+                }
+                // the app is back on screen, or the phone back online: is this connection still there?
+                _ = wake().notified() => {
                     if write.send(Message::Text("PING :keepalive".to_string())).await.is_err() {
-                        break "keepalive send failed".to_string();
+                        break "lost its connection".to_string();
                     }
+                    quiet.answer_soon();
                 }
                 outgoing = outgoing_rx.recv() => {
                     match outgoing {
@@ -354,7 +395,7 @@ pub async fn run_chat_client(
                 msg = read.next() => {
                     match msg {
                         Some(Ok(Message::Text(text))) => {
-                            last_inbound = std::time::Instant::now();
+                            quiet.heard();
                             let mut reconnect_requested = false;
                             for line in text.split("\r\n").filter(|l| !l.is_empty()) {
                                 // Twitch sends RECONNECT before restarting an IRC edge server; the connection is about to die whether we cooperate or not, so treat it as an immediate (no-backoff-growth) rebuild
@@ -383,7 +424,7 @@ pub async fn run_chat_client(
                         }
                         Some(Ok(_)) => {
                             // Ping/Pong/Binary, tungstenite handles protocol replies itself; all that matters here is that the connection demonstrably isn't dead
-                            last_inbound = std::time::Instant::now();
+                            quiet.heard();
                         }
                     }
                 }

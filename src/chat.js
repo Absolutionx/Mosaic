@@ -21,7 +21,7 @@ import { chatLinkPreviewMixin } from "./chat/chat-link-preview.js";
 import { chatAutocompleteMixin } from "./chat/chat-autocomplete.js";
 import { countOwnMessage, noteOwnChatState } from "./channel-you.js";
 import { chatEventsMixin } from "./chat/chat-events.js";
-import { looksLikeUrl, USER_CARD_HISTORY_LIMIT } from "./chat/shared.js";
+import { listenChatLines, looksLikeUrl, USER_CARD_HISTORY_LIMIT } from "./chat/shared.js";
 import { chatClock, fmtNum } from "./format.js";
 // most recently active chatters whose user-card history + message count are kept per channel
 const CHATTER_HISTORY_CAP = 3000;
@@ -1098,7 +1098,7 @@ export class TwitchChat {
 
   async setupListeners() {
     this.unlisteners.push(
-      await listen("chat-message", (event) => {
+      await listenChatLines((event) => {
         if (!this._isForThisChannel(event.payload)) return;
         const { username, color, message, badges, bits, custom_reward_id,
                 reply_parent_user, reply_parent_body, msg_id, user_id, is_action,
@@ -1406,7 +1406,10 @@ export class TwitchChat {
     this._userBadges = this._userBadges || new Map();
     listen("seventv-cosmetic", (e) => {
       const p = e.payload || {};
-      if (!p.twitch_id) return;
+      // MultiView's chat, once made, stays around: nothing to keep while it isn't showing one
+      if (!p.twitch_id || !this.unlisteners.length) return;
+      // someone from hours ago: 7TV sends theirs again when they're back
+      for (const m of [this._userPaints, this._userBadges]) if (m.size > 20000) m.delete(m.keys().next().value);
       if (p.kind === "PAINT") {
         if (p.action === "delete") this._userPaints.delete(p.twitch_id);
         else if (p.ref_id) this._userPaints.set(p.twitch_id, p.ref_id);

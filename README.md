@@ -20,8 +20,13 @@ memory, with no ads SDK and no browser chrome.
 
 - **Twitch and Kick in one app.** A toggle in the header switches the entire app between the two platforms, so the home feed,
   browse, search, sidebar, and the watch box all follow (Twitch is the default; Kick mode turns the accent green).
-- **Ad-stripped playback** on Twitch via streamlink, with the stream played
-  through a native pipeline rather than the web player.
+- **Built-in stream loader** for Twitch: streams, VODs, clips and downloads play
+  without extra programs, usually starting in under a second. It leaves ads out
+  where it can. Streamlink and FFmpeg can be used instead (Settings › Player), and
+  serve as a backup when they're installed.
+- **Starts again by itself.** When your internet drops, the stream and chat come
+  back once you're online.
+- **Save the last 2 minutes** of a live Twitch stream to an MP4 on your PC (`Alt+S`).
 - **Quality selection with adaptive auto mode**, steps quality down on
   sustained buffering and back up when the network recovers.
 - **Low-latency mode** and **catch-up to live** for Twitch live.
@@ -60,7 +65,7 @@ memory, with no ads SDK and no browser chrome.
 - **Audio normalization** (optional) that evens out loud and quiet moments, in
   three strengths.
 - **Stats for nerds** from the player's right-click menu: resolution, frame rate,
-  codecs, bitrate, buffer, latency and dropped frames.
+  codecs, bitrate, buffer, latency, dropped frames and how the stream is loaded.
 - **Raid banner.** When the channel you're watching raids out, follow
   automatically after a countdown, get asked, or ignore it.
 - **Theater mode, header/chat collapse, fullscreen, and keyboard shortcuts**
@@ -139,12 +144,14 @@ in-app the first time you use them).
 
 ### Quality of life
 
-- **In-app auto-update** on Windows, a compact **Update** button appears in the
+- **In-app auto-update**, a compact **Update** button appears in the
   header when a new version is available, one click to download and install.
-- **Dependency bootstrap**, an in-app banner can install streamlink/ffmpeg for
-  you on Windows.
-- **Settings panel** (`Ctrl+,`), every option in one searchable place, with
-  backup and restore of settings and local data.
+- **Optional tools**, the welcome tour can install streamlink and ffmpeg for you
+  on Windows, as a backup for the built-in loader.
+- **A header you can tidy**: tabs you don't use can slide out of the way, and some
+  buttons can move into a menu under your profile picture.
+- **Settings panel** (`Ctrl+,`), every option in one searchable place, grouped
+  under headings, with backup and restore of settings and local data.
 - **You and this channel**, the Subscribe button on a Twitch channel opens a
   read-only panel: your subscription (months, tier, Prime or gift, renewal or end
   date), how long you've followed, the messages you've sent from Mosaic, your
@@ -188,6 +195,7 @@ in-app the first time you use them).
 | `M` | Mute |
 | `B` | Bookmark the current moment (VODs) |
 | `Alt+X` | Create a clip (live) |
+| `Alt+S` | Save the last 2 minutes (live Twitch) |
 | `Ctrl+K` | Command palette |
 | `Ctrl+,` | Settings |
 | `?` | Keyboard shortcuts (this list, in the app) |
@@ -214,18 +222,17 @@ The easiest way to get the app is a prebuilt installer from the
   the first time: try to open it once, then go to System Settings → Privacy &
   Security and click **Open Anyway**. After that it opens normally.
 
-The Linux and macOS versions don't update themselves: to update, download the new
-file from the [Releases](../../releases) page. Not every release has one.
+From 1.18.0 on, the Linux `.deb` and macOS versions update themselves too. If you
+have an older one, download 1.18.0 by hand once.
 
-On Windows and macOS you also need streamlink and ffmpeg installed (see
-[Runtime requirements](#runtime-requirements)).
+### Optional: Streamlink and FFmpeg
 
-### Runtime requirements
+Mosaic plays and downloads by itself, so nothing else has to be installed. If
+Streamlink and FFmpeg are there, it uses them when its own loader can't play
+something, or all the time if you turn off **Built-in stream loader** in
+Settings › Player.
 
-The app shells out to two tools to play video. Install both before use:
-
-- **Windows:** the app can bootstrap these for you via the in-app dependency
-  banner, or install them manually.
+- **Windows:** the welcome tour can install them for you, or install them manually.
 - **macOS:** `brew install streamlink ffmpeg`
 - **Linux:** the `.deb` installs them. If you build Mosaic yourself, install
   `streamlink` and `ffmpeg` from your distro's package manager.
@@ -238,17 +245,19 @@ looks for streamlink/ffmpeg in the usual Homebrew locations (`/opt/homebrew/bin`
 
 Playback takes a different path per platform, for good reasons:
 
-- **Windows** pulls the stream with streamlink, relays the raw bytes over a local
+- **Twitch on all platforms** is loaded by Mosaic itself (`native_live.rs`), by the
+  same rules as streamlink. When an ad starts, it looks for a connection to the
+  same stream without one and goes on there. If none turns up, the ad is left out
+  and the stream pauses until it's over.
+- **Windows** repackages the live stream (`ts_remux.rs`), relays it over a local
   HTTP server, and feeds them to a `<video>` element via the
   [Media Source Extensions](https://developer.mozilla.org/en-US/docs/Web/API/Media_Source_Extensions_API)
-  API. This keeps streamlink in the loop to actively strip mid-stream ads.
-- **macOS** resolves an ad-free HLS playlist URL with streamlink, routes it
+  API.
+- **macOS** resolves the live playlist's address and routes it
   through a local CORS proxy, and lets WebKit play it as **native HLS**. This is
   because WebKit's Media Source Extensions implementation is unreliable for this
   use case, whereas native HLS is hardware-accelerated and robust. (A tradeoff:
-  streamlink isn't kept in-loop to splice dynamically-stitched mid-stream ads on
-  this path, so some may occasionally leak where the Windows path would catch
-  them.)
+  ads in the middle of a stream aren't taken out on this path, so some may show.)
 - **VODs** on all platforms, and **Kick** on Windows, play through hls.js /
   native HLS. (Kick on macOS is untested, see the platform note below.)
 
@@ -284,8 +293,8 @@ should use a prebuilt installer from [Releases](../../releases).
 - Platform build tools: **Windows**, Microsoft C++ Build Tools + WebView2
   runtime; **macOS**, Xcode Command Line Tools; **Linux**, `webkit2gtk`,
   `libssl`, `librsvg2`, and friends.
-- [streamlink](https://streamlink.github.io/install.html) and `ffmpeg`
-  (runtime dependencies, see above)
+- Optional: [streamlink](https://streamlink.github.io/install.html) and `ffmpeg`
+  (the backup described above)
 
 The bootstrap scripts (`build-unix.sh`, `build-windows.ps1`) install all of the
 above for you and then build. Run `build-windows.ps1` from an elevated
@@ -318,16 +327,15 @@ under `src-tauri/target/release/bundle/` (e.g. `nsis/Mosaic_<version>_x64-setup.
 
 ### Releases and auto-updates (maintainers)
 
-Releases are built and published by GitHub Actions. Notable changes per version
-are listed in [CHANGELOG.md](./CHANGELOG.md).
+Releases are built and published by GitHub Actions. What changed in each version
+is in [src/changelog.js](./src/changelog.js), which the What's new window shows.
 
-- Pushing a `v*` tag (or publishing a release with that tag) triggers the Windows
-  workflow, which builds and signs the installer and attaches it, plus the
-  `latest.json` the auto-updater checks, to the release.
-- The Linux and macOS files are built by `release-linux-mac.yml`, which attaches
-  them to the release for the version in `tauri.conf.json`.
+- Pushing a `v*` tag triggers the Release workflow. It builds Windows, Linux and
+  macOS together, waits for approval, then signs the files and publishes them with
+  the `latest.json` the auto-updater checks. If Linux or macOS fails to build,
+  Windows still goes out.
 
-The Windows auto-updater requires a signing keypair; setup is documented in
+The auto-updater requires a signing keypair; setup is documented in
 [UPDATER_SETUP.md](./UPDATER_SETUP.md). The app checks the latest release's
 `latest.json` on startup and offers the update in-app.
 
@@ -409,7 +417,7 @@ src/                    Frontend (vanilla JS, no framework)
   track-id.js           Song ID capture + result UI
   pin-auth.js           Twitch device-login modal (points/drops/pins)
   deps-banner.js        streamlink/ffmpeg bootstrap banner
-  update-banner.js      In-app auto-updater button (Windows)
+  update-banner.js      In-app auto-updater button
   tooltips.js           Themed tooltips
   format.js             Small display-formatting helpers
   emoji-data.js         Emoji list for the emote picker
@@ -426,10 +434,13 @@ src-tauri/src/          Backend (Rust)
   drop_prefs.rs         Hidden drop campaigns (local)
   user_notes.rs         Per-user moderator notes (local)
   track_id.rs, song_id/ Song identification (native fingerprinter)
-  stream_relay.rs       Spawns streamlink/ffmpeg, relays bytes over HTTP
-                          (Windows), resolves ad-free m3u8 URLs (macOS),
+  native_live.rs        The built-in Twitch loader (no streamlink needed)
+  ts_remux.rs           Repackages live video for the player (no ffmpeg needed)
+  vod_file.rs, mp4_file.rs  Downloads and saved clips of a stream, as MP4
+  stream_relay.rs       Relays the live stream over HTTP
+                          (Windows), runs streamlink/ffmpeg when they're used, resolves ad-free m3u8 URLs (macOS),
                           and proxies HLS for CORS
-  downloads.rs          VOD downloads (ffmpeg, progress, cancel)
+  downloads.rs          VOD downloads (progress, cancel)
   chat.rs               Twitch IRC WebSocket connection
   chat_commands.rs      Chat-backed commands (send, mod actions, chatters)
   whispers.rs           Whisper sending + local history

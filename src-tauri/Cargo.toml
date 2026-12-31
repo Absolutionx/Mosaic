@@ -1,6 +1,6 @@
 [package]
 name = "mosaic"
-version = "1.17.0"
+version = "1.18.0"
 description = "Mosaic - native Twitch/Kick player PoC"
 edition = "2021"
 
@@ -66,9 +66,8 @@ tauri-plugin-opener = "2"
 # isPermissionGranted()/requestPermission()/sendNotification() come from
 # the matching @tauri-apps/plugin-notification npm package.
 tauri-plugin-notification = "2"
-# Needed by the updater flow: process = relaunch() after install; os =
-# platform() so the frontend only runs the update check on Windows. Both
-# are cross-platform crates; registered unconditionally (cheap, harmless).
+# process = relaunch() after an update; os = platform(), for what differs
+# between systems in the frontend.
 tauri-plugin-process = "2"
 tauri-plugin-os = "2"
 
@@ -112,6 +111,10 @@ strip = true
 # macOS: login tokens in the Keychain (secret_store.rs), as Credential Manager on Windows
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
+
+# Linux: sets how text is drawn (main.rs). the version Tauri itself uses
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }

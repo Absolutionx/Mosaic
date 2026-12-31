@@ -134,6 +134,7 @@ permissions = [
   "allow-heartbeat-replay",
   "allow-get-streak-rescue",
   "allow-start-vod-download",
+  "allow-save-recent",
   "allow-cancel-vod-download",
   "allow-reveal-download",
   "allow-launched-at-startup",

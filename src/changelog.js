@@ -5,6 +5,15 @@
 export const CHANGELOG = [
   // Android's own entries: what a phone has of the desktop's versions
   {
+    version: "1.18.0",
+    items: [
+      { kind: "improved", title: "Easier Settings", desc: "Settings are grouped under headings, with shorter descriptions and an arrow to put a setting back to its default." },
+      { kind: "improved", title: "Lighter all around", desc: "Busy chats, Browse and VODs use less of your phone." },
+      { kind: "fixed", title: "Internet drops", desc: "Streams and chat start again by themselves once you're back online." },
+      { kind: "fixed", title: "Rewinding a live stream", desc: "Going back a little no longer starts it from the beginning." },
+    ],
+  },
+  {
     version: "1.17.0",
     items: [
       { kind: "new", title: "Categories you follow", desc: "Top has a Followed tab with the categories you follow on Twitch. You can turn it off in Settings." },

@@ -38,7 +38,7 @@ const read = (k) => { try { return localStorage.getItem(k); } catch { return nul
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 // at startup: show the window if this is an update with something to say. returns true when it showed
-// onClose: runs when that window is closed
+// onClose: runs when that window is closed, or right away after an update with the window turned off
 export async function maybeShowWhatsNew({ version, onClose } = {}) {
   let current = version;
   if (!current) { try { current = await getVersion(); } catch { return false; } }
@@ -47,7 +47,7 @@ export async function maybeShowWhatsNew({ version, onClose } = {}) {
   const before = seen || (read("mosaicSettings") ? "0.0.0" : null);
   write(SEEN_KEY, current); // marked now, so a crash or a quick restart doesn't show it twice
   if (!before || compareVersions(current, before) <= 0) return false;
-  if (!getSetting("showWhatsNew")) return false;
+  if (!getSetting("showWhatsNew")) { onClose?.(); return false; } // nothing to close: what follows it comes now
   const fresh = unseenEntries(before, current, await loadChangelog());
   if (!fresh.length) return false;
   openWhatsNew({ select: fresh[0].version, fresh: new Set(fresh.map((e) => e.version)), current, onClose });

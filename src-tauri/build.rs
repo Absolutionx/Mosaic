@@ -134,6 +134,7 @@ const APP_COMMANDS: &[&str] = &[
     "heartbeat_replay",
     "get_streak_rescue",
     "start_vod_download",
+    "save_recent",
     "cancel_vod_download",
     "reveal_download",
     "launched_at_startup",

@@ -180,6 +180,7 @@ export function updateBackToStreamBtn() {
     name.className = "back-to-stream-name";
     name.textContent = getCurrentChannel() || "";
     backToStreamLabel.replaceChildren(pre, " ", name);
+    backToStreamBtn.title = `Back to ${name.textContent || "the stream"}`; // in a narrow window only the icon shows
   }
 }
 

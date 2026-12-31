@@ -44,8 +44,15 @@ const KICK_FEED_COMMANDS = {
 };
 
 export function feedInvoke(command, args) {
-  if (current === "kick" && KICK_FEED_COMMANDS[command]) {
-    return invoke(KICK_FEED_COMMANDS[command], args ?? {});
+  if (current === "kick" && KICK_FEED_COMMANDS[command]) command = KICK_FEED_COMMANDS[command];
+  if (!command.endsWith("top_live_streams")) return invoke(command, args ?? {});
+  // Home and the sidebar ask for this at the same moment (at startup, and each minute): one request for both
+  if (!topLive.has(command)) {
+    const p = invoke(command, args ?? {});
+    topLive.set(command, p);
+    const done = () => topLive.delete(command);
+    p.then(done, done);
   }
-  return invoke(command, args ?? {});
+  return topLive.get(command);
 }
+const topLive = new Map(); // command -> the request still on its way

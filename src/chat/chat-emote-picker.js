@@ -124,6 +124,9 @@ export const chatEmotePickerMixin = {
   _closeEmotePicker() {
     this._emotePickerMenu?.classList.remove("open");
     this.emoteBtn?.classList.remove("open");
+    // opening builds it anew anyway: don't hold thousands of emotes meanwhile
+    this._emotePickerTabsRO?.disconnect();
+    this._emotePickerMenu?.replaceChildren();
   },
 
   _repositionEmotePicker() {

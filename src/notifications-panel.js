@@ -240,7 +240,7 @@ function applySummary(r) {
 
 // the background check: the count on the bell (and the first page, so opening the panel is instant)
 async function poll() {
-  if (!btn || !getSetting("notificationsButton") || panel) return;
+  if (!btn || !getSetting("notificationsButton") || panel || document.hidden) return; // back in view: see below
   lastPoll = Date.now();
   let r;
   try { r = await invoke("get_onsite_notifications", { displayType: "VIEWER", first: PAGE }); } catch (e) { console.warn("[notifications]", e); return; }

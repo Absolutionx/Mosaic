@@ -152,7 +152,8 @@ function onOutside(e) {
 
 function place() {
   if (!panel || !btn) return;
-  const r = btn.getBoundingClientRect();
+  // the crown is hidden in the compact header (header-compact.js): the panel opens under the profile picture instead
+  const r = (btn.offsetWidth ? btn : [...document.querySelectorAll("#login-btn, #kick-login-btn")].find((b) => b.offsetWidth) || btn).getBoundingClientRect();
   const w = Math.min(380, window.innerWidth - 16);
   panel.style.width = `${w}px`;
   panel.style.top = `${Math.round(r.bottom + 8)}px`;

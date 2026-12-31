@@ -112,7 +112,11 @@ function openCard() {
   title.append(el("span", "sl-update-card-versions", current.installed ? `${v(current.installed)} → ${v(current.available)}` : v(current.available)));
   const text = el("p", "sl-update-card-text",
     "Streamlink is what blocks Twitch ads, so keeping it current keeps them away. " +
-    (current.can_update
+    (current.scope === "mosaic-linux"
+      ? (current.can_update
+        ? "Mosaic installs its own copy from PyPI and restarts the stream. Your system packages stay unchanged."
+        : "Install Python 3.10 or newer with venv support. On Ubuntu, run sudo apt install python3-venv and restart Mosaic.")
+      : current.can_update
       ? "Mosaic downloads the official installer, checks it and installs it" +
         (current.scope === "machine" ? " (Windows will ask for permission)." : ".") +
         " A stream that's playing restarts when it's done."

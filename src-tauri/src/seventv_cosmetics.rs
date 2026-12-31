@@ -72,13 +72,12 @@ impl SevenTvCosmetics {
         channel_twitch_id: &str,
         seventv_user_id: Option<&str>,
     ) -> Result<(), String> {
-        let (ws, _) = tokio_tungstenite::connect_async(EVENTAPI_URL)
-            .await
-            .map_err(|e| e.to_string())?;
+        let ws = crate::http::ws_connect(EVENTAPI_URL).await?;
         let (mut write, mut read) = ws.split();
 
         loop {
-            match read.next().await {
+            // 7TV sends a heartbeat every half a minute or so: this long without one, the connection is gone
+            match tokio::time::timeout(Duration::from_secs(100), read.next()).await.map_err(|_| "went silent")? {
                 Some(Ok(Message::Text(text))) => {
                     let v: serde_json::Value = match serde_json::from_str(&text) {
                         Ok(v) => v,

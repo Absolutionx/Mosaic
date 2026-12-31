@@ -37,11 +37,15 @@ pub async fn run(
     mut stop_rx: tokio::sync::oneshot::Receiver<()>,
 ) {
     'reconnect: loop {
-        let ws = match tokio_tungstenite::connect_async(EVENTAPI_WS).await {
-            Ok((ws, _)) => ws,
+        let ws = match crate::http::ws_connect(EVENTAPI_WS).await {
+            Ok(ws) => ws,
             Err(e) => {
                 eprintln!("[seventv-events] connect failed: {e}");
-                return;
+                // no internet right now, or 7TV is down: again in a while (it used to stop here for good)
+                tokio::select! {
+                    _ = &mut stop_rx => return,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(20)) => continue 'reconnect,
+                }
             }
         };
 

@@ -93,9 +93,7 @@ impl PubSubService {
         user_id: &str,
         token: &str,
     ) -> Result<(), String> {
-        let (ws, _) = tokio_tungstenite::connect_async(PUBSUB_URL)
-            .await
-            .map_err(|e| e.to_string())?;
+        let ws = crate::http::ws_connect(PUBSUB_URL).await?;
         let (mut write, mut read) = ws.split();
 
         let topics = vec![
@@ -124,17 +122,23 @@ impl PubSubService {
         });
         let _ = write.send(Message::Text(listen_self_mod.to_string())).await;
 
-        // PubSub wants a PING within every 5 min; we send every 4
-        let mut ping = tokio::time::interval(Duration::from_secs(240));
-        ping.tick().await; // consume the immediate tick
+        // PubSub wants a PING within every 5 min. ours go out after a quiet minute, and also tell a dead connection
+        let mut quiet = crate::http::Quiet::new(60, 90);
+        let mut pinged = std::time::Instant::now();
+        let mut ping = tokio::time::interval(Duration::from_secs(15));
         loop {
             tokio::select! {
                 _ = ping.tick() => {
+                    let now = quiet.now();
+                    if now == crate::http::QuietNow::Dead { return Err("went silent".into()); }
+                    if now == crate::http::QuietNow::Fine && pinged.elapsed() < Duration::from_secs(240) { continue; }
+                    pinged = std::time::Instant::now();
                     if write.send(Message::Text(json!({ "type": "PING" }).to_string())).await.is_err() {
                         return Ok(());
                     }
                 }
                 msg = read.next() => {
+                    quiet.heard();
                     match msg {
                         Some(Ok(Message::Text(text))) => {
                             if Self::handle(app, &text) {

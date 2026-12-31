@@ -1,5 +1,5 @@
-// Welcome: the first start after installing Mosaic. A short logo reveal, then four setup cards (get streams
-// playing, sign in, pick a look, a few choices), and then the tour's menu (tour.js). Skip leaves at any point,
+// Welcome: the first start after installing Mosaic. A short logo reveal, then four setup cards (sign in, pick
+// a look, a few choices, and Streamlink and FFmpeg as an optional backup), and then the tour's menu (tour.js). Skip leaves at any point,
 // Esc too.
 //
 // Shown once, to new installs only: nothing saved yet (no settings, no lastSeenVersion from What's new).
@@ -7,6 +7,7 @@
 // Everything it changes is a normal setting or the usual sign-in, so skipping part way leaves nothing half done.
 
 import { invoke } from "@tauri-apps/api/core";
+import { installHint } from "./stream-tools.js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSetting, setSetting } from "./settings.js";
@@ -163,8 +164,9 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
   const deck = el("div", "welcome-deck");
   stage.append(head, deck);
 
-  // with the built-in loader there's nothing to install first
-  const steps = [...(getSetting("builtinLoader") ? [] : [streamsStep]), signInStep, lookStep, choicesStep];
+  // with the built-in loader nothing has to be installed: the tools are offered at the end, as a backup
+  const builtin = !!getSetting("builtinLoader");
+  const steps = builtin ? [signInStep, lookStep, choicesStep, streamsStep] : [streamsStep, signInStep, lookStep, choicesStep];
   const stepName = () => `Step ${index + 1} of ${steps.length}`;
   let index = 0;
   let card = null;
@@ -201,14 +203,24 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     cardEl.append(foot);
     return p;
   };
-  const next = () => show(index + 1, 1);
+  const next = () => {
+    if (index < steps.length - 1) { show(index + 1, 1); return; }
+    finish();
+    setTimeout(() => openTourMenu({ fresh: true }), still ? 0 : 420);
+  };
+  const nextText = () => (index < steps.length - 1 ? "Continue" : "Finish");
   const heading = (cardEl, eyebrow, title, text) => {
     cardEl.append(el("div", "welcome-eyebrow", eyebrow), el("h2", "welcome-title", title), el("p", "welcome-text", text));
   };
 
-  // 1) Streamlink and FFmpeg: what plays streams (and keeps the ads out). install them here if they're missing
+  // Streamlink and FFmpeg: with the built-in loader off, what plays streams (and keeps the ads out). with it on, an
+  // optional backup. install them here if they're missing
   async function streamsStep(c) {
-    heading(c, stepName(), "Get streams playing",
+    const hint = installHint();
+    const allSet = builtin ? "Your backup is ready." : "You're ready to watch.";
+    if (builtin) heading(c, stepName(), "Add a backup",
+      "Optional. Mosaic plays streams by itself. If one ever won't play, it can use two free tools instead: Streamlink and FFmpeg.");
+    else heading(c, stepName(), "Get streams playing",
       "Mosaic plays streams through two free tools, Streamlink and FFmpeg. Streamlink is also what keeps the ads out.");
     const TOOLS = [["streamlink", "Streamlink"], ["ffmpeg", "FFmpeg"]];
     const box = el("div", "welcome-status");
@@ -254,7 +266,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
     const note = el("p", "welcome-note");
     c.append(note);
-    const primary = footer(c, "Continue", next, { back: false });
+    const primary = footer(c, nextText(), next);
     const install = button("welcome-secondary", "Install them");
     primary.before(install);
     install.style.display = "none";
@@ -270,24 +282,37 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
       } catch {
         ok = null;
         TOOLS.forEach(([k]) => setRow(k, "missing", "Not installed"));
-        note.textContent = "Couldn't check right now. Mosaic will offer to install them when you start a stream.";
+        note.textContent = hint || (builtin ? "Couldn't check right now. You can carry on without them." : "Couldn't check right now. Mosaic will offer to install them when you start a stream.");
         return null;
       }
     };
     const s = await check();
-    if (s && !ok) {
+    if (hint && !ok) {
+      note.textContent = hint;
+      install.style.display = "";
+      install.textContent = "Check again";
+    } else if (s && !ok) {
       install.style.display = "";
       note.textContent = "Installing uses winget and takes a minute or two. Windows may ask for permission.";
-      // Install is the main button here; carrying on without it is the quiet one
-      primary.textContent = "Skip for now";
-      primary.classList.add("welcome-quiet");
-      install.classList.add("welcome-primary-like");
+      // Install is the main button when streams need it; carrying on without it is the quiet one
+      if (!builtin) {
+        primary.textContent = "Skip for now";
+        primary.classList.add("welcome-quiet");
+        install.classList.add("welcome-primary-like");
+      }
     } else if (ok) {
-      note.textContent = "You're ready to watch.";
+      note.textContent = allSet;
     }
 
     install.addEventListener("click", async () => {
       const st = await check();
+      if (hint) {
+        if (ok) {
+          install.style.display = "none";
+          note.textContent = allSet;
+        }
+        return;
+      }
       const todo = TOOLS.filter(([k]) => !st?.[k]).map(([k]) => k);
       if (!todo.length) { install.style.display = "none"; return; }
       install.disabled = true;
@@ -415,12 +440,13 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
         const after = await check();
         if (after && after.streamlink && after.ffmpeg) {
           install.style.display = "none";
-          note.textContent = "Installed. You're ready to watch.";
-          primary.textContent = "Continue";
+          note.textContent = `Installed. ${allSet}`;
+          primary.textContent = nextText();
           primary.classList.remove("welcome-quiet");
         } else {
           install.textContent = "Try again";
-          note.textContent = "Not everything installed. You can try again, or carry on and install later from the banner at the top.";
+          note.textContent = builtin ? "Not everything installed. You can try again, or carry on without them."
+            : "Not everything installed. You can try again, or carry on and install later from the banner at the top.";
         }
         hooks.depsChanged?.();
       } catch (err) {
@@ -439,7 +465,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     });
   }
 
-  // 2) accounts: both optional. a sign-in opens the browser; the card notices when it finishes
+  // accounts: both optional. a sign-in opens the browser; the card notices when it finishes
   async function signInStep(c) {
     heading(c, stepName(), "Sign in",
       "Optional. Signing in brings your followed channels, chat and channel points. Watching works without it.");
@@ -483,7 +509,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     footer(c, "Continue", next);
   }
 
-  // 3) a theme, applied live: the app shows through the backdrop behind the card
+  // a theme, applied live: the app shows through the backdrop behind the card
   async function lookStep(c) {
     heading(c, stepName(), "Pick a look", "You can fine-tune every color later in Settings › Appearance.");
     const grid = el("div", "welcome-themes");
@@ -519,7 +545,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
     footer(c, "Continue", next);
   }
 
-  // 4) the few settings people change first, already on what most want. each applies as you click it
+  // the few settings people change first, already on what most want. each applies as you click it
   async function choicesStep(c) {
     heading(c, stepName(), "Set it up your way", "Everything here, and a lot more, is in Settings whenever you change your mind.");
     const CHOICES = [
@@ -554,7 +580,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
       list.append(row);
     }
     c.append(list);
-    footer(c, "Finish", () => { finish(); setTimeout(() => openTourMenu({ fresh: true }), still ? 0 : 420); });
+    footer(c, nextText(), next);
   }
 
   show(0, 1);

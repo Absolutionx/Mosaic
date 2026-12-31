@@ -3,9 +3,11 @@
 // the segments)
 
 import Hls from "hls.js";
+// hls.js unpacks video in this worker. without its address it quietly does that on the page's own thread
+import workerPath from "hls.js/dist/hls.worker.js?url";
 import { getSetting } from "./settings.js";
 
-export { Hls };
+export { Hls, workerPath };
 
 function liveRewindSeconds() {
   const v = Number(getSetting("liveRewindSecs"));
@@ -52,6 +54,7 @@ export function attachHlsVod(videoEl, m3u8Url, {
     // jump straight to startPosition instead of buffering from 0
     startPosition,
     enableWorker: true,
+    workerPath,
 
     // 30s back for smooth backward scrubs, 60s ahead for instant in-range seeks. smallPlayer
     // trims all of it (PiP doesn't scrub); liveEdge keeps as much back buffer as Kick's window allows

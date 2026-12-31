@@ -193,6 +193,28 @@ pub async fn start_vod_download(
     }))
 }
 
+// the last seconds of the live stream that's playing, as a file in Downloads. nothing was recorded for this: the
+// built-in loader remembers where its last pieces came from, and they're downloaded again
+#[tauri::command]
+pub async fn save_recent(
+    app: tauri::AppHandle,
+    state: State<'_, DownloadsState>,
+    channel: String,
+    seconds: f64,
+    audio_only: bool,
+    name: String,
+) -> Result<serde_json::Value, String> {
+    let pieces = crate::native_live::recent_pieces(&channel, seconds.clamp(5.0, 130.0));
+    let total: f64 = pieces.iter().map(|s| s.secs).sum();
+    let plan = crate::vod_file::prepare_recent(pieces).await?;
+    let dir = app.path().download_dir().or_else(|_| app.path().app_data_dir()).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = unique_path(&dir, &sanitize(&name), if audio_only { "m4a" } else { "mp4" })?;
+    let mut answer = save_natively(app, state, plan, path)?;
+    answer["total"] = total.into();
+    Ok(answer)
+}
+
 // the download without ffmpeg (vod_file.rs), reporting the same way
 fn save_natively(app: tauri::AppHandle, state: State<'_, DownloadsState>, plan: crate::vod_file::Plan, path: PathBuf) -> Result<serde_json::Value, String> {
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -205,7 +227,9 @@ fn save_natively(app: tauri::AppHandle, state: State<'_, DownloadsState>, plan: 
     });
     tokio::spawn(async move {
         let last = Mutex::new(None::<std::time::Instant>);
+        let saved = std::sync::atomic::AtomicU64::new(0);
         let progress = |seconds: f64| {
+            saved.store(seconds as u64, std::sync::atomic::Ordering::Relaxed);
             if let Ok(mut l) = last.lock() {
                 if l.is_some_and(|t| t.elapsed().as_millis() < 500) { return; }
                 *l = Some(std::time::Instant::now());
@@ -221,7 +245,7 @@ fn save_natively(app: tauri::AppHandle, state: State<'_, DownloadsState>, plan: 
         let done = match result {
             Some(Ok(())) => {
                 if let Ok(mut f) = downloads.files.lock() { f.push(path.clone()); }
-                serde_json::json!({ "id": id, "ok": true, "path": path.to_string_lossy() })
+                serde_json::json!({ "id": id, "ok": true, "path": path.to_string_lossy(), "seconds": saved.load(std::sync::atomic::Ordering::Relaxed) })
             }
             other => {
                 let _ = std::fs::remove_file(&path); // never leave a broken partial file behind

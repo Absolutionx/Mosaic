@@ -110,7 +110,7 @@ impl Default for AppFlags {
     fn default() -> Self {
         AppFlags {
             // default ON: minimize to tray (the requested default). the frontend can flip it off.
-            close_to_tray: std::sync::atomic::AtomicBool::new(true),
+            close_to_tray: std::sync::atomic::AtomicBool::new(!cfg!(target_os = "linux")),
             quitting: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -211,9 +211,10 @@ pub fn run() {
             .build(),
     );
 
-    // auto-updater: Windows only. macOS/Linux ship via the GitHub Actions .dmg and don't self-update,
-    // so the plugin isn't registered there, keeps the update-check path off platforms with no update endpoint
-    #[cfg(windows)]
+    // auto-updater (update-banner.js): the Windows installer, the .deb and the Mac app. a copy that came another way
+    // (built from source on Linux) has no entry in latest.json and is never offered one. Android has its own
+    // (phone-update.js)
+    #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
     builder
@@ -226,10 +227,19 @@ pub fn run() {
             // a pinned taskbar button can keep the previous version's icon after an update (icon_refresh.rs)
             icon_refresh::refresh_after_update(app.handle());
 
-            // which streamlink is installed decides whether it still needs --twitch-disable-ads (stream_relay.rs).
-            // Android has no streamlink: it plays Twitch through the quick playlist route instead
-            #[cfg(desktop)]
-            tauri::async_runtime::spawn(stream_relay::probe_streamlink_version());
+            // Linux: draw text the way Windows does. full hinting snaps letters to whole pixels and leaves uneven
+            // gaps; slight only sharpens them top to bottom. "rgb" is what Windows calls ClearType: without it the
+            // text is drawn in greys and looks softer. a screen set up as bgr or turned on its side keeps its order
+            #[cfg(target_os = "linux")]
+            if let Some(gtk) = gtk::Settings::default() {
+                use gtk::prelude::GtkSettingsExt;
+                gtk.set_gtk_xft_antialias(1);
+                gtk.set_gtk_xft_hinting(1);
+                gtk.set_gtk_xft_hintstyle(Some("hintslight"));
+                if !matches!(gtk.gtk_xft_rgba().as_deref(), Some("bgr" | "vrgb" | "vbgr")) {
+                    gtk.set_gtk_xft_rgba(Some("rgb"));
+                }
+            }
 
             // maximize the still-hidden main window before its first paint, so the webview paints at final size
             // and there's no resize when the frontend reveals it. the window is created hidden (visible:false)
@@ -415,6 +425,7 @@ pub fn run() {
             watch_heartbeat::heartbeat_replay,
             helix::get_streak_rescue,
             downloads::start_vod_download,
+            downloads::save_recent,
             downloads::cancel_vod_download,
             downloads::reveal_download,
             app_extras::launched_at_startup,

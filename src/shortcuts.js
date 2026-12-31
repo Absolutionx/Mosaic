@@ -15,6 +15,7 @@ const GROUPS = [
     [["M"], "Mute or unmute"],
     [["B"], "Bookmark this moment (VODs)"],
     [["Alt", "X"], "Clip the stream", true],
+    [["Alt", "S"], "Save the last 2 minutes to your PC", true],
   ]],
   ["View", [
     [["F"], "Player fullscreen"],

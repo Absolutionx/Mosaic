@@ -153,6 +153,8 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
     // death sentence (playback may recover); it lets a listener ask Helix whether the broadcast
     // ended instead of waiting out a guess. once per silent spell, re-arms when bytes flow
     onSilence = () => {},
+    // resolves to true while the source is leaving out an ad
+    skippingAd = async () => false,
     // fires once when the relay demonstrably stopped supplying a LIVE stream (body ended, fetch
     // failed after a healthy start, or 20s of no bytes). distinct from onFatalError (an MSE-level
     // failure): onDead means the SOURCE died (streamlink exited, network dropped), recoverable by
@@ -334,7 +336,11 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
       onSilence(Math.round(silentFor / 1000));
     }
     if (silentFor > 20_000) {
-      signalDead("no bytes from relay for 20s");
+      // the built-in loader leaves ads out, so an ad looks just like this: reconnecting then only gets another one
+      const quiet = _lastByteAt;
+      skippingAd().catch(() => false).then((ad) => {
+        if (!(ad && performance.now() - quiet < 240_000) && quiet === _lastByteAt) signalDead("no bytes from relay for 20s");
+      });
       return;
     }
     if (videoEl.paused || videoEl.ended) {

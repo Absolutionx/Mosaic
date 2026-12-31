@@ -7,7 +7,12 @@
 
 import { themeVars, themeIsLight, THEME_VARS, customPartsCss } from "./themes.js";
 
+import { platform } from "@tauri-apps/plugin-os";
+
 const STORE_KEY = "mosaicSettings";
+
+// which system this is, for styles.css (Linux has its own font). here because every window loads this file
+if (typeof document !== "undefined") document.documentElement.dataset.desktopOs = platform();
 
 export const DEFAULTS = {
   // chat
@@ -132,7 +137,8 @@ export const DEFAULTS = {
   multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)
   multiviewSound: "first",   // "first" stream audible | "muted" (all start muted)
   // app
-  closeToTray: true,
+  // Many Linux desktops (including WSLg) don't display tray icons.
+  closeToTray: platform() !== "linux",
   autoClaimDrops: true,
   autoClaimBonus: true,      // claim the channel points bonus chest automatically while watching
   dropsAutopilot: "ask",     // stream ended mid-campaign: "ask" to switch, "auto" (10s countdown) or "off" (drops-autopilot.js)
@@ -144,6 +150,8 @@ export const DEFAULTS = {
   showMultiViewTab: true,
   showDropsTab: true,
   builtinLoader: true,       // streams without streamlink (native_live.rs); off: streamlink and ffmpeg
+  headerStyle: "full",       // or "compact": some buttons move into the profile menu (header-compact.js)
+  headerTabs: ["browse", "videos", "multiview", "drops"], // the tabs that don't slide out
   rememberWindow: true,      // reopen at the last window size, position and monitor (window-memory.js)
   startMinimized: false,     // ...and go straight to the tray when it does
   uiZoom: 1,

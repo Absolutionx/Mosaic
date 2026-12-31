@@ -30,9 +30,21 @@ const ro = "ResizeObserver" in window
   ? new ResizeObserver((entries) => { for (const e of entries) fit(e.target, e.contentRect.width); })
   : null;
 
+// the shimmer (styles.css) only runs on cards in view: the ones further down load once you get there, and hundreds of
+// them shimmering out of sight kept the page busy
+const view = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (target.classList.contains("loaded")) { target.classList.remove("in-view"); view.unobserve(target); }
+        else target.classList.toggle("in-view", isIntersecting);
+      }
+    })
+  : null;
+
 // img's picture, picked by how wide img is once it's laid out (before it's first painted), and swapped for a sharper
 // one if it grows. url: a Twitch picture, a size template or with a size already in it (others are used as they are)
 export function sizeThumb(img, url, { tall = false } = {}) {
+  view?.observe(img);
   if (!/jtvnw\.net\//.test(url)) { img.src = url; return; }
   const sizes = tall ? TALL : WIDE;
   if (!ro) { img.src = sizedImage(url, sizes[1][0], sizes[1][1]); return; }

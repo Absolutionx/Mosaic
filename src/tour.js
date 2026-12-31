@@ -109,7 +109,7 @@ const CHAPTERS = [
       text: "Home has your live channels and picks for you. Browse has every category. Videos lists new past broadcasts from the channels you follow." },
     { target: ["#channel-input", "#watch-btn"], fallback: ["#header-search-btn"], title: "Go straight to a channel",
       text: "Type a name or paste a link and press Enter. Ctrl+K opens a search for channels, pages and settings from anywhere." },
-    { target: ["#platform-toggle"], title: "Twitch or Kick",
+    { target: ["#platform-toggle"], fallback: ["#login-btn", "#kick-login-btn"], title: "Twitch or Kick",
       text: "Switches what Home, Browse and search show. A stream you're watching keeps playing." },
   ] },
   { id: "watch", title: "Watching", sub: "Rewind, layouts, keys", icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.5 9.5 4 2.5-4 2.5z"/>', stops: [
@@ -168,7 +168,7 @@ const CHAPTERS = [
       ] },
   ] },
   { id: "multi", title: "MultiView", sub: "Several streams at once", icon: '<rect x="3" y="4" width="11" height="16" rx="2"/><rect x="16.5" y="4" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="13" width="4.5" height="7" rx="1.5"/>', stops: [
-    { target: ["#multiview-tab"], title: "MultiView", text: "Watch several streams together, from Twitch, Kick or both. It lives here." },
+    { target: ["#multiview-tab"], fallback: ["#nav-more-btn"], title: "MultiView", text: "Watch several streams together, from Twitch, Kick or both. It lives here." },
     { scene: "pick", title: "Pick your streams",
       text: "Open MultiView and choose from the live channels you follow. Several at once is fine.",
       tips: [
@@ -188,7 +188,7 @@ const CHAPTERS = [
       ] },
   ] },
   { id: "drops", title: "Drops and points", sub: "Rewards while you watch", icon: '<path d="M4 11h16v9H4z"/><path d="M3 7h18v4H3z"/><path d="M12 7v13"/><path d="M12 7C9 7 7 6 7 4.5S9.5 2.5 12 7c2.5-4.5 5-4 5-2.5S15 7 12 7z"/>', stops: [
-    { target: ["#drops-tab"], title: "Drops", text: "Your progress and every campaign running now. Drops and channel points need the Twitch connection in Settings › Twitch account." },
+    { target: ["#drops-tab"], fallback: ["#nav-more-btn"], title: "Drops", text: "Your progress and every campaign running now. Drops and channel points need the Twitch connection in Settings › Twitch account." },
     { scene: "drops", title: "Claimed for you",
       text: "Watch any stream with drops for that game and the time counts by itself.",
       tips: [
@@ -214,7 +214,7 @@ const CHAPTERS = [
         ["Customize", "Customize parts lets you click any part of the app to recolor or hide it."],
         ["Saved looks", "Keep a few and switch between them."],
       ] },
-    { target: ["#settings-open-btn"], title: "Settings",
+    { target: ["#settings-open-btn"], fallback: ["#login-btn", "#kick-login-btn"], title: "Settings",
       text: "Search at the top finds any setting by name. This tour is under App, whenever you want it again." },
   ] },
 ];

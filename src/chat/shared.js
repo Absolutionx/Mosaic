@@ -1,3 +1,5 @@
+import { listen } from "@tauri-apps/api/event";
+
 export const SEVENTV_API_BASE = "https://7tv.io/v3";
 export const BTTV_API_BASE = "https://api.betterttv.net/3";
 
@@ -21,4 +23,15 @@ export function looksLikeUrl(word) {
 // add https:// for the bare forms ("www.x", "example.com/path"), fetch() and openUrl() need a scheme
 export function normalizeUrl(word) {
   return /^https?:\/\//i.test(word) ? word : `https://${word}`;
+}
+
+// chat lines, each handed on as its own event: Twitch's come several at a time in a busy chat (chat.rs), Kick's one
+// by one. a line that fails costs that line, not the ones after it
+export async function listenChatLines(handler) {
+  const one = (payload) => { try { handler({ payload }); } catch (err) { console.error("[chat] line failed:", err); } };
+  const offs = await Promise.all([
+    listen("chat-messages", (e) => { for (const p of e.payload || []) one(p); }),
+    listen("chat-message", (e) => one(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
 }
