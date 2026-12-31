@@ -116,7 +116,9 @@ export const DEFAULTS = {
   quietStart: 23,            // hour (0-23)
   quietEnd: 8,
   // sidebar
-  liveChannelsCount: 10,     // 0 = all, -1 = none (the section is hidden)
+  liveChannelsCount: 5,      // before Show More. 0 = all, -1 = none (the section is hidden)
+  liveChannelsSource: "recommended", // "recommended" (Twitch's, for you; "top" without a linked account) | "top" | "categories" (live in the ones you follow)
+  sidebarCategories: "recommended", // the section under Live Channels: "off" | "recommended" (Twitch's, for you) | "followed"
   showOfflineFollowed: true,
   followedSort: "viewers",   // "viewers" | "name"
   favoritesOrder: "live",    // "live" (live first, most viewers first) | "custom" (the order you dragged them into)

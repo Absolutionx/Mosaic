@@ -180,8 +180,12 @@ const SECTIONS = [
   ]},
   { id: "sidebar", label: "Sidebar", icon: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>', rows: [
     { kind: "group", title: "Channels" },
-    { kind: "segmented", id: "liveChannelsCount", title: "Live Channels count", desc: "How many recommended live channels to list.",
+    { kind: "select", id: "liveChannelsSource", title: "Live Channels shows", desc: "The list under the channels you follow. Everything but Top channels needs the Twitch connection used for drops.",
+      options: [{ value: "recommended", label: "Recommended for you" }, { value: "top", label: "Top channels" }, { value: "categories", label: "Channels in categories you follow" }] },
+    { kind: "segmented", id: "liveChannelsCount", title: "Live Channels count", desc: "How many to list before Show More.",
       options: [{ value: -1, label: "None" }, { value: 5, label: "5" }, { value: 10, label: "10" }, { value: 15, label: "15" }, { value: 20, label: "20" }, { value: 0, label: "All" }] },
+    { kind: "segmented", id: "sidebarCategories", title: "Categories", desc: "A list of categories under Live Channels. Click one to open it. Needs the Twitch connection used for drops.",
+      options: [{ value: "recommended", label: "Recommended" }, { value: "followed", label: "Followed" }, { value: "off", label: "Off" }] },
     { kind: "segmented", id: "followedShown", title: "Followed channels shown", desc: "How many followed channels to list before Show More.",
       options: [{ value: 8, label: "8" }, { value: 15, label: "15" }, { value: 25, label: "25" }, { value: 0, label: "All" }] },
     { kind: "toggle", id: "showOfflineFollowed", title: "Show offline channels", desc: "List followed channels that aren't live." },

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-recommended-streams"
+description = "Enables the get_recommended_streams command without any pre-configured scope."
+commands.allow = ["get_recommended_streams"]
+
+[[permission]]
+identifier = "deny-get-recommended-streams"
+description = "Denies the get_recommended_streams command without any pre-configured scope."
+commands.deny = ["get_recommended_streams"]

@@ -60,7 +60,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import "./context-menu.js"; // the embedded browser's right-click menu (spelling suggestions) in the app's style
 import { exportBackup, importBackup } from "./backup.js";
 import { checkForUpdatesNow } from "./update-banner.js";
-import { openSettingsPanel, configureSettingsPanel, getSettingsIndex } from "./settings-panel.js";
+import { openSettingsPanel, closeSettingsPanel, configureSettingsPanel, getSettingsIndex } from "./settings-panel.js";
 import { initPreload, syncPreload, openPreloadPicker } from "./preload.js";
 import { isKickFollowed, toggleKickFollow } from "./kick-follows.js";
 import { getKickAlias, setKickAlias, kickSlugFor } from "./kick-aliases.js";
@@ -696,6 +696,7 @@ const sidebar = new ChannelsSidebar({
   topLiveListEl: document.getElementById("top-live-list"),
   // a followed channel's Videos button: its past broadcasts, the same page as the info bar's Videos
   onOpenVideos: (login) => openChannelVideos(login),
+  onOpenCategory: (game) => { document.getElementById("browse-tab")?.click(); browsePage.openGame(game); },
   onChannelSelect: (login, stream) => {
     channelInput.value = login;
     // Kick-sourced cards carry platform:"kick" (set by kick.rs); route those to the Kick watch path. checked on the STREAM, not just the current mode, so an already-rendered Kick card still routes right after a toggle flip
@@ -1371,6 +1372,15 @@ onSettingChange((id, v) => {
       break;
     case "homeFollowedOnly":
       if (homeFeed.loaded) homeFeed.refresh(); // turning it off has to fetch the recommended streams again
+      break;
+    case "liveChannelsSource":
+    case "sidebarCategories":
+      // these come with the account linked for drops: offer to link it (top channels until then)
+      if (v !== "top" && v !== "off" && !isKick()) invoke("twitch_device_connected").then((ok) => {
+        if (!ok) { closeSettingsPanel(); openPinAuthModal(() => { sidebar.refreshTopLive(); sidebar.refreshCategories(true); }); }
+      }).catch(() => {});
+      if (id === "sidebarCategories") sidebar.refreshCategories(true);
+      else sidebar.refreshTopLive();
       break;
     case "liveChannelsCount":
       sidebar.refreshTopLive?.();
@@ -2895,6 +2905,7 @@ onPlatformChange(() => {
   homeFeed.reloadForPlatformChange();
   browsePage.reloadForPlatformChange();
   sidebar.refreshTopLive();
+  sidebar.refreshCategories();
   sidebar.refreshFollowed(); // platform-branched inside (Kick = local follows)
   // deliberately NOT touched: the currently-playing session. the toggle changes what Home/Browse/search point at going forward; yanking a stream someone's watching because they flipped a browse switch would be hostile
 });

@@ -1340,13 +1340,28 @@ async fn device_gql(
     query: &str,
     variables: serde_json::Value,
 ) -> Result<Option<serde_json::Value>, String> {
+    device_gql_as(app, operation, query, variables, None).await
+}
+
+// device: an X-Device-Id, for the answers that depend on one
+async fn device_gql_as(
+    app: &tauri::AppHandle,
+    operation: &str,
+    query: &str,
+    variables: serde_json::Value,
+    device: Option<&String>,
+) -> Result<Option<serde_json::Value>, String> {
     let token = match crate::twitch_device_auth::get_device_token(app).await {
         Some(t) => t,
         None => return Ok(None), // not connected: callers treat as "nothing to show"
     };
-    let resp = crate::http::client()
+    let mut req = crate::http::client()
         .post("https://gql.twitch.tv/gql")
-        .header("Client-Id", crate::twitch_device_auth::device_client_id())
+        .header("Client-Id", crate::twitch_device_auth::device_client_id());
+    if let Some(d) = device {
+        req = req.header("X-Device-Id", d);
+    }
+    let resp = req
         .header("Authorization", format!("OAuth {token}"))
         .json(&serde_json::json!({ "operationName": operation, "query": query, "variables": variables }))
         // the shared client has no overall timeout (long downloads use it); a GQL call that never answers
@@ -1377,11 +1392,7 @@ fn followed_games_rows(json: &serde_json::Value) -> Result<Vec<serde_json::Value
         .ok_or("no followedGames in the answer")?;
     let mut rows: Vec<serde_json::Value> = nodes
         .iter()
-        .filter_map(|n| {
-            let mut row = crate::anon_feed::game_row(n)?;
-            row["viewer_count"] = n["viewersCount"].as_i64().unwrap_or(0).into();
-            Some(row)
-        })
+        .filter_map(game_with_viewers)
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r["viewer_count"].as_i64().unwrap_or(0)));
     Ok(rows)
@@ -1406,6 +1417,87 @@ pub async fn get_followed_games(app: tauri::AppHandle) -> Result<Option<Vec<serd
         }
     }
     Err(last)
+}
+
+// the channels twitch.tv's own sidebar recommends to you (Settings > Sidebar > Live Channels shows), as Helix-shaped
+// streams, in Twitch's order. Helix has nothing for this either. null = no linked account.
+// without a device id Twitch answers with the same popular channels for everyone
+#[tauri::command]
+pub async fn get_recommended_streams(app: tauri::AppHandle) -> Result<Option<Vec<serde_json::Value>>, String> {
+    const QUERY: &str = "query PersonalSections { personalSections(input: { sectionInputs: [RECOMMENDED_SECTION], \
+        recommendationContext: { platform: \"web\" } }) { items { ... on PersonalSectionChannel { content { ... on Stream { \
+        id title viewersCount createdAt type language freeformTags { name } \
+        broadcaster { id login displayName profileImageURL(width: 70) } game { id name } } } } } } }";
+    let Some(json) = device_gql_as(&app, "PersonalSections", QUERY, serde_json::json!({}), Some(recommendations_device())).await? else {
+        return Ok(None);
+    };
+    recommended_rows(&json).map(Some)
+}
+
+fn recommendations_device() -> &'static String {
+    static DEVICE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DEVICE.get_or_init(|| format!("{:032x}", rand::random::<u128>()))
+}
+
+// the categories Twitch recommends to you (Settings > Sidebar > Categories), shaped like get_followed_games and in
+// Twitch's order. null = no linked account
+#[tauri::command]
+pub async fn get_recommended_games(app: tauri::AppHandle) -> Result<Option<Vec<serde_json::Value>>, String> {
+    let mut last = String::new();
+    // Browse's "Recommended for you" order on twitch.tv, asked the way its page does, then without the request id
+    for request in [format!(", requestID: \"{:032x}\"", rand::random::<u128>()), String::new()] {
+        let query = format!(
+            "query Categories {{ games(first: 10, options: {{ sort: RELEVANCE, recommendationsContext: {{ platform: \"web\" }}{request} }}) {{ \
+             edges {{ node {{ id name displayName viewersCount boxArtURL(width: 285, height: 380) }} }} }} }}"
+        );
+        match device_gql_as(&app, "Categories", &query, serde_json::json!({}), Some(recommendations_device())).await {
+            Ok(None) => return Ok(None),
+            Ok(Some(json)) => {
+                let edges = json.pointer("/data/games/edges").and_then(|e| e.as_array()).cloned().unwrap_or_default();
+                let rows: Vec<serde_json::Value> = edges.iter().filter_map(|e| game_with_viewers(&e["node"])).collect();
+                if !rows.is_empty() {
+                    return Ok(Some(rows));
+                }
+                last = "nothing in the answer".into();
+            }
+            Err(e) => last = e,
+        }
+        eprintln!("[sidebar] recommended categories: {last}");
+    }
+    Err(last)
+}
+
+fn game_with_viewers(node: &serde_json::Value) -> Option<serde_json::Value> {
+    let mut row = crate::anon_feed::game_row(node)?;
+    row["viewer_count"] = node["viewersCount"].as_i64().unwrap_or(0).into();
+    Some(row)
+}
+
+fn recommended_rows(json: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+    let sections = json.pointer("/data/personalSections").and_then(|s| s.as_array()).ok_or("no personalSections in the answer")?;
+    Ok(sections
+        .iter()
+        .flat_map(|s| s["items"].as_array().into_iter().flatten())
+        .filter_map(|i| crate::anon_feed::stream_row(&i["content"]))
+        .collect())
+}
+
+// who's live in any of these categories, most viewers first (the sidebar, from the categories you follow)
+#[tauri::command]
+pub async fn get_streams_for_game_ids(state: State<'_, ChatState>, game_ids: Vec<String>) -> Result<String, String> {
+    let token = state.auth.lock().map_err(|e| e.to_string())?.as_ref().map(|a| a.access_token.clone());
+    let ids: Vec<String> = game_ids.iter().filter(|id| twitch_id_ok(id)).take(100).map(|id| format!("&game_id={id}")).collect();
+    if ids.is_empty() {
+        return Ok("[]".into());
+    }
+    if token.is_none() {
+        return Err("log in to Twitch first".into());
+    }
+    let body = helix_get(&format!("https://api.twitch.tv/helix/streams?first=100{}", ids.concat()), token).await?;
+    let parsed: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("Bad JSON from Helix: {e}"))?;
+    let mut rows = parsed["data"].as_array().cloned().unwrap_or_default();
+    rows.sort_by_key(|s| std::cmp::Reverse(s["viewer_count"].as_i64().unwrap_or(0)));
+    serde_json::to_string(&rows).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -3968,6 +4060,16 @@ mod fuzz_tests {
 
 #[cfg(test)]
 mod followed_games_tests {
+    #[test]
+    fn recommended_channels_keep_twitchs_order() {
+        let ch = |login: &str, v: i64| serde_json::json!({ "content": { "id": "1", "title": "t", "viewersCount": v, "broadcaster": { "id": "9", "login": login, "displayName": login }, "game": { "id": "7", "name": "G" } } });
+        let json = serde_json::json!({ "data": { "personalSections": [{ "items": [ch("small", 229), ch("big", 33000), { "content": null }, {}] }] } });
+        let rows = super::recommended_rows(&json).unwrap();
+        assert_eq!(rows.iter().map(|r| r["user_login"].as_str().unwrap()).collect::<Vec<_>>(), ["small", "big"]);
+        assert_eq!(rows[0]["viewer_count"], 229);
+        assert!(super::recommended_rows(&serde_json::json!({ "data": null })).is_err());
+    }
+
     #[test]
     fn rows_are_cards_busiest_first() {
         let json = serde_json::json!({ "data": { "currentUser": { "followedGames": { "nodes": [

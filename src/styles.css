@@ -12076,3 +12076,8 @@ body.header-compact header .titlebar-action-buttons #kick-login-btn { position: 
 .profile-menu-dot { width: 8px; height: 8px; border-radius: 50%; background: #efeff1; }
 .profile-menu-name { padding: 7px 10px 8px; font-size: 12px; font-weight: 700; color: var(--m-muted, #9aa5b4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-menu-sep { height: 1px; margin: 5px 4px; background: var(--m-border, #29313d); }
+
+/* the sidebar's categories (Settings > Sidebar > Categories): box art instead of a picture */
+#sidebar-games[hidden] { display: none; }
+.sidebar-game .sidebar-channel-avatar { width: 30px; height: 40px; margin: 0 2px; border-radius: 4px; }
+#app.sidebar-collapsed .sidebar-game .sidebar-channel-avatar { width: 30px; height: 40px; border-radius: 4px; }
