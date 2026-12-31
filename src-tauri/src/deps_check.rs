@@ -46,6 +46,9 @@ pub async fn check_stream_deps() -> Result<DepsStatus, String> {
 #[cfg(windows)]
 #[tauri::command]
 pub async fn install_stream_deps(app: tauri::AppHandle) -> Result<String, String> {
+    if crate::stream_relay::tools_hidden() {
+        return Err("Streamlink and FFmpeg are only hidden for this test (MOSAIC_NO_TOOLS)".into());
+    }
     let status = check_stream_deps().await?;
     let mut messages = Vec::new();
     let mut errors = Vec::new();

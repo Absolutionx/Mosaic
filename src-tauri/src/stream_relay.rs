@@ -113,7 +113,17 @@ fn check_quality(quality: &str) -> Result<(), String> {
 // streamlink ffmpeg` and can run both from Terminal still gets "streamlink not found" the moment they
 // double-click the app, while `npm run tauri dev` from a terminal works because it inherits the shell
 // environment. a nasty asymmetry to debug, so we check the Homebrew locations explicitly and only then fall back to the bare name (which still covers terminal launches and anything on the system PATH)
+// dev build only: MOSAIC_NO_TOOLS=1 acts like a PC without streamlink and ffmpeg, to test the built-in loader
+// (native_live.rs) on its own
+pub(crate) fn tools_hidden() -> bool {
+    cfg!(debug_assertions) && std::env::var("MOSAIC_NO_TOOLS").is_ok_and(|v| v == "1")
+}
+
 pub(crate) fn resolve_dep_path(name: &str) -> std::path::PathBuf {
+    if tools_hidden() {
+        eprintln!("[deps] {name} hidden (MOSAIC_NO_TOOLS)");
+        return std::path::PathBuf::from(format!("hidden-{name}"));
+    }
     #[cfg(target_os = "macos")]
     {
         // a Finder-launched .app gets a minimal PATH (often just /usr/bin:/bin:/usr/sbin:/sbin) with none of the places these tools install. check the common ones explicitly. order matters: Apple Silicon Homebrew first, then Intel Homebrew, then the two spots pip/pipx drop user installs
