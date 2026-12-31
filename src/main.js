@@ -36,6 +36,7 @@ import { maybeShowWhatsNew, openWhatsNew } from "./whats-new.js";
 import { maybeInviteToLoader, sendLoaderFeedback, skipLoaderInvite } from "./loader-invite.js";
 import { initNotificationsPanel } from "./notifications-panel.js";
 import { initLunaPanel } from "./luna-panel.js";
+import { initCompactHeader } from "./header-compact.js";
 import { openDropsHub, configureDropsHub } from "./drops-hub.js";
 import { initPlayerMenu } from "./player-stats.js";
 import { initAudioNormalizer, normalizerReduction } from "./audio-normalizer.js";
@@ -1509,17 +1510,29 @@ function fitHeaderLauncher() {
   const nav = header?.querySelector(".nav-tabs");
   if (!launcher || !nav) return;
   const acts = header.querySelector(".titlebar-action-buttons");
+  // "Now watching" sits between the tabs and the box: it gets the room there is (its play icon at least), and the
+  // name shortens to fit. it used to run on underneath the box
+  const pill = header.querySelector("#back-to-stream-btn");
+  const pillOn = !!pill && pill.style.display !== "none";
+  const fitPill = () => {
+    if (!pillOn) return;
+    const end = launcher.offsetWidth ? launcher.getBoundingClientRect().left : acts.getBoundingClientRect().left;
+    const room = Math.floor(end - nav.getBoundingClientRect().right - 18 - 12);
+    pill.style.maxWidth = `${Math.max(38, Math.min(240, room))}px`;
+    pill.classList.toggle("name-only", room < 225); // just the channel, without "Now watching:"
+    pill.classList.toggle("icon-only", room < 90);
+  };
   const place = () => {
     launcher.style.left = launcher.style.width = launcher.style.transform = launcher.style.maxWidth = launcher.style.right = launcher.style.minWidth = "";
     const hr = header.getBoundingClientRect();
     if (!hr.width) return true;
-    const from = nav.getBoundingClientRect().right - hr.left + 16;
+    const from = nav.getBoundingClientRect().right - hr.left + 16 + (pillOn ? 52 : 0);
     const to = (acts && acts.offsetWidth ? acts.getBoundingClientRect().left : hr.right - 160) - hr.left - 16;
     const w = Math.min(280, launcher.offsetWidth || 280);
     const centred = hr.width / 2 - w / 2;
     if (centred >= from && centred + w <= to) return true;
     const room = to - from;
-    if (room < 120) return false;
+    if (room < (pillOn ? 160 : 120)) return false;
     const width = Math.min(280, room);
     Object.assign(launcher.style, { left: `${from + (room - width) / 2}px`, right: "auto", transform: "none", width: `${width}px`, maxWidth: "none", minWidth: "0" });
     return true;
@@ -1527,10 +1540,10 @@ function fitHeaderLauncher() {
   // each step gives a little more room; the last one swaps the box for the button
   const steps = ["header-tight", "header-tighter", "header-cramped"];
   header.classList.remove(...steps);
-  if (place()) return;
+  if (place()) return fitPill();
   for (const step of steps) {
     header.classList.add(step);
-    if (step === "header-cramped" || place()) return;
+    if (step === "header-cramped" || place()) return fitPill();
   }
 }
 {
@@ -1540,7 +1553,7 @@ function fitHeaderLauncher() {
   // the tabs and the buttons change width too (a tab hidden, the Update button showing, logging in)
   if ("ResizeObserver" in window) {
     const ro = new ResizeObserver(refit);
-    for (const el of [document.querySelector(".nav-tabs"), document.querySelector(".titlebar-action-buttons")]) if (el) ro.observe(el);
+    for (const el of [document.querySelector(".nav-tabs"), document.querySelector(".titlebar-action-buttons"), document.getElementById("back-to-stream-btn")]) if (el) ro.observe(el);
   }
   document.fonts?.ready.then(refit);
   refit();
@@ -2895,6 +2908,15 @@ configureWelcome({
   twitch: { loggedIn: () => (auth.login ? loginBtn.title || auth.login : null), login: () => auth.startLogin() },
   kick: { available: () => kickOAuthConfigured, loggedIn: () => kickLogin, login: () => kickLoginBtn.click() },
   depsChanged: () => checkStreamDeps(),
+});
+
+// Settings > App > Tabs & header: the tabs that slide out and the menu under your profile picture
+initCompactHeader({
+  account: () => (isKick()
+    ? { kick: true, login: kickLogin, name: kickLogin, canLogIn: kickOAuthConfigured, logIn: () => kickLoginBtn.click(), signOut: () => kickUserMenuSignout.click() }
+    : { kick: false, login: auth.login, name: auth.login ? loginBtn.title || auth.login : null, canLogIn: true, logIn: () => loginBtn.click(), signOut: () => document.getElementById("user-menu-signout")?.click() }),
+  openSettings: () => openSettingsPanel(),
+  openChannel: ({ kick, login }) => { channelInput.value = login; if (kick) watchKickChannel(login); else watchChannel(login); },
 });
 
 function setKickLoggedInUi(login) {

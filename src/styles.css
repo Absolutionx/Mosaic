@@ -12033,3 +12033,46 @@ body.no-stream-info-overlay .mv-tile-top { display: none; }
 .settings-nav-subitem:hover { color: var(--m-text, #e7ebf2); background: var(--m-surface, #161b22); }
 .settings-nav-subitem.active { color: var(--m-text, #e7ebf2); }
 .settings-nav-subitem:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75); }
+
+/* ---- the compact header (header-compact.js) ---- */
+.nav-more { position: relative; display: flex; align-items: center; }
+.nav-more[hidden] { display: none; }
+.nav-tab.nav-more-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; padding: 0; }
+/* over the arrow and whatever is beside the tabs ("Now watching", or the search box in a narrow window) */
+.nav-flyout {
+  position: absolute; left: 0; top: 50%; z-index: 1001; display: flex; align-items: center; gap: 3px;
+  padding-right: 10px; background: var(--m-bg, #0e1116); white-space: nowrap;
+  visibility: hidden; opacity: 0; transform: translate(-10px, -50%); pointer-events: none;
+  transition: opacity .14s ease, transform .18s ease, visibility 0s .18s;
+}
+.nav-open .nav-flyout { visibility: visible; opacity: 1; transform: translate(0, -50%); pointer-events: auto; transition-delay: 0s; }
+.nav-open .nav-more-btn { visibility: hidden; }
+.nav-tabs.nav-open { position: relative; z-index: 1001; }
+.back-to-stream-btn { transition: background .12s ease, border-color .12s ease, opacity .14s ease; }
+.back-to-stream-btn { flex: 0 0 auto; }
+.back-to-stream-btn.name-only .back-to-stream-pre { display: none; }
+.back-to-stream-btn.icon-only { padding: 0 8px; }
+.back-to-stream-btn.icon-only #back-to-stream-label { display: none; }
+#back-to-stream-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.nav-flyout-open .back-to-stream-btn { opacity: 0; pointer-events: none; }
+
+body.header-compact #settings-open-btn,
+body.header-compact #luna-btn,
+body.header-compact #platform-toggle { display: none !important; }
+/* always there in Kick mode too, even when this build can't log in to Kick: the menu is how you reach Settings */
+body.header-compact.kick-mode #kick-login-btn { display: inline-flex !important; }
+body.header-compact.luna-new header .titlebar-action-buttons :is(#login-btn, #kick-login-btn)::after {
+  content: ""; position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%;
+  background: #efeff1; box-shadow: 0 0 0 2px var(--m-bg, #0e1116); pointer-events: none;
+}
+body.header-compact header .titlebar-action-buttons #kick-login-btn { position: relative; }
+
+.profile-menu { min-width: 226px; z-index: 3000; }
+.profile-menu .user-menu-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 10px; }
+.profile-menu .user-menu-item svg { flex: 0 0 auto; color: var(--m-muted, #9aa5b4); }
+.profile-menu .user-menu-item:focus-visible { outline: none; background: var(--m-surface-2, #1c222c); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6); }
+.profile-menu-label { flex: 1; }
+.profile-menu-hint { color: var(--m-faint, #697386); font-size: 11.5px; }
+.profile-menu-dot { width: 8px; height: 8px; border-radius: 50%; background: #efeff1; }
+.profile-menu-name { padding: 7px 10px 8px; font-size: 12px; font-weight: 700; color: var(--m-muted, #9aa5b4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu-sep { height: 1px; margin: 5px 4px; background: var(--m-border, #29313d); }

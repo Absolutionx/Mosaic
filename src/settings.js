@@ -149,6 +149,8 @@ export const DEFAULTS = {
   showMultiViewTab: true,
   showDropsTab: true,
   builtinLoader: true,       // streams without streamlink (native_live.rs); off: streamlink and ffmpeg
+  headerStyle: "full",       // or "compact": some buttons move into the profile menu (header-compact.js)
+  headerTabs: ["browse", "videos", "multiview", "drops"], // the tabs that don't slide out
   rememberWindow: true,      // reopen at the last window size, position and monitor (window-memory.js)
   startMinimized: false,     // ...and go straight to the tray when it does
   uiZoom: 1,

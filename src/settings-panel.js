@@ -31,7 +31,7 @@ const QUALITY_OPTIONS = [
 // (the preset picker), accent, color (one themeColors part), changes (customized parts), code (custom CSS),
 // import (a theme code), allparts (every customizable part, searchable), looks (saved looks)
 // desc: two lines at most. under: a toggle this one depends on, so it sits below
-// it and only shows while that's on
+// it and only shows while that's on.
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => ({ value: h, label: new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" }) }));
 const SECTIONS = [
   { id: "chat", label: "Chat", icon: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', rows: [
@@ -254,6 +254,10 @@ const SECTIONS = [
     { kind: "group", title: "Tabs & header" },
     { kind: "segmented", id: "startTab", title: "Open on", desc: "The page Mosaic shows when it starts.",
       options: [{ value: "home", label: "Home" }, { value: "browse", label: "Browse" }, { value: "videos", label: "Videos" }] },
+    { kind: "segmented", id: "headerStyle", title: "Header", desc: "Compact moves Settings, Luna benefits and the Twitch/Kick switch into a menu under your profile picture.",
+      options: [{ value: "full", label: "Full" }, { value: "compact", label: "Compact" }] },
+    { kind: "pick", id: "headerTabs", title: "Tabs that stay out", desc: "The ones you turn off slide out when your mouse is over the tabs.",
+      options: [{ value: "browse", label: "Browse" }, { value: "videos", label: "Videos" }, { value: "multiview", label: "MultiView" }, { value: "drops", label: "Drops" }] },
     { kind: "toggle", id: "showBrowseTab", title: "Browse tab", desc: "Categories and live channels across Twitch." },
     { under: "showBrowseTab", kind: "toggle", id: "followingTab", title: "Following tab on Browse", desc: "Everyone you follow and the categories you follow, on one page." },
     { kind: "toggle", id: "showVideosTab", title: "Videos tab", desc: "New past broadcasts from the channels you follow, in one list or by channel." },
@@ -550,6 +554,21 @@ function buildRow(r) {
       b.type = "button";
       b.dataset.value = String(o.value);
       b.addEventListener("click", () => setSetting(r.id, o.value));
+      seg.appendChild(b);
+    }
+    ctl.appendChild(seg);
+  } else if (r.kind === "pick") {
+    // like segmented, but any number of them can be on: the setting is a list
+    const seg = el("div", "settings-segmented settings-pick");
+    seg.dataset.pick = r.id;
+    for (const o of r.options) {
+      const b = el("button", "settings-seg-btn", o.label);
+      b.type = "button";
+      b.dataset.value = o.value;
+      b.addEventListener("click", () => {
+        const now = getSetting(r.id) || [];
+        setSetting(r.id, r.options.map((x) => x.value).filter((v) => (v === o.value ? !now.includes(v) : now.includes(v))));
+      });
       seg.appendChild(b);
     }
     ctl.appendChild(seg);
@@ -936,7 +955,14 @@ function refreshValues(changed) {
     sw.classList.toggle("on", on);
     sw.setAttribute("aria-checked", String(on));
   });
-  panelEl.querySelectorAll(".settings-segmented").forEach((seg) => {
+  panelEl.querySelectorAll(".settings-pick").forEach((seg) => {
+    const on = getSetting(seg.dataset.pick) || [];
+    seg.querySelectorAll(".settings-seg-btn").forEach((b) => {
+      b.classList.toggle("on", on.includes(b.dataset.value));
+      b.setAttribute("aria-pressed", String(on.includes(b.dataset.value)));
+    });
+  });
+  panelEl.querySelectorAll(".settings-segmented:not(.settings-pick)").forEach((seg) => {
     const v = String(getSetting(seg.dataset.setting));
     const btns = [...seg.querySelectorAll(".settings-seg-btn")];
     // a saved value that isn't one of the choices acts as the default, so that's the one shown
