@@ -67,6 +67,9 @@ pub async fn run_account(
     run_inner(app, user_id.clone(), user_id, access_token, stop_rx, true).await;
 }
 
+// Twitch sends something at least every 10 seconds
+const SILENT: std::time::Duration = std::time::Duration::from_secs(35);
+
 async fn run_inner(
     app: AppHandle,
     broadcaster_id: String,
@@ -76,15 +79,18 @@ async fn run_inner(
     account_mode: bool,
 ) {
     let mut connect_url = EVENTSUB_WS.to_string();
+    // this channel gave us something to listen to. without it (no subscription went through) Twitch closes the
+    // connection, and there's nothing to come back for
+    let mut keep = account_mode;
 
     // outer loop: handles session_reconnect by re-entering with a new URL
     'reconnect: loop {
-        let ws = match tokio_tungstenite::connect_async(&connect_url).await {
-            Ok((ws, _)) => ws,
+        let ws = match crate::http::ws_connect(&connect_url).await {
+            Ok(ws) => ws,
             Err(e) => {
                 eprintln!("[eventsub] connect failed: {e}");
-                // account connection must not give up; retry after a delay unless we're stopping
-                if account_mode {
+                // retry after a delay unless we're stopping
+                if keep {
                     if wait_or_stop(&mut stop_rx, 5).await { return; }
                     connect_url = EVENTSUB_WS.to_string();
                     continue 'reconnect;
@@ -101,7 +107,9 @@ async fn run_inner(
                     let _ = write.send(Message::Close(None)).await;
                     return;
                 }
-                msg = read.next() => {
+                msg = tokio::time::timeout(SILENT, read.next()) => {
+                    // half-open after an internet drop: nothing ever arrives, not even an error
+                    let msg = msg.unwrap_or(None);
                     match msg {
                         Some(Ok(Message::Text(text))) => {
                             let env: Envelope = match serde_json::from_str(&text) {
@@ -111,6 +119,7 @@ async fn run_inner(
 
                             match env.metadata.message_type.as_str() {
                                 "session_welcome" => {
+                                    keep = account_mode;
                                     let session_id = env.payload
                                         .get("session").and_then(|s| s.get("id"))
                                         .and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -152,10 +161,11 @@ async fn run_inner(
                                     // outgoing raids FROM this channel (the watched streamer raiding someone). unlike the two above,
                                     // channel.raid needs no scope/mod status per Twitch's docs, any token can subscribe for any
                                     // broadcaster, so a failure here is a genuine error worth logging loudly, not the expected 403
-                                    if let Err(e) = subscribe_channel_raid(
+                                    match subscribe_channel_raid(
                                         &session_id, &broadcaster_id, &access_token,
                                     ).await {
-                                        eprintln!("[eventsub] raid subscription failed: {e}");
+                                        Ok(_) => keep = true,
+                                        Err(e) => eprintln!("[eventsub] raid subscription failed: {e}"),
                                     }
 
                                     // no Hype Train / Predictions subscriptions: they need scopes only the broadcaster can grant,
@@ -214,7 +224,7 @@ async fn run_inner(
                         }
                         Some(Ok(Message::Close(_))) | None => {
                             eprintln!("[eventsub] connection closed");
-                            if account_mode {
+                            if keep {
                                 if wait_or_stop(&mut stop_rx, 3).await { return; }
                                 connect_url = EVENTSUB_WS.to_string();
                                 continue 'reconnect;
@@ -223,7 +233,7 @@ async fn run_inner(
                         }
                         Some(Err(e)) => {
                             eprintln!("[eventsub] read error: {e}");
-                            if account_mode {
+                            if keep {
                                 if wait_or_stop(&mut stop_rx, 3).await { return; }
                                 connect_url = EVENTSUB_WS.to_string();
                                 continue 'reconnect;
