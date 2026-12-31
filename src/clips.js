@@ -16,8 +16,10 @@ import { openClipPlayer } from "./chat/chat-clips.js";
 import { getSetting, setSetting } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
 import { attachHlsVod } from "./vod-player.js";
+import { saveRecent } from "./vod-downloads.js";
 
 const LENGTHS = [15, 30, 45, 60];
+const SAVE_LENGTHS = [[30, "30s"], [60, "1 min"], [120, "2 min"]];
 const RANGE_MIN = 5, RANGE_MAX = 60;
 const WINDOW = 180;      // seconds of the recording the timeline shows at once
 const PAN = 90;          // how far the timeline's arrows move it
@@ -42,6 +44,13 @@ export function initClips(d) {
       const ctx = deps.getContext?.() || {};
       if (!ctx.canClip && ctx.range) { toggleClipPanel(document.getElementById("clip-btn")); return; }
       createClip({ length: lastLength() });
+    }
+    // Alt+S: the last 2 minutes, saved to this computer
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && (e.key === "s" || e.key === "S")) {
+      const { save } = deps.getContext?.() || {};
+      if (!save) return;
+      e.preventDefault();
+      saveRecent(save, SAVE_LENGTHS.at(-1)[0]);
     }
   });
 }
@@ -147,6 +156,23 @@ export function toggleClipPanel(anchor) {
     foot.append(el("span", "clip-panel-hint", "Alt+X clips instantly"), go);
     panelEl.appendChild(foot);
     setTimeout(() => title.focus(), 0);
+  }
+
+  // what just happened, as a video on this computer: no login, and no clip on Twitch
+  if (ctx.save) {
+    const row = el("div", "clip-panel-row clip-save");
+    const text = el("div", "clip-save-text");
+    text.append(el("div", "clip-panel-label", "Save to your PC"), el("div", "clip-panel-hint", "Alt+S for 2 min"));
+    const seg = el("div", "clip-seg");
+    for (const [secs, label] of SAVE_LENGTHS) {
+      const b = el("button", "clip-seg-btn", label);
+      b.type = "button";
+      b.title = `Save the last ${secs < 60 ? `${secs} seconds` : secs === 60 ? "minute" : `${secs / 60} minutes`} to your Downloads folder`;
+      b.addEventListener("click", () => { closeClipPanel(); saveRecent(ctx.save, secs); });
+      seg.appendChild(b);
+    }
+    row.append(text, seg);
+    panelEl.appendChild(row);
   }
 
   const recent = recentClips();

@@ -12,6 +12,17 @@ pub(crate) struct Plan {
     init: Option<Vec<u8>>,
     from: f64,
     to: f64,
+    live: bool, // the last minutes of a live stream: the oldest pieces may be gone already
+}
+
+// the last minutes of a live stream (native_live.rs, recent_pieces)
+pub(crate) async fn prepare_recent(pieces: Vec<Segment>) -> Result<Plan, String> {
+    let client = crate::stream_relay::clip_client().map_err(|e| e.to_string())?;
+    let Some(first) = pieces.first() else { return Err("there's nothing to save yet".into()) };
+    let init = match &first.map { Some(m) => Some(fetch(&client, m).await?), None => None };
+    let mut at = 0.0;
+    let segments = pieces.into_iter().map(|s| { let start = at; at += s.secs; (start, s) }).collect();
+    Ok(Plan { client, segments, init, from: 0.0, to: f64::INFINITY, live: true })
 }
 
 // what to download, and the check that this can be done here at all (nothing is written yet)
@@ -35,7 +46,7 @@ pub(crate) async fn prepare(url: &str, from: Option<f64>, to: Option<f64>) -> Re
     if init.is_none() && first.url.split('?').next().is_some_and(|u| u.ends_with(".mp4") || u.ends_with(".m4s")) {
         return Err("an unusual format".into());
     }
-    Ok(Plan { client, segments, init, from, to })
+    Ok(Plan { client, segments, init, from, to, live: false })
 }
 
 async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
@@ -63,7 +74,7 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
 
 // writes the file. progress gets how many seconds are in it so far. cancelled by dropping it
 pub(crate) async fn save(plan: Plan, path: &std::path::Path, progress: impl Fn(f64)) -> Result<(), String> {
-    let Plan { client, segments, init, from, to } = plan;
+    let Plan { client, segments, init, from, to, live } = plan;
     let disk = |e: std::io::Error| format!("couldn't write the file: {e}");
     let length = segments.iter().map(|(_, s)| s.secs).sum::<f64>();
     let (total, starts) = (segments.len(), segments.first().map_or(0.0, |s| s.0));
@@ -83,6 +94,8 @@ pub(crate) async fn save(plan: Plan, path: &std::path::Path, progress: impl Fn(f
             Some(Err(e)) => {
                 // Twitch loses a piece now and then: go on without it, but not without many
                 missing += 1;
+                if live && file.is_none() && missing < total { continue; }
+                if live && missing == total { return Err("Twitch doesn't have that part anymore".into()); }
                 if missing > 3 + total / 50 || (total == missing) { return Err(format!("couldn't download it: {e}")); }
                 continue;
             }
@@ -147,5 +160,20 @@ mod tests {
         let last = std::cell::Cell::new(0.0);
         super::save(plan, std::path::Path::new(&out), |s| last.set(s)).await.unwrap();
         println!("saved {:.2} s", last.get());
+    }
+
+    // the same, as the last minutes of a live stream whose oldest GONE pieces Twitch doesn't have anymore
+    #[tokio::test]
+    #[ignore]
+    async fn save_the_last_minutes() {
+        let var = |k: &str| std::env::var(k).ok();
+        let (Some(url), Some(out)) = (var("VOD_URL"), var("VOD_OUT")) else { return };
+        let gone: usize = var("GONE").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let client = crate::stream_relay::clip_client().unwrap();
+        let mut pieces = super::parse_playlist(&super::get_text(&client, &url).await.unwrap(), &url).segments;
+        for p in pieces.iter_mut().take(gone) { p.url.push_str(".gone"); }
+        let last = std::cell::Cell::new(0.0);
+        let r = super::save(super::prepare_recent(pieces).await.unwrap(), std::path::Path::new(&out), |s| last.set(s)).await;
+        println!("{r:?}, saved {:.2} s", last.get());
     }
 }

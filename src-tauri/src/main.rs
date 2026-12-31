@@ -391,6 +391,7 @@ fn main() {
             watch_heartbeat::heartbeat_replay,
             helix::get_streak_rescue,
             downloads::start_vod_download,
+            downloads::save_recent,
             downloads::cancel_vod_download,
             downloads::reveal_download,
             app_extras::launched_at_startup,

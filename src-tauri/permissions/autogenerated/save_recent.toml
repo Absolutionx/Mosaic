@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-recent"
+description = "Enables the save_recent command without any pre-configured scope."
+commands.allow = ["save_recent"]
+
+[[permission]]
+identifier = "deny-save-recent"
+description = "Denies the save_recent command without any pre-configured scope."
+commands.deny = ["save_recent"]

@@ -35,7 +35,11 @@ pub(crate) struct SourceInfo {
     as_is: AtomicBool, // it came as fMP4: nothing to repackage
     ffmpeg: Mutex<Option<String>>, // why ffmpeg is in use
     fell_back: Mutex<Option<String>>,
+    recent: Mutex<std::collections::VecDeque<Segment>>, // the pieces of the last minutes (see recent_pieces)
 }
+
+// how much "save the last minutes" can reach back
+const RECENT_SECS: f64 = 130.0;
 
 impl SourceInfo {
     pub(crate) fn first_video(&self, native: bool, since: Instant) {
@@ -47,6 +51,22 @@ impl SourceInfo {
     }
     pub(crate) fn set_audio_moves(&self, n: u64) { self.audio_moves.store(n, Ordering::Relaxed); }
     pub(crate) fn set_as_is(&self) { self.as_is.store(true, Ordering::Relaxed); }
+    // only a piece's address is kept, never its video: saving gets them from Twitch again
+    fn keep(&self, s: Segment) {
+        let Ok(mut r) = self.recent.lock() else { return };
+        r.push_back(s);
+        let mut secs: f64 = r.iter().map(|s| s.secs).sum();
+        while r.len() > 1 && secs - r[0].secs >= RECENT_SECS {
+            secs -= r.pop_front().map_or(0.0, |s| s.secs);
+        }
+    }
+    // a piece got while it was still being made has a temporary address: take the real one once it's listed
+    fn relist(&self, listed: &[Segment]) {
+        let Ok(mut r) = self.recent.lock() else { return };
+        for kept in r.iter_mut().rev().take(12).filter(|s| s.prefetch) {
+            if let Some(s) = listed.iter().find(|s| s.num == kept.num && !s.prefetch) { *kept = s.clone(); }
+        }
+    }
     pub(crate) fn set_ffmpeg(&self, why: String) {
         if let Ok(mut f) = self.ffmpeg.lock() { *f = Some(why); }
     }
@@ -68,6 +88,23 @@ pub(crate) fn track(login: &str) -> Arc<SourceInfo> {
         m.insert(login.to_ascii_lowercase(), info.clone());
     }
     info
+}
+
+// the pieces that make up a channel's last secs seconds, oldest first (downloads.rs, save_recent)
+pub(crate) fn recent_pieces(login: &str, secs: f64) -> Vec<Segment> {
+    let info = infos().lock().ok().and_then(|m| m.get(&login.to_ascii_lowercase()).cloned());
+    let Some(info) = info else { return Vec::new() };
+    let Ok(r) = info.recent.lock() else { return Vec::new() };
+    let mut have = 0.0;
+    let mut out: Vec<Segment> = Vec::new();
+    for s in r.iter().rev() {
+        // one file has one format: stop where it changed
+        if have >= secs || out.last().is_some_and(|l| l.map != s.map) { break; }
+        have += s.secs;
+        out.push(s.clone());
+    }
+    out.reverse();
+    out
 }
 
 // enabled: turns the built-in loader on or off (applies to the next stream). channel: how that one is being loaded
@@ -454,6 +491,7 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
                 }
             }
         };
+        info.relist(&list.segments);
         let mut segs: Vec<Segment> = list.segments;
         // around an ad break a prefetch segment can't be told from an ad for sure (it has no title): wait until
         // it's listed as a normal one
@@ -494,7 +532,10 @@ async fn run(client: reqwest::Client, url: String, low_latency: bool, first: Pla
             }
             match copy(&client, &s.url, &mut out).await {
                 Piece::Closed => return,
-                Piece::Done => { info.segments.fetch_add(1, Ordering::Relaxed); }
+                Piece::Done => {
+                    info.segments.fetch_add(1, Ordering::Relaxed);
+                    info.keep(s);
+                }
                 Piece::Failed => { info.lost.fetch_add(1, Ordering::Relaxed); }
             }
         }
@@ -529,6 +570,22 @@ mod tests {
         assert_eq!(url("audio_only"), Some("https://a.example/a.m3u8"));
         assert_eq!(url("1920p60_portrait"), Some("https://a.example/tall.m3u8"));
         assert_eq!(url("720p60"), None);
+    }
+
+    #[test]
+    fn remembers_the_last_pieces() {
+        let seg = |num: u64, prefetch: bool, map: &str| Segment {
+            num, url: format!("https://a.example/{num}{}", if prefetch { "?p" } else { "" }), secs: 2.0, ad: false, prefetch, start: None, map: Some(map.into()),
+        };
+        let info = track("keeps");
+        assert!(recent_pieces("keeps", 60.0).is_empty());
+        for n in 0..200 { info.keep(seg(n, n > 197, if n < 150 { "a" } else { "b" })); }
+        assert_eq!(info.recent.lock().unwrap().len(), 65); // 130 s
+        info.relist(&[seg(198, false, "b"), seg(199, true, "b")]);
+        let got = recent_pieces("KEEPS", 30.0);
+        assert_eq!((got.len(), got[0].num, got[14].num), (15, 185, 199));
+        assert_eq!((got[13].url.as_str(), got[14].url.as_str()), ("https://a.example/198", "https://a.example/199?p"));
+        assert_eq!(recent_pieces("keeps", 130.0)[0].num, 150); // another format before that
     }
 
     #[test]

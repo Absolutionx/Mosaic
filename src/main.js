@@ -29,7 +29,7 @@ import { showRaidBanner, showRaidArrived, hideRaidBanner } from "./raid-banner.j
 import { dropsAutopilot } from "./drops-autopilot.js";
 import { initClips, toggleClipPanel } from "./clips.js";
 import { initChatOverlay } from "./chat-overlay.js";
-import { openDownloadDialog } from "./vod-downloads.js";
+import { openDownloadDialog, saveRecent } from "./vod-downloads.js";
 import { initEmoteCards } from "./emote-card.js";
 import { startWatchTracking } from "./watch-stats.js";
 import { maybeShowWhatsNew, openWhatsNew } from "./whats-new.js";
@@ -576,6 +576,14 @@ function clipRangeContext(live, twitch) {
   return null;
 }
 
+// a live Twitch stream whose last minutes can be saved to this computer (vod-downloads.js, saveRecent), or null.
+// Kick and a rewound stream don't come through the built-in loader
+function liveToSave() {
+  const channel = playbackControls.currentChannel;
+  if (!session.playing || !channel || playbackControls.isVod || playbackControls._isKickSession || playbackControls._liveDvr) return null;
+  return { channel, title: document.getElementById("channel-info-title")?.textContent?.trim() || "", audioOnly: playbackControls.currentQuality === "audio_only" && !playbackControls.autoQualityMode };
+}
+
 // clipping: the clip button opens the clip panel (clips.js), Alt+X clips instantly
 initClips({
   getContext: () => {
@@ -590,6 +598,7 @@ initClips({
       roomId: chat.roomId,
       channel: chat.channel,
       streamTitle: document.getElementById("channel-info-title")?.textContent?.trim() || "",
+      save: liveToSave(),
       behindLive: playbackControls.secondsBehindLive(),
       rewound: !!playbackControls._liveDvr,
       // a Twitch stream, known from the player rather than chat's room id (the clip command finds the channel itself)
@@ -1042,6 +1051,7 @@ function paletteActions() {
     }
     if (!playbackControls.isVod && !kick) {
       add("Create a clip", "Current stream", () => toggleClipPanel(document.getElementById("clip-btn")), { keys: ["Alt", "X"], suggested: true });
+      if (liveToSave()) add("Save the last 2 minutes to your PC", "Current stream", () => saveRecent(liveToSave(), 120), { keys: ["Alt", "S"], suggested: true });
     }
     add("Identify song (Track ID)", "Current stream", () => trackId.identify());
     const f = currentChannelFollowState();
