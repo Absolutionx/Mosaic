@@ -568,6 +568,7 @@ async fn latest_windows_build() -> Option<WindowsBuild> {
 }
 
 // other platforms: the newest streamlink release, to say an update exists
+#[cfg(not(target_os = "linux"))]
 async fn streamlink_latest_release() -> Option<String> {
     let json = github_json("https://api.github.com/repos/streamlink/streamlink/releases/latest").await?;
     let tag = json.get("tag_name")?.as_str()?.trim_start_matches(['v', 'V']).to_string();
@@ -599,8 +600,16 @@ pub async fn check_streamlink_update() -> Result<StreamlinkUpdateStatus, String>
         let latest = build.as_ref().map(|b| b.tag.clone());
         Ok(decide(installed, latest, build.is_some(), path, scope.map(str::to_string)))
     } else {
-        let (installed, latest) = tokio::join!(streamlink_installed_version(), streamlink_latest_release());
-        Ok(decide(installed, latest, false, path, None))
+        #[cfg(target_os = "linux")]
+        {
+            let (installed, latest, ready) = tokio::join!(streamlink_installed_version(), linux_latest(), linux_ready());
+            return Ok(decide(installed, latest, ready, path, Some("mosaic-linux".into())));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let (installed, latest) = tokio::join!(streamlink_installed_version(), streamlink_latest_release());
+            Ok(decide(installed, latest, false, path, None))
+        }
     }
 }
 
@@ -757,7 +766,47 @@ pub async fn update_streamlink() -> Result<String, String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) fn linux_tools_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute()).map(|p| p.join(".local/share/com.mosaic.desktop/streamlink"))
+}
+
+#[cfg(target_os = "linux")]
+async fn linux_ready() -> bool {
+    linux_tools_dir().is_some() && Command::new("/usr/bin/python3")
+        .args(["-I", "-c", "import sys,venv,ensurepip; sys.exit(sys.version_info < (3,10))"])
+        .output().await.is_ok_and(|out| out.status.success())
+}
+
+#[cfg(target_os = "linux")]
+async fn linux_latest() -> Option<String> {
+    let release: serde_json::Value = crate::http::client().get("https://pypi.org/pypi/streamlink/json")
+        .timeout(std::time::Duration::from_secs(15)).send().await.ok()?
+        .error_for_status().ok()?.json().await.ok()?;
+    let v = release["info"]["version"].as_str()?;
+    (v.split('.').count() == 3 && v.split('.').all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
+        .then(|| v.to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn update_streamlink() -> Result<String, String> {
+    let dir = linux_tools_dir().ok_or("No Linux home directory")?;
+    let version = linux_latest().await.ok_or("Couldn't check Streamlink on PyPI.")?;
+    let installed = streamlink_installed_version().await.ok_or("Streamlink wasn't found.")?;
+    if !version_newer(&version, &installed) { return Ok("Streamlink is current.".into()); }
+    let out = Command::new("/usr/bin/python3").args(["-I", "-c", include_str!("linux_streamlink.py")])
+        .arg(dir).arg(&version).kill_on_drop(true).output().await.map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr);
+        return Err(detail.lines().last().unwrap_or("Installation failed.").chars().take(220).collect());
+    }
+    crate::stream_relay::probe_streamlink_version().await;
+    Ok(format!("Mosaic now uses Streamlink {version}."))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 #[tauri::command]
 pub async fn update_streamlink() -> Result<String, String> {
     Err("Update streamlink the way you installed it: brew upgrade streamlink, or pip install -U streamlink.".into())

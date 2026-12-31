@@ -3053,7 +3053,7 @@ document.addEventListener("mosaic:lurk", (e) => syncPreload(e.detail?.on ? 0 : 3
 // whenever the window is hidden to the tray so the app stays quiet and light while still receiving
 // whispers and live/category notifications (those run in the still-alive webview).
 {
-  const closeToTray = localStorage.getItem("closeToTray") !== "0"; // default on
+  const closeToTray = getSetting("closeToTray");
   invoke("set_close_to_tray", { enabled: closeToTray }).catch(() => {});
   listen("hidden-to-tray", () => {
     // nothing preloads while Mosaic sits in the tray; it starts again when the window comes back

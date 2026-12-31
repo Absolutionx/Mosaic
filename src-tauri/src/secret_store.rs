@@ -242,7 +242,8 @@ mod tests {
         super::write_private(&p, b"new").unwrap();
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(std::fs::read(&p).unwrap(), b"new");
-        save_in(Some(&d), &svc(), "tok.json", "x").unwrap();
+        // A successful Keychain save deliberately leaves no file on macOS.
+        super::write_file(Some(&d), "tok.json", "x").unwrap();
         assert_eq!(std::fs::metadata(d.join("tok.json")).unwrap().permissions().mode() & 0o777, 0o600);
     }
 

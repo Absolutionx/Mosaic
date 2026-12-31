@@ -50,12 +50,25 @@ body.kick-mode {
   margin: 0;
   padding: 0;
 }
+/* Linux has no Segoe UI, and draws light text on dark thinner than Windows does. Mosaic UI is Selawik (Microsoft's
+   free stand-in for Segoe UI) with every outline a hair thicker and Segoe UI's spacing, so text is as wide and as heavy
+   as on Windows and nothing needs correcting per label. Made by scripts/make-linux-font.py; licence in fonts/.
+   Letters it doesn't have (Cyrillic, Japanese, ...) come from the system's fonts. The files are only read on Linux: nothing else
+   uses the family (--font-ui). main.rs sets how they are drawn */
+@font-face { font-family: "Mosaic UI"; font-weight: 400 500; font-display: block; src: url("./fonts/mosaic-ui-latin-400.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Mosaic UI"; font-weight: 600; font-display: block; src: url("./fonts/mosaic-ui-latin-600.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Mosaic UI"; font-weight: 700 900; font-display: block; src: url("./fonts/mosaic-ui-latin-700.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Mosaic UI"; font-weight: 400 500; font-display: block; src: url("./fonts/mosaic-ui-latin-ext-400.woff2") format("woff2"); unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF; }
+@font-face { font-family: "Mosaic UI"; font-weight: 600; font-display: block; src: url("./fonts/mosaic-ui-latin-ext-600.woff2") format("woff2"); unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF; }
+@font-face { font-family: "Mosaic UI"; font-weight: 700 900; font-display: block; src: url("./fonts/mosaic-ui-latin-ext-700.woff2") format("woff2"); unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF; }
+html { --font-ui: "Segoe UI"; }
+html[data-desktop-os="linux"] { --font-ui: "Mosaic UI"; }
 html, body {
   width: 100%;
   height: 100%;
   background: var(--m-bg);
   color: var(--m-text);
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-ui), system-ui, sans-serif;
   overflow: hidden;
 }
 #app {
@@ -5697,7 +5710,7 @@ body.multiview-active .deps-banner {
 body {
   background: var(--m-bg);
   color: var(--m-text);
-  font-family: "Hanken Grotesk","Segoe UI",system-ui,sans-serif;
+  font-family: "Hanken Grotesk",var(--font-ui),system-ui,sans-serif;
 }
 
 /* Light themes (themes.js): colored text (pale reds, greens, yellows tuned for dark panels) is darkened
@@ -5750,7 +5763,7 @@ header {
   flex-shrink: 0;
 }
 .mosaic-brand-name {
-  font-family: "Space Grotesk","Segoe UI",sans-serif;
+  font-family: "Space Grotesk",var(--font-ui),sans-serif;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: .3px;
@@ -8263,7 +8276,7 @@ body.cards-sized .home-grid.home-continue-grid:not(.about-vods-grid) { grid-temp
   border: 1px solid var(--m-border, #29313d);
   border-radius: 7px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-  font-family: "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  font-family: "Hanken Grotesk", var(--font-ui), system-ui, sans-serif;
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
@@ -9572,6 +9585,9 @@ header.header-cramped .titlebar-action-buttons { gap: 4px; }
   transition: opacity .1s ease, transform .1s ease;
 }
 .nav-tip.show { opacity: 1; transform: none; }
+
+/* WebKitGTK draws the sidebar's scrollbar over the rows instead of beside them, so they keep clear of it */
+html[data-desktop-os="linux"] #app:not(.sidebar-collapsed) #channels-sidebar { padding-right: 18px; }
 
 /* past broadcasts above About (main.js, channel-about.js): one row of cards */
 .about-vods { margin-bottom: 26px; }

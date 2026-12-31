@@ -1426,9 +1426,13 @@ export class ChannelsSidebar {
     el.style.display = "block";
     const r = row.getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
-    let left = r.right + 10;
-    if (left + w > window.innerWidth - 8) left = Math.max(8, r.left - w - 10);
-    const top2 = Math.min(window.innerHeight - h - 8, Math.max(8, r.top + r.height / 2 - h / 2));
+    // Rows end before the scroll gutter. Keep the card clear of the whole sidebar.
+    const sidebar = row.closest("#channels-sidebar")?.getBoundingClientRect() ?? r;
+    const maxLeft = window.innerWidth - w - 8;
+    const right = sidebar.right + 10;
+    const left = Math.max(8, right <= maxLeft ? right :
+      sidebar.left >= w + 18 ? sidebar.left - w - 10 : maxLeft);
+    const top2 = Math.max(8, Math.min(window.innerHeight - h - 8, r.top + (r.height - h) / 2));
     el.style.left = `${left}px`;
     el.style.top = `${top2}px`;
   }

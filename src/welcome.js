@@ -7,6 +7,7 @@
 // Everything it changes is a normal setting or the usual sign-in, so skipping part way leaves nothing half done.
 
 import { invoke } from "@tauri-apps/api/core";
+import { installHint } from "./stream-tools.js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSetting, setSetting } from "./settings.js";
@@ -208,6 +209,7 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
   // 1) Streamlink and FFmpeg: what plays streams (and keeps the ads out). install them here if they're missing
   async function streamsStep(c) {
+    const hint = installHint();
     heading(c, stepName(), "Get streams playing",
       "Mosaic plays streams through two free tools, Streamlink and FFmpeg. Streamlink is also what keeps the ads out.");
     const TOOLS = [["streamlink", "Streamlink"], ["ffmpeg", "FFmpeg"]];
@@ -270,12 +272,16 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
       } catch {
         ok = null;
         TOOLS.forEach(([k]) => setRow(k, "missing", "Not installed"));
-        note.textContent = "Couldn't check right now. Mosaic will offer to install them when you start a stream.";
+        note.textContent = hint || "Couldn't check right now. Mosaic will offer to install them when you start a stream.";
         return null;
       }
     };
     const s = await check();
-    if (s && !ok) {
+    if (hint && !ok) {
+      note.textContent = hint;
+      install.style.display = "";
+      install.textContent = "Check again";
+    } else if (s && !ok) {
       install.style.display = "";
       note.textContent = "Installing uses winget and takes a minute or two. Windows may ask for permission.";
       // Install is the main button here; carrying on without it is the quiet one
@@ -288,6 +294,13 @@ export async function openWelcome({ replay = false, cover = false } = {}) {
 
     install.addEventListener("click", async () => {
       const st = await check();
+      if (hint) {
+        if (ok) {
+          install.style.display = "none";
+          note.textContent = "You're ready to watch.";
+        }
+        return;
+      }
       const todo = TOOLS.filter(([k]) => !st?.[k]).map(([k]) => k);
       if (!todo.length) { install.style.display = "none"; return; }
       install.disabled = true;

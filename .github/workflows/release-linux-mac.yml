@@ -1,0 +1,139 @@
+# Builds the Linux .deb and the two macOS .dmg files, and attaches them to the release for the version in
+# tauri.conf.json (v1.16.0 for 1.16.0). The Windows installer comes from release-windows.yml and is never touched.
+#
+# A file the release already has is left as it is: raise the version to publish a new one. If the release doesn't
+# exist yet or is still a draft, nothing is attached; re-run this once it's published.
+#
+# The Mac app has only an ad-hoc signature (no Apple Developer account), so macOS asks people to allow it once in
+# System Settings > Privacy & Security. Neither build updates itself.
+
+name: Release Linux and macOS
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [linux-validation]
+
+# nothing by default; each job asks for only what it needs
+permissions: {}
+
+concurrency:
+  group: release-linux-mac
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
+        with:
+          toolchain: stable
+      - run: bash scripts/linux-deps.sh
+      - run: npm ci
+      - run: npm run tauri build -- --bundles deb
+        env:
+          # Kick login's client secret, baked in at build time (kick_oauth.rs)
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+      - name: Install the .deb and check the app opens
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          bash scripts/linux-smoke.sh
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: release-linux
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            label: Apple Silicon
+          - runner: macos-26-intel
+            target: x86_64-apple-darwin
+            label: Intel
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable branch, 10-25-26
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - run: npm ci
+      - run: npm run tauri build -- --target ${{ matrix.target }}
+        env:
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+      - name: Check the signature and that the app opens
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Mosaic.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          "$app/Contents/MacOS/$exe" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          swift .github/check-window.swift "$pid"
+          sleep 3
+          kill -0 "$pid"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: release-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Attach to the release
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # upload files to the release
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53  # v6.0.0
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
+      - name: Attach the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          deb=$(basename files/*_amd64.deb)
+          version=${deb#*_}; version=${version%_amd64.deb}
+          tag="v$version"
+          if ! info=$(gh release view "$tag" --json isDraft,assets) || [ "$(jq -r .isDraft <<< "$info")" = "true" ]; then
+            echo "::warning::There's no published release $tag. Re-run this once there is."; exit 0
+          fi
+          for f in files/*.deb files/*.dmg; do
+            name=$(basename "$f")
+            if jq -e --arg n "$name" '.assets[] | select(.name == $n)' <<< "$info" > /dev/null; then
+              echo "::notice::$tag already has $name; leaving it as it is."; continue
+            fi
+            gh release upload "$tag" "$f"
+            echo "Attached $name to $tag" >> "$GITHUB_STEP_SUMMARY"
+          done
