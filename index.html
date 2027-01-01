@@ -76,9 +76,9 @@
           <span id="back-to-stream-label">Now watching</span>
         </button>
         <!-- Input + Watch as one attached launcher, with a leading search icon. -->
-        <div class="channel-launcher">
+        <div class="channel-launcher idle">
           <svg class="launcher-search-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <input id="channel-input" type="text" placeholder="Twitch channel name" />
+          <input id="channel-input" type="text" placeholder="Search or paste a link" autocomplete="off" spellcheck="false" />
           <button id="watch-btn">Watch</button>
         </div>
         <!--
@@ -165,9 +165,9 @@
           <div class="sidebar-section-title" id="followed-section-title">Followed Channels</div>
           <div id="followed-channels-list"></div>
           <button id="followed-show-more-btn" class="sidebar-show-more" style="display:none"></button>
-          <div id="followed-login-prompt" class="sidebar-login-prompt">
-            Log in with Twitch to see your followed channels here.
-          </div>
+          <button type="button" id="followed-login-prompt" class="sidebar-login-prompt">
+            <b>Log in with Twitch</b> to see the channels you follow here.
+          </button>
           <div class="sidebar-section-divider"></div>
         </div>
         <!-- signed in, but the account isn't linked (pin-auth.js): offered where the recommendations would be.
@@ -247,7 +247,7 @@
             </button>
             <div class="pip-placeholder" id="pip-placeholder">
               <svg viewBox="0 0 24 24" width="48" height="48"><rect x="2" y="4" width="20" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="12" y="11" width="8" height="6" rx="0.5" fill="currentColor"/></svg>
-              Playing in Picture in Picture
+              Playing in a pop-out window
               <!--
                 Rescue controls for a PiP window you can no longer reach.
                 The PiP is a frameless, always-on-top, skip-taskbar OS
@@ -334,7 +334,7 @@
               <button id="theater-btn" class="control-btn theater-btn" title="Theater Mode (T)">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="2" y="5" width="20" height="14" rx="1.5" stroke="currentColor" stroke-width="1.5"/></svg>
               </button>
-              <button id="pip-btn" class="control-btn pip-btn" title="Picture in Picture">
+              <button id="pip-btn" class="control-btn pip-btn" title="Pop out (picture in picture)">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="2" y="4" width="20" height="16" rx="1.5" stroke="currentColor" stroke-width="1.5"/><rect x="12" y="11" width="8" height="6" rx="0.5" fill="currentColor"/></svg>
               </button>
               <button id="fullscreen-btn" class="control-btn fullscreen-btn" title="Fullscreen (F)">
@@ -489,8 +489,7 @@
               browsable-grid-of-emotes button the official Twitch site and
               the 7TV browser extension both put here.
             -->
-            <!-- Chat settings: opens a small popup menu combining the chat filter and pinned-messages
-                 setup (formerly two separate buttons up in the chat header). Menu built in main.js. -->
+            <!-- Chat settings: opens Settings on its Chat page (main.js) -->
             <button id="chat-settings-btn" class="chat-settings-btn" type="button" title="Chat settings">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
@@ -550,19 +549,6 @@
       overflow/scroll container.
     -->
     <div id="emote-picker-menu" class="emote-picker-menu"></div>
-
-    <!-- Chat settings popup: small menu opened by #chat-settings-btn, launches the chat-filter and
-         pinned-messages modals (which formerly had their own toolbar buttons). Positioned in JS. -->
-    <div id="chat-settings-menu" class="chat-settings-menu" style="display:none">
-      <button class="chat-settings-menu-item" data-action="drops">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
-        <span>Drops</span>
-      </button>
-      <button class="chat-settings-menu-item" data-action="settings">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-        <span>All settings…</span>
-      </button>
-    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

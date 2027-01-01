@@ -108,7 +108,7 @@ const CHAPTERS = [
     { target: ["#home-tab", "#browse-tab", "#videos-tab"], title: "Home, Browse and Videos",
       text: "Home has your live channels and picks for you. Browse has every category. Videos lists new past broadcasts from the channels you follow." },
     { target: ["#channel-input", "#watch-btn"], fallback: ["#header-search-btn"], title: "Go straight to a channel",
-      text: "Type a name or paste a link and press Enter. Ctrl+K opens a search for channels, pages and settings from anywhere." },
+      text: "Search for a channel or category, or paste a link. Ctrl+K opens the same search from anywhere." },
     { target: ["#platform-toggle"], fallback: ["#login-btn", "#kick-login-btn"], title: "Twitch or Kick",
       text: "Switches what Home, Browse and search show. A stream you're watching keeps playing." },
   ] },

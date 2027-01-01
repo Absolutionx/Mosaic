@@ -12,6 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getSetting, onSettingChange } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
+import { signedIn, logIn } from "./auth.js";
 
 const LUNA_URL = "https://luna.amazon.com/";
 const SEEN_KEY = "lunaSeenOffers";
@@ -212,10 +213,11 @@ function render() {
     scroll.append(p);
   } else if (connected === false) {
     const p = el("div", "luna-note");
-    const go = el("button", "luna-btn primary", "Link account");
+    const out = !signedIn();
+    const go = el("button", "luna-btn primary", out ? "Log in with Twitch" : "Link account");
     go.type = "button";
-    go.addEventListener("click", () => { closeLunaPanel(); deps.connectTwitch(() => { resetLuna(); openLunaPanel(); }); });
-    p.append(el("div", null, "Your Prime offers need your Twitch account linked, like drops and channel points."), go);
+    go.addEventListener("click", () => { closeLunaPanel(); if (out) { logIn(); return; } deps.connectTwitch(() => { resetLuna(); openLunaPanel(); }); });
+    p.append(el("div", null, out ? "Log in to see your Prime offers." : "Your Prime offers need your Twitch account linked, like drops and channel points."), go);
     scroll.append(p);
   } else if (!data && (loading || connected === null)) {
     scroll.append(el("div", "notif-empty", "Loading…"));

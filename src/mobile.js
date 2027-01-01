@@ -95,6 +95,7 @@ let searchEl = null;
 //   onMentions(fn)           fn(unseen) whenever that count changes
 //   openUser(login)          that person's user card
 //   openSettings()           the Settings page
+//   openDrops()              the Drops page
 export function initMobile(d = {}) {
   if (!isAndroid) return;
   deps = d;
@@ -1736,7 +1737,7 @@ function openChatMenu() {
     const bal = document.getElementById("rewards-balance")?.textContent?.trim();
     item("points", "Channel points", () => press("rewards-btn"), { sub: bal ? `${bal} points` : "" });
   }
-  if (!kick) item("drops", "Drops", () => document.querySelector('#chat-settings-menu [data-action="drops"]')?.click());
+  if (!kick) item("drops", "Drops", () => deps.openDrops?.());
   if (shown("modmenu-btn")) item("shield", "Moderator controls", () => press("modmenu-btn"));
   if (shown("modlog-btn")) item("gavel", "Mod actions log", () => press("modlog-btn"), { dot: document.getElementById("modlog-btn").classList.contains("has-unread") });
   if (getSetting("mentionsButton") !== "hidden") {
@@ -1744,7 +1745,7 @@ function openChatMenu() {
     item("at", "Mentions", () => deps.openMentions?.(), { sub: n.unseen ? `${n.unseen} new` : n.total ? `${n.total}` : "None yet", dot: n.unseen > 0 });
   }
   item("people", "Chatters", () => openChatters(), { sub: info.users?.length ? `${info.users.length.toLocaleString()} seen` : "" });
-  item("sliders", "All settings", () => document.querySelector('#chat-settings-menu [data-action="settings"]')?.click());
+  item("sliders", "All settings", () => deps.openSettings?.());
   shade.appendChild(sheet);
   shade.addEventListener("click", (e) => { if (e.target === shade) close(); });
   dragToClose(sheet, close);

@@ -2885,11 +2885,7 @@ body.kick-mode .sidebar-channel-name {
   font-size: 12px;
 }
 
-/* Auto-loading footer under both infinite-scrolling grids on the
-   Browse page (Categories and Live Channels) - replaces a clickable
-   "Show more" button, since the next page now loads automatically
-   as the user scrolls near the bottom (_handleScroll() in
-   browse.js), matching twitch.tv's own directory. */
+/* the foot of Browse's lists: scrolling loads a few pages, then a Show more button (browse.js _buildPaginationFooter) */
 /* a category's page (browse.js _renderCategory): Sort by at the right of the Back row, Load more at the end */
 .browse-category-sort { margin-left: auto; }
 .browse-category-footer { flex-direction: column; gap: 6px; margin: 20px 0 8px; }
@@ -2901,6 +2897,13 @@ body.kick-mode .sidebar-channel-name {
 }
 .browse-load-more-btn:hover { background: var(--m-raised, #242b36); border-color: var(--m-faint, #3a4352); }
 .browse-load-more-btn:focus-visible { outline: none; border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
+/* Live Channels on its way: the shape of the cards to come. fades in, so a quick answer doesn't flash it */
+.browse-loading-grid { animation: browse-loading-in .25s ease .12s both; pointer-events: none; }
+@keyframes browse-loading-in { from { opacity: 0; } }
+.browse-loading-card > * { display: block; border-radius: 6px; background: var(--m-surface-2, #1c222c); }
+.browse-loading-card i { aspect-ratio: 16 / 9; border-radius: 10px; }
+.browse-loading-card b { height: 12px; margin: 12px 30% 0 42px; }
+.browse-loading-card b + b { margin: 8px 50% 34px 42px; }
 .browse-category-note { font-size: 12px; color: var(--m-muted, #9aa5b4); }
 .browse-pagination-footer {
   display: flex;
@@ -3433,56 +3436,8 @@ body.kick-mode .sidebar-channel-name {
   flex-shrink: 0;
 }
 .chat-settings-btn:hover { color: var(--m-text); }
-.chat-settings-btn.open {
-  color: var(--m-text);
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--m-text) 55%, transparent));
-}
 .chat-settings-btn svg { transition: transform .25s ease; }
 .chat-settings-btn:hover svg { transform: rotate(35deg); }
-
-/* Chat settings popup menu (launched by the gear). Fixed-position flyout, positioned in main.js. */
-.chat-settings-menu {
-  position: fixed;
-  flex-direction: column;
-  min-width: 230px;
-  background: var(--m-surface, #18181b);
-  border: 1px solid var(--m-border, #3a3a3d);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-  z-index: 12000;
-  padding: 5px;
-}
-.chat-settings-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 10px;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--m-text, #e7ebf2);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-.chat-settings-menu-item:hover { background: var(--m-surface-2, #1c222c); }
-.chat-settings-menu-item svg { flex: 0 0 auto; color: var(--m-muted, #9aa5b4); }
-.chat-settings-menu-item:hover svg { color: var(--m-text, #e7ebf2); }
-/* divider + toggle row (e.g. "Minimize to tray on close") */
-.chat-settings-menu-divider {
-  height: 1px; margin: 4px 8px; background: var(--m-border-soft, #212832);
-}
-.chat-settings-menu-toggle {
-  cursor: pointer;
-}
-.chat-settings-menu-toggle span { flex: 1; }
-.chat-settings-menu-toggle input[type="checkbox"] {
-  width: 15px; height: 15px; flex: 0 0 auto; cursor: pointer;
-  accent-color: var(--n-fill); margin: 0;
-}
 
 /* --- Chat message hover actions (copy / reply / mod tools) --- */
 .chat-line {
@@ -6004,7 +5959,15 @@ body.mobile .sidebar-collapse-btn,
   color: var(--m-muted);
   background: color-mix(in srgb, var(--m-text) 2%, transparent);
   font-size: 11.5px;
+  font-family: inherit;
+  text-align: left;
+  width: calc(100% - 16px);
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
 }
+.sidebar-login-prompt b { color: var(--m-text); }
+.sidebar-login-prompt:hover { background: var(--m-surface-2, #1c222c); border-color: var(--m-muted); }
+.sidebar-login-prompt:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); }
 .sidebar-show-more {
   margin: 4px 10px 8px;
   width: calc(100% - 20px);
@@ -7183,6 +7146,11 @@ button:active { transform: translateY(1px); }
 .home-carousel-card.hype-active,
 .home-grid-card.hype-active { overflow: visible; box-shadow: none; } /* the glow replaces the card's own shadow, as before */
 .home-carousel-card.hype-active > .home-carousel-thumb { border-radius: 7px 7px 0 0; }
+/* the picture's own shadow fell over the glow, which looked dimmer around the top half */
+.home-grid-card.hype-active .home-grid-thumb-wrap { box-shadow: none; }
+/* the line stands a little off the card, the same all around: right against a bright picture it looked dim, and the
+   avatar and tags touched it */
+.home-grid-card.hype-active::before, .home-grid-card.hype-active::after { inset: -4px; border-radius: 13px; }
 
 .hype-active::before,
 .hype-active::after {
@@ -7671,7 +7639,7 @@ header {
   top: 0;
   right: 0;
   width: 132px;
-  height: 40px;
+  height: 32px; /* the header's buttons start at 38px: the hover color stays clear of them */
   z-index: 1001;
   display: flex;
   align-items: stretch;
@@ -7680,7 +7648,7 @@ header {
 
 .win-btn {
   width: 44px;
-  height: 40px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9436,6 +9404,19 @@ body.reduce-motion *::after { animation: none !important; transition: none !impo
   animation: cp-in .16s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes cp-in { from { opacity: 0; transform: translate(-50%, -6px) scale(.985); } }
+/* the header's search box: its results, under it (the box itself stays as it is) */
+.cp-drop { position: fixed; z-index: 11950; transform: none; border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 0, 0, .55); animation: cp-drop-in .16s ease-out; }
+@keyframes cp-drop-in { from { opacity: 0; transform: translateY(-5px); } }
+.cp-drop .cp-foot { flex-wrap: nowrap; justify-content: space-between; gap: 8px; padding: 10px 14px; white-space: nowrap; }
+/* as wide as its results while it's open, when the header has the room */
+header .channel-launcher.cp-open, header .channel-launcher.cp-closing { transition: width .18s ease-out, max-width .18s ease-out, border-color .15s ease, box-shadow .15s ease; }
+@media (min-width: 1600px) { header .channel-launcher.cp-open { width: 540px; max-width: 540px; } }
+.channel-launcher.cp-open.playing::before { display: none; }
+.channel-launcher.cp-open.playing .launcher-search-icon { display: block; }
+header .channel-launcher.cp-open input { padding-left: 34px; }
+body:not(.kick-mode) header .channel-launcher.idle #watch-btn { display: none; }
+body:not(.kick-mode) header .channel-launcher.idle input { padding-right: 14px; }
+@media (prefers-reduced-motion: reduce) { .cp-drop { animation: none; } header .channel-launcher.cp-open, header .channel-launcher.cp-closing { transition: none; } }
 .cp-input { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--m-border-soft, #212832); color: var(--m-muted, #9aa5b4); }
 .cp-input input { flex: 1; min-width: 0; background: none; border: none; outline: none; font: inherit; font-size: 16px; color: var(--m-text, #e7ebf2); }
 .cp-input input::placeholder { color: var(--m-faint, #697386); }
@@ -9474,8 +9455,9 @@ body.reduce-motion *::after { animation: none !important; transition: none !impo
 .cp-foot {
   display: flex; align-items: center; gap: 14px; padding: 9px 14px; flex-wrap: wrap;
   border-top: 1px solid var(--m-border-soft, #212832); background: rgba(0, 0, 0, 0.12);
-  font-size: 11.5px; color: var(--m-faint, #697386);
+  font-size: 12.5px; color: var(--m-muted, #9aa5b4);
 }
+.cp-foot .cp-kbd { min-width: 21px; height: 21px; font-size: 11.5px; color: var(--m-text, #e7ebf2); }
 .cp-foot > span { display: inline-flex; align-items: center; gap: 5px; }
 .cp-foot-right { margin-left: auto; }
 /* settings row the palette jumped to */
@@ -10283,7 +10265,6 @@ body.kick-mode #drops-tab { display: none; }
 .bm-panel .hub-body { padding-top: 14px; }
 
 /* chat settings menu: Drops is Twitch-only, like the header tab */
-body.kick-mode .chat-settings-menu-item[data-action="drops"] { display: none; }
 
 
 /* ==== Hype train, full version (hype-train.js) ==== */
@@ -10750,8 +10731,9 @@ body:not(.rich-glow) #ambient-glow-wrap::after { display: none; }
   background: var(--m-surface-2, #1c222c); color: var(--m-text, #e7ebf2); border: 1px solid var(--m-border, #29313d);
 }
 .luna-btn:hover:not(:disabled) { background: var(--m-raised, #232b36); border-color: var(--m-muted, #9aa5b4); }
-.luna-btn.primary { background: var(--n-fill); color: var(--n-fill-fg); border-color: transparent; }
-.luna-btn.primary:hover:not(:disabled) { background: var(--n-fill-hover); border-color: transparent; }
+/* the one to press: a little lighter than the others, not filled white */
+.luna-btn.primary { background: var(--m-raised, #232b36); }
+.luna-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--m-text) 16%, var(--m-surface-2, #1c222c)); }
 .luna-btn:disabled { opacity: .6; cursor: default; }
 .luna-btn.small { width: auto; padding: 4px 10px; font-size: 12px; }
 .luna-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-text) 25%, transparent); }
@@ -11355,7 +11337,6 @@ body.mobile .m-tabs {
 }
 .m-sheet-item:active { background: var(--m-surface-2, #1c222c); }
 body.mobile .quality-menu.open,
-body.mobile #chat-settings-menu,
 body.mobile .emote-picker-menu {
   left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; transform: none !important;
   width: auto !important; max-width: none !important; min-width: 0 !important;
@@ -11557,6 +11538,13 @@ body.mobile #browse-page .home-grid-title,
 body.mobile #browse-page .home-grid-game { font-size: 13.5px; font-weight: 400; color: var(--m-text, #e7ebf2); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; -webkit-line-clamp: unset; }
 /* categories: three across the full width */
 body.mobile .browse-games-grid { padding: 4px 16px 16px !important; gap: 14px 10px !important; }
+/* the genres: one row you slide, edge to edge */
+body.mobile .browse-genres-row { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0 14px; padding: 2px 16px; scrollbar-width: none; overscroll-behavior-x: contain; }
+body.mobile .browse-genres-row::-webkit-scrollbar { display: none; }
+body.mobile .browse-genres-row > * { flex: none; }
+body.mobile .browse-following-note, body.mobile .browse-genre-note { padding-left: 16px; padding-right: 16px; }
+/* as wide as the screen even when every line in it is short */
+body.mobile .m-page { width: 100%; box-sizing: border-box; }
 body.mobile .browse-game-name { font-size: 13.5px; }
 body.mobile .browse-game-viewers { font-size: 12.5px; }
 
@@ -11852,7 +11840,6 @@ body.mobile .vod-card-download { display: none !important; }
   }
   body.mobile .m-options { max-height: calc(100% - 16px); }
   body.mobile .quality-menu.open,
-  body.mobile #chat-settings-menu,
   body.mobile .emote-picker-menu {
     left: auto !important; right: calc(8px + env(safe-area-inset-right, 0px)) !important; bottom: 8px !important;
     width: min(380px, 46vw) !important; max-height: calc(100% - 16px); overflow-y: auto;
@@ -12716,8 +12703,7 @@ body.mobile .browse-category-sort .browse-ctl { flex: 1 1 0; min-width: 0; max-w
 .mention-item-text { margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--m-text, #e7ebf2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* MultiView dock contents: layout buttons, one chip per stream, add, then the audio mode and window buttons */
-.mv-dock-layouts { display: flex; align-items: center; gap: 2px; }
-.multiview-few .mv-dock-layouts { display: none; }
+.multiview-few .mv-dock-layout { display: none; }
 .mv-dock-chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .mv-dock-chips:empty { display: none; }
 .mv-chip {
@@ -12770,23 +12756,21 @@ body.mobile .browse-category-sort .browse-ctl { flex: 1 1 0; min-width: 0; max-w
   border: 1px dashed color-mix(in srgb, var(--m-muted) 70%, transparent);
   border-radius: 17px;
 }
-.mv-dock-audio {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 32px; padding: 0 10px;
-  background: transparent; border: none; border-radius: 8px;
-  color: var(--m-muted); font-size: 12.5px; font-weight: 600; cursor: pointer;
-}
-.mv-dock-audio:hover { background: var(--m-raised); color: var(--m-text); }
-.mv-dock-audio.active { background: var(--m-surface-2); color: var(--m-text); }
 .multiview-dock button:focus-visible,
 .multiview-dock .multiview-add-input:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
 }
 .mv-dock-add[aria-expanded="true"]::after { display: none; }
-/* the tile's own sound controls only matter in fullscreen; otherwise the dock's chips have them */
-.multiview-tile-video:not(:fullscreen) .multiview-tile-mute,
-.multiview-tile-video:not(:fullscreen) .multiview-tile-volume { display: none; }
+/* a small tile has room for the speaker button only; its slider comes out while you point at it */
+.multiview-tile-video { container-type: inline-size; }
+@container (max-width: 420px) {
+  .multiview-tile-volume { width: 0 !important; margin: 0 !important; opacity: 0; transition: width .15s ease .25s, opacity .15s ease .25s; }
+  .multiview-tile-mute:hover + .multiview-tile-volume, .multiview-tile-volume:hover, .multiview-tile-volume:focus-visible { width: 56px !important; margin: 0 4px !important; opacity: 1; transition-delay: 0s; }
+}
+/* smaller still: the sound and Remove stay */
+@container (max-width: 310px) { .multiview-tile-pip, .multiview-tile-quality { display: none; } }
+@container (max-width: 210px) { .mv-tile-row .mv-tile-live, .multiview-tile-fs { display: none; } }
 .mv-chip { touch-action: none; }
 .mv-chip-dragging { opacity: 0.45; }
 .mv-chip-dropover { border-color: rgba(255, 255, 255, 0.85); border-style: dashed; }
@@ -13099,3 +13083,244 @@ body.account-unlinked #user-menu-link { display: flex; align-items: center; just
 .m-link-card .link-card-text { margin: 5px 0 14px; font-size: 14px; }
 .m-link-card .link-card-btn { min-height: 44px; border-radius: 11px; font-size: 15px; }
 .m-link-card .link-card-close { top: 4px; right: 4px; width: 44px; height: 44px; font-size: 14px; }
+
+/* ---- MultiView kept playing in a bar at the bottom while you browse (multiview.js minimize): the same tiles, small,
+   then who you're hearing with their sound ---- */
+.mv-mini-side { display: none; }
+.multiview-overlay.multiview-mini {
+  display: flex; flex-direction: row; align-items: center; gap: 14px;
+  inset: auto auto 18px var(--mini-x, 50%); transform: translateX(-50%);
+  max-width: calc(var(--mini-w, 100vw) - 32px); padding: 7px; z-index: 990;
+  background: color-mix(in srgb, var(--m-surface, #161b22) 88%, transparent); backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid color-mix(in srgb, var(--m-text) 11%, transparent); border-radius: 16px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+  animation: mv-mini-in .26s cubic-bezier(.2, .9, .3, 1);
+}
+@keyframes mv-mini-in { from { opacity: 0; transform: translate(-50%, 24px); } }
+/* the page fades out behind it, so it doesn't sit on top of busy cards */
+body.multiview-minimized #video-column::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 150px; z-index: 5; pointer-events: none;
+  background: linear-gradient(to top, var(--m-bg, #0e1116) 12%, color-mix(in srgb, var(--m-bg, #0e1116) 72%, transparent) 50%, transparent);
+}
+.multiview-mini .multiview-chat, .multiview-mini .multiview-dock, .multiview-mini .multiview-empty, .multiview-mini .mv-win-controls,
+.multiview-mini .mv-tile-top, .multiview-mini .multiview-tile-video::before,
+.multiview-mini .mv-seek, .multiview-mini .mv-tile-play, .multiview-mini .mv-tile-live, .multiview-mini .multiview-tile-quality,
+.multiview-mini .multiview-tile-mute, .multiview-mini .multiview-tile-volume,
+.multiview-mini .multiview-tile-pip, .multiview-mini .multiview-tile-fs { display: none !important; }
+.multiview-mini .multiview-body, .multiview-mini .multiview-grid-wrap { flex: 0 1 auto; min-width: 0; }
+.multiview-mini .multiview-grid { position: static; display: flex; gap: 5px; padding: 0; overflow: visible; }
+.multiview-mini .multiview-tile {
+  flex: 0 1 114px; width: 114px; min-width: 50px; height: auto; aspect-ratio: 16 / 9; position: relative; border: 0; border-radius: 10px;
+}
+/* the one you hear is bright, the others step back until you point at them */
+.multiview-mini .multiview-tile-video video { object-fit: cover; opacity: .42; transition: opacity .18s ease; }
+.multiview-mini .multiview-tile:hover video, .multiview-mini .mv-tile-heard video,
+.multiview-mini .multiview-grid:not(:has(.mv-tile-heard)) .multiview-tile-focused video { opacity: 1; }
+.multiview-mini .multiview-tile-loading { font-size: 0; }
+.multiview-mini .multiview-tile-overlay { inset: 0; padding: 0; background: linear-gradient(to top, rgba(0, 0, 0, .78), transparent 62%); }
+.multiview-mini .multiview-tile.mv-tile-paused:not(:hover) .multiview-tile-overlay { opacity: 0; }
+.multiview-mini .multiview-tile:focus-within .multiview-tile-overlay { opacity: 1; }
+.multiview-mini .multiview-tile-overlay::after {
+  content: attr(data-name); position: absolute; left: 8px; right: 8px; bottom: 5px; color: #fff; font-size: 11.5px; font-weight: 650;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+}
+.multiview-mini .mv-tile-row { position: absolute; top: 4px; right: 4px; z-index: 1; }
+.multiview-mini .multiview-tile-remove { width: 20px; height: 20px; padding: 0; border-radius: 50%; background: rgba(0, 0, 0, .7); }
+.multiview-mini .multiview-tile-remove svg { width: 11px; height: 11px; }
+.multiview-mini .mv-mini-side { display: flex; align-items: center; gap: 10px; flex: none; padding-right: 3px; }
+.mv-mini-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+/* one width whoever it is, so the bar doesn't shift when you switch streams */
+.mv-mini-now { width: 128px; min-width: 0; line-height: 1.3; }
+.mv-mini-name, .mv-mini-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-mini-name { font-size: 13.5px; font-weight: 700; color: var(--m-text, #e7ebf2); }
+.mv-mini-sub { font-size: 12px; color: var(--m-muted, #9aa5b4); }
+.mv-mini-sound { display: flex; align-items: center; gap: 4px; margin-right: 4px; }
+.mv-mini-volume {
+  -webkit-appearance: none; appearance: none; width: 74px; height: 4px; margin: 0; border-radius: 2px; cursor: pointer;
+  background: linear-gradient(to right, var(--m-text, #fff) var(--vol, 0%), color-mix(in srgb, var(--m-text) 22%, transparent) var(--vol, 0%));
+}
+.mv-mini-volume::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--m-text, #fff);
+  transform: scale(0); transition: transform .12s ease;
+}
+.mv-mini-sound:hover .mv-mini-volume::-webkit-slider-thumb, .mv-mini-volume:focus-visible::-webkit-slider-thumb { transform: none; }
+.mv-mini-volume:focus { outline: none; }
+.mv-mini-mute, .mv-mini-close, .mv-mini-back {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0; cursor: pointer; font-family: inherit;
+  color: var(--m-muted, #9aa5b4); background: none; border: 0; border-radius: 9px; transition: color .12s, background-color .12s;
+}
+.mv-mini-mute, .mv-mini-close { width: 32px; }
+.mv-mini-back { padding: 0 12px; font-size: 13px; font-weight: 650; white-space: nowrap; color: var(--m-text, #e7ebf2); background: color-mix(in srgb, var(--m-text) 8%, transparent); }
+.mv-mini-mute:hover, .mv-mini-close:hover { color: var(--m-text, #e7ebf2); background: color-mix(in srgb, var(--m-text) 8%, transparent); }
+.mv-mini-back:hover { background: color-mix(in srgb, var(--m-text) 15%, transparent); }
+.mv-mini-back + .mv-mini-close { margin-left: -6px; }
+.mv-dock-mini {
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer; flex: none; font-family: inherit;
+  height: 32px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; font-weight: 650; color: var(--m-text, #e7ebf2); background: none; border: 0;
+}
+.mv-dock-mini:hover { background: var(--m-raised, #232b36); }
+.mv-mini-side button:focus-visible, .mv-dock-mini:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-text) 75%, transparent); }
+.multiview-no-streams .mv-dock-mini, body.no-mv-add .mv-dock-mini { display: none; }
+@media (max-width: 1250px) { .mv-dock-mini span { display: none; } .mv-dock-mini { padding: 0 8px; } }
+/* room under the page for the bar, and messages above it */
+body.multiview-minimized :is(#home-feed, #browse-page, #videos-page, #vods-page) { padding-bottom: 130px; }
+body.multiview-minimized .app-toast { bottom: 112px; }
+@media (max-width: 1150px) { .mv-mini-volume, .mv-mini-avatar { display: none; } .mv-mini-now { width: 104px; } .mv-mini-sound { margin: 0; } }
+@media (max-width: 900px) { .mv-mini-now, .mv-mini-back span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .multiview-overlay.multiview-mini { animation: none; } }
+
+/* out of full size (Esc): in the page's place, with the app's header and sidebar around it. under the header's menus */
+.multiview-overlay.multiview-windowed.multiview-open { inset: var(--win-y, 72px) 0 0 var(--win-x, 0); z-index: 15; border-top: 1px solid var(--m-border-soft, #212832); }
+.multiview-windowed .mv-win-controls { display: none; }
+.multiview-windowed .multiview-chat-header { padding-right: 10px; }
+.multiview-windowed:is(.multiview-chat-hidden, .multiview-no-streams) .multiview-bar { top: 14px !important; }
+
+/* the tab you're on is MultiView's then, not the page under it */
+body.multiview-active .nav-tab-active:not(#multiview-tab):not(:hover) { background: transparent; color: var(--m-muted); }
+
+/* hide MultiView's chat by the arrow in its header, and bring it back from the edge it went to (comes and goes with the
+   bar, like the other controls over the streams) */
+.multiview-chat-header { align-items: center; }
+.mv-chat-hide { margin-left: -4px; }
+.mv-chat-show {
+  display: none; position: absolute; right: 0; top: 100px; z-index: 21;
+  align-items: center; gap: 6px; padding: 9px 13px 9px 9px; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 650;
+  color: #fff; background: rgba(0, 0, 0, .72); border: 1px solid rgba(255, 255, 255, .2); border-right: 0; border-radius: 10px 0 0 10px;
+  transition: opacity .2s ease, background-color .12s ease;
+}
+.multiview-chat-hidden:not(.multiview-no-streams):not(.multiview-mini) .mv-chat-show { display: inline-flex; }
+.multiview-bar-hidden .mv-chat-show:not(:hover):not(:focus-visible) { opacity: 0; }
+.mv-chat-show:hover { background: rgba(0, 0, 0, .9); }
+.mv-chat-show:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .75); }
+
+/* chat never scrolls sideways: a long word without spaces wraps (MultiView's chat didn't have that), an emote wider than
+   the chat shrinks to fit, and anything left over is cut off rather than given a scroll bar */
+.multiview-chat-body { overflow-wrap: break-word; }
+.multiview-chat-body, #chat-pane .chat-body { overflow-x: hidden; }
+:is(.multiview-chat-body, #chat-pane .chat-body) .chat-emote { max-width: 100%; object-fit: contain; }
+
+/* MultiView's bar, kept short: pictures only, a name for the selected one, its sound while you point at it */
+.mv-chip { padding: 0 3px; background: transparent; }
+.mv-chip.focused { background: var(--m-surface-2, #1c222c); border-color: color-mix(in srgb, var(--m-text) 45%, transparent); }
+.mv-chip-main { gap: 0; padding: 0; }
+.mv-chip:not(.focused) .mv-chip-avatar { opacity: .62; transition: opacity .12s ease; }
+.mv-chip:hover .mv-chip-avatar, .mv-chip.audible .mv-chip-avatar { opacity: 1; }
+.mv-chip-name { max-width: 0; }
+.mv-chip.focused .mv-chip-name { max-width: 130px; padding: 0 9px 0 8px; }
+.mv-chip .mv-chip-mute, .mv-chip .mv-chip-volume, .mv-chip.audible .mv-chip-volume {
+  display: inline-flex; flex: none; width: 0; margin: 0; overflow: hidden; opacity: 0; transition: width .18s ease .12s, opacity .14s ease .12s, margin .18s ease .12s;
+}
+.mv-chip.focused:is(:hover, :has(:focus-visible)) .mv-chip-mute { width: 26px; opacity: 1; }
+.mv-chip.focused.audible:is(:hover, :has(:focus-visible)) .mv-chip-volume { width: 64px; margin: 0 9px 0 3px; opacity: 1; overflow: visible; }
+/* the card can be reached: it has the volume of a stream that isn't selected */
+.mv-chip-card { pointer-events: auto; }
+.mv-chip-card::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 16px; }
+.mv-chip-card .mv-mini-sound { margin: 8px 0 -2px -6px; }
+.mv-chip-card .mv-mini-volume { flex: 1; width: auto; min-width: 130px; margin-right: 6px; }
+.mv-chip-card .mv-mini-volume::-webkit-slider-thumb { transform: none; }
+.mv-chip-card-note { margin-top: 4px; color: var(--m-faint, #697386); font-size: 11.5px; }
+.mv-chip-card-name { color: var(--m-text); font-size: 13px; font-weight: 750; margin-bottom: 3px; }
+.mv-dock-more[aria-expanded="true"] { background: var(--m-raised, #232b36); }
+.mv-dock-more[aria-expanded="true"]::after { display: none; }
+.mv-more-menu {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; width: 290px; padding: 6px;
+  background: var(--m-surface, #161b22); border: 1px solid var(--m-border, #29313d); border-radius: 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, .55);
+}
+.mv-more-menu[hidden] { display: none; }
+.mv-more-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600;
+  color: var(--m-text, #e7ebf2); background: none; border: 0; border-radius: 8px;
+}
+.mv-more-item:hover { background: var(--m-surface-2, #1c222c); }
+.mv-more-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mv-more-text small { font-size: 11.5px; font-weight: 400; color: var(--m-muted, #9aa5b4); }
+.mv-more-item kbd { padding: 1px 6px; font-family: inherit; font-size: 11px; color: var(--m-muted, #9aa5b4); border: 1px solid var(--m-border, #29313d); border-radius: 5px; }
+.mv-more-switch { position: relative; flex: none; width: 30px; height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--m-text) 20%, transparent); transition: background-color .15s ease; }
+.mv-more-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--m-muted, #9aa5b4); transition: transform .15s ease, background-color .15s ease; }
+.mv-more-item[aria-checked="true"] .mv-more-switch { background: color-mix(in srgb, var(--m-text) 55%, transparent); }
+.mv-more-item[aria-checked="true"] .mv-more-switch::after { transform: translateX(13px); background: #fff; }
+
+/* MultiView's window buttons: in its chat's header, or over the streams when there's no chat beside them, where they
+   come and go with the bar */
+.mv-win-controls { z-index: 30; }
+.multiview-chat-header { padding-right: 140px; min-height: 36px; box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+.multiview-chat-channel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.multiview-chat-hidden, .multiview-no-streams) .mv-win-controls { transition: opacity .2s ease; }
+:is(.multiview-chat-hidden, .multiview-no-streams):not(.multiview-mini) .multiview-bar { top: 40px; }
+.multiview-chat-hidden:not(.multiview-no-streams) .mv-win-controls { background: rgba(0, 0, 0, .55); border-bottom-left-radius: 9px; overflow: hidden; }
+.multiview-chat-hidden:not(.multiview-no-streams) .mv-win-controls .win-btn { color: #fff; }
+.multiview-chat-hidden.multiview-bar-hidden:not(.multiview-no-streams) .mv-win-controls:not(:hover):not(:focus-within) { opacity: 0; }
+body:has(#app.app-fullscreen) .mv-win-controls { display: none; }
+
+/* + on a live stream's card: adds it to MultiView (mv-add.js) */
+.mv-add {
+  position: absolute; right: 6px; bottom: 6px; z-index: 4; width: 26px; height: 22px;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  /* the look of the viewer count at the other end of the picture */
+  color: #fff; background: rgba(0, 0, 0, .65); border-radius: 5px;
+  opacity: 0; transition: opacity .12s ease, background-color .12s ease, color .12s ease;
+}
+/* a little more to hit than what shows */
+.mv-add::after { content: ""; position: absolute; inset: -6px; }
+.home-grid-card:hover .mv-add, .home-carousel-card:hover .mv-add, .home-grid-card:focus-visible .mv-add, .mv-add.added { opacity: 1; }
+.mv-add:hover { background: rgba(0, 0, 0, .9); box-shadow: 0 0 10px rgba(255, 255, 255, .35); }
+.mv-add-out, .mv-add:hover .mv-add-in { display: none; }
+.mv-add:hover .mv-add-out { display: block; }
+.home-carousel-card .mv-add { top: 6px; bottom: auto; }
+.home-carousel-card .home-drops-badge ~ .mv-add, .home-carousel-card:has(.home-drops-badge) .mv-add { top: 34px; }
+body.no-mv-add .mv-add { display: none; }
+
+/* ---- Browse: your categories at the top (browse.js buildPillsRow) ---- */
+.browse-tiles-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-bottom: 22px; }
+.browse-tile {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 12px; height: 62px; min-width: 0; padding: 0 12px 0 0;
+  font-family: inherit; text-align: left; color: var(--m-text, #e7ebf2); cursor: pointer;
+  background: var(--m-surface, #161b22); border: 0; border-radius: 12px;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+/* its edge is drawn over the cover, so the picture reaches the corners */
+.browse-tile::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-text) 10%, transparent); transition: box-shadow .16s ease;
+}
+/* the cover again, large and blurred: each tile takes its game's colors */
+.browse-tile-tint { position: absolute; inset: -30%; z-index: -1; width: 160%; height: 160%; object-fit: cover; filter: blur(22px) saturate(1.25); opacity: .26; transition: opacity .16s ease; }
+.browse-tile-art { flex: none; width: 46px; height: 62px; object-fit: cover; }
+.browse-tile-all { background: var(--m-surface-2, #1c222c); gap: 10px; padding: 0 8px; }
+.browse-tile-four { flex: none; display: grid; grid-template: repeat(2, 22px) / repeat(2, 22px); gap: 3px; }
+.browse-tile-four img { display: block; width: 22px; height: 22px; object-fit: cover; border-radius: 5px; }
+.browse-tile-all .browse-tile-name { white-space: nowrap; }
+.browse-tile-sub { font-size: 12px; color: color-mix(in srgb, var(--m-text) 68%, transparent); white-space: nowrap; }
+.browse-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.browse-tile-name { font-size: 13.5px; font-weight: 700; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance; }
+.browse-tile-viewers { display: flex; align-items: center; gap: 6px; font-size: 12px; color: color-mix(in srgb, var(--m-text) 68%, transparent); font-variant-numeric: tabular-nums; }
+.browse-tile-viewers::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #eb0400; }
+.browse-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
+.browse-tile:hover .browse-tile-tint, .browse-tile.is-active .browse-tile-tint { opacity: .5; }
+.browse-tile:hover::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-text) 28%, transparent); }
+.browse-tile.is-active::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--m-text) 80%, transparent); }
+.browse-tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--m-bg), 0 0 0 4px color-mix(in srgb, var(--m-text) 75%, transparent); }
+@media (prefers-reduced-motion: reduce) { .browse-tile { transition: none; } .browse-tile:hover { transform: none; } }
+
+/* ---- Browse: genres, and the most watched category large with its top streams ---- */
+.browse-genres-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.browse-genre {
+  padding: 6px 13px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600;
+  color: var(--m-muted, #9aa5b4); background: transparent; border: 1px solid var(--m-border, #29313d);
+  transition: color .12s, background-color .12s, border-color .12s;
+}
+.browse-genre:hover { color: var(--m-text, #e7ebf2); background: var(--m-surface-2, #1c222c); }
+.browse-genre.is-active { color: var(--m-text, #e7ebf2); background: var(--m-raised, #232b36); border-color: color-mix(in srgb, var(--m-text) 50%, transparent); }
+.browse-genre:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .75); }
+.browse-genre-more { border-style: dashed; }
+.browse-genre-note { padding: 24px 0; font-size: 14px; color: var(--m-muted, #9aa5b4); }
+.browse-featured {
+  display: grid; grid-template-columns: clamp(150px, 15vw, 215px) minmax(0, 1fr); gap: 18px; margin-bottom: 22px; padding: 14px;
+  background: var(--m-surface, #161b22); border: 1px solid var(--m-border-soft, #212832); border-radius: 14px;
+}
+.browse-featured-game .browse-game-name { font-size: 17px; font-weight: 750; }
+/* one row of cards, as many as fit (fitFullRows). nothing is cut off here: a hype train's glow goes past the card */
+.browse-featured-streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); column-gap: 16px; align-content: start; min-height: 232px; }
+/* the card is a button, which centers what's in it: one with a shorter title sat lower than its neighbours */
+.home-grid-card { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+body.mobile .mv-add { display: none; } /* no MultiView on phones */

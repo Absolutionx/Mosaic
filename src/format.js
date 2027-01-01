@@ -1,5 +1,6 @@
-// home/browse/sidebar keep their own copies, this is the shared one
+// 1234 -> 1.2K, 1234567 -> 1.2M
 export function formatViewerCount(n) {
+  if (n >= 999500) return `${(n / 1e6).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
   return String(n);
 }

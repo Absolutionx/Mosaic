@@ -24,7 +24,7 @@ import { startSubExpiryReminders, resetSubExpiry } from "./sub-expiry.js";
 import { initModLog, openModLogModal } from "./mod-log.js";
 import { initModMenu } from "./mod-menu.js";
 import { initWhispers, openWhispers } from "./whispers.js";
-import { initCommandPalette, openCommandPalette } from "./command-palette.js";
+import { initCommandPalette, openCommandPalette, searchOpen } from "./command-palette.js";
 import { showRaidBanner, showRaidArrived, hideRaidBanner } from "./raid-banner.js";
 import { dropsAutopilot } from "./drops-autopilot.js";
 import { initClips, toggleClipPanel } from "./clips.js";
@@ -78,6 +78,7 @@ import { formatViewerCount } from "./format.js";
 import { checkStreamDeps } from "./deps-banner.js";
 import { checkForUpdate } from "./update-banner.js";
 import { MultiView } from "./multiview.js";
+import { setMvAdd, setMvChannels } from "./mv-add.js";
 import { initLurkMode, lurkNow, lurkActive, isAway } from "./lurk-mode.js";
 import { configureLurkRecap, hideLurkRecap } from "./lurk-recap.js";
 import { updateDropsBanner, hideDropsBanner, resetDropsDismissal, configureDropsBanner } from "./drops-banner.js";
@@ -103,6 +104,8 @@ import { configureSleepTimer, setSleepTimer, cancelSleepTimer, sleepMode, sleepL
 
 const channelInput = document.getElementById("channel-input");
 const watchBtn = document.getElementById("watch-btn");
+// no list of what you typed before (the browser engine's own, drawn over ours) under any text box
+document.addEventListener("focusin", (e) => { if (e.target.tagName === "INPUT" && !e.target.hasAttribute("autocomplete")) e.target.autocomplete = "off"; }, true);
 const loginBtn = document.getElementById("login-btn");
 const statusText = document.getElementById("status-text");
 const videoPlaceholder = document.getElementById("video-placeholder");
@@ -529,70 +532,8 @@ const trackId = new TrackId(playbackControls.videoEl, {
     return { channel: ic.replace(/^kick:/, ""), vod: false };
   },
 });
-// Chat settings gear (in the composer, next to the emote button): a small popup menu that launches
-// the chat-filter and pinned-messages flows, which used to be two separate toolbar buttons. The menu
-// is a fixed-position flyout anchored to the gear, same pattern as the emote picker.
-{
-  const gearBtn = document.getElementById("chat-settings-btn");
-  const menu = document.getElementById("chat-settings-menu");
-  if (gearBtn && menu) {
-
-    const positionMenu = () => {
-      const r = gearBtn.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) return;
-      // measure after making it visible so offsetHeight/Width are real
-      const mh = menu.offsetHeight || 88;
-      const mw = menu.offsetWidth || 200;
-      // prefer above the gear; if the window's too short, drop below instead of off-screen
-      let top = r.top - mh - 6;
-      if (top < 6) top = r.bottom + 6;
-      // right-align the menu to the gear, clamped to the viewport
-      let left = r.right - mw;
-      if (left < 6) left = 6;
-      menu.style.top = top + "px";
-      menu.style.left = left + "px";
-    };
-
-    const closeMenu = () => {
-      menu.style.display = "none";
-      gearBtn.classList.remove("open");
-      document.removeEventListener("mousedown", onDocDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("resize", positionMenu);
-    };
-    const onDocDown = (e) => { if (!menu.contains(e.target) && e.target !== gearBtn && !gearBtn.contains(e.target)) closeMenu(); };
-    const onKeyDown = (e) => { if (e.key === "Escape") closeMenu(); };
-
-    const openMenu = () => {
-      menu.style.visibility = "hidden";
-      menu.style.display = "flex";
-      positionMenu();
-      menu.style.visibility = "";
-      gearBtn.classList.add("open");
-      document.addEventListener("mousedown", onDocDown, true);
-      document.addEventListener("keydown", onKeyDown, true);
-      window.addEventListener("resize", positionMenu);
-    };
-
-    gearBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (menu.style.display === "none" || !menu.style.display) openMenu(); else closeMenu();
-    });
-
-    menu.querySelectorAll(".chat-settings-menu-item").forEach((item) => {
-      // the tray toggle is a settings row, not a launcher — it manages its own checkbox and shouldn't
-      // close the menu or dispatch an action
-      if (item.classList.contains("chat-settings-menu-toggle")) return;
-      item.addEventListener("click", () => {
-        const action = item.dataset.action;
-        closeMenu();
-        // chat filter + hidden channels live in Settings > Chat > Filters now
-        if (action === "settings") openSettingsPanel();
-        else if (action === "drops") openDropsHub();
-      });
-    });
-  }
-}
+// Chat settings gear (in the composer, next to the emote button)
+document.getElementById("chat-settings-btn")?.addEventListener("click", () => openSettingsPanel("chat"));
 // Chat while rewound changed while rewound: switch chat over now (live chat, or the replay from where playback is)
 onSettingChange((id) => {
   if (id !== "dvrChat") return;
@@ -836,6 +777,7 @@ initMobile({
     if (game?.id) browsePage.openGame(game);
   },
   openSettings: () => openSettingsPanel(),
+  openDrops: () => openDropsHub(),
 });
 // the channel info bar can start a stream, change page, and write the status line, app-shell concerns it can't import without a cycle, so they're handed to it here
 // streamlink (what blocks Twitch ads) and a newer version of it, checked daily. Android plays without it (direct_hls.rs)
@@ -861,6 +803,9 @@ const multiviewHooks = {
     // connected (drawing the grid's focused chat a second time) for as long as the grid was open
     try { stopPlayback({ returnToPage: true }); } catch {}
   },
+  onChannels: setMvChannels,
+  // you went on to browse: closing the bar later shouldn't start what played before MultiView
+  onMinimize: () => { _multiviewResume = null; },
   onClose: () => {
     // restart whatever was playing before, if anything
     const r = _multiviewResume;
@@ -880,6 +825,8 @@ function closeMultiviewForTray() {
   if (multiview.isOpen) multiview.close();
 }
 document.getElementById("multiview-tab")?.addEventListener("click", () => {
+  if (multiview.isMini) { multiview.restore(); return; }
+  if (multiview.isWindowed) { multiview.setWindowed(false); return; } // its own tab, with the header showing
   if (multiview.isOpen) { multiview.close(); return; }
   const seed = [];
   // only a live Twitch stream can be a tile (not a VOD, not Kick)
@@ -905,10 +852,35 @@ function openMultiViewWith(channels, { layout = "grid", audio = null } = {}) {
   if (audio) multiview.focus(String(audio).toLowerCase());
 }
 
-// navigating to Home/Browse closes the grid, so those tabs work even with the overlay up (it previously trapped the user, escapable only via the close button)
-homeTab.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
-browseTab.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
-document.getElementById("videos-tab")?.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
+// going to another page with the grid up: its streams carry on in the bar at the bottom (Settings > Home & MultiView >
+// Keep playing while you browse), or close
+function leaveMultiview() {
+  if (!multiview.isOpen || multiview.isMini) return;
+  if (getSetting("multiviewKeep")) multiview.minimize(); else multiview.close();
+}
+for (const tab of [homeTab, browseTab, document.getElementById("videos-tab")]) tab?.addEventListener("click", leaveMultiview);
+// turned off while the bar is up: back to the grid rather than losing the streams
+onSettingChange((id) => { if (id === "multiviewKeep" && !getSetting(id) && multiview.isMini) multiview.restore(); });
+
+// the + on a stream card (mv-add.js): into MultiView, or out of it. none open yet: it starts as the bar
+setMvAdd((channel) => {
+  if (multiview.tiles.has(channel)) { multiview.removeChannel(channel); return; }
+  if (multiview.isOpen) {
+    if (multiview.tiles.size >= 9) showAppToast("MultiView is full (9 streams)");
+    else multiview.addChannel(channel);
+    return;
+  }
+  openMultiViewWith([channel], { layout: getSetting("multiviewLayout") === "grid" ? "grid" : "spotlight" });
+  multiview.minimize();
+});
+
+// one stream opened from a page while the bar is up, or from the sidebar beside MultiView: it makes way, or you'd hear both. one click brings it back
+function closeMultiviewBar() {
+  if (!multiview.isMini && !multiview.isWindowed) return;
+  const channels = [...multiview.tiles.keys()], audio = multiview.focusedChannel, layout = multiview._spotlight ? "spotlight" : "grid";
+  multiview.close();
+  showAppToast("MultiView closed", { ms: 8000, action: { label: "Reopen", run: () => openMultiViewWith(channels, { layout, audio }) } });
+}
 
 // auto-PiP on tab-out (opt-in via the settings toggle): when the window loses focus and something
 // plays, pop into PiP; re-focusing closes it. uses Tauri's focus event (fires only for real OS focus
@@ -1294,6 +1266,17 @@ initCommandPalette({
   })),
   getRecent: () => readRecentChannels(),
   watch: paletteWatch,
+  // what's typed, as a channel name or a pasted link (the Watch box's rules)
+  typed: (raw) => {
+    const p = parseChannelInput(raw, isKick() ? "kick" : "twitch");
+    if (!p) return null;
+    return {
+      login: p.channel || "", link: /[/.]/.test(raw),
+      title: p.vod ? `Open video ${p.vod}` : `Watch ${p.channel}`,
+      sub: p.vod ? "Twitch video" : p.platform === "kick" ? "Kick channel" : "Twitch channel",
+      run: () => { channelInput.value = raw; watchFromInput(); },
+    };
+  },
   searchCategories: async (q) => JSON.parse(await feedInvoke("search_categories", { query: q })),
   openCategory: (game) => { document.getElementById("browse-tab")?.click(); browsePage.openGame(game); },
   getContinue: () => homeFeed.continueItems || [],
@@ -1673,7 +1656,7 @@ function fitHeaderLauncher() {
     if (!hr.width) return true;
     const from = nav.getBoundingClientRect().right - hr.left + 16 + (pillOn ? 52 : 0);
     const to = (acts && acts.offsetWidth ? acts.getBoundingClientRect().left : hr.right - 160) - hr.left - 16;
-    const w = Math.min(280, launcher.offsetWidth || 280);
+    const w = 280; // at rest. it's wider while the search is open (styles.css), around the same middle
     const centred = hr.width / 2 - w / 2;
     if (centred >= from && centred + w <= to) return true;
     const room = to - from;
@@ -1777,9 +1760,13 @@ onSettingChange((id) => {
 // session.lastActivePage alone can't say which page is visible (it stays "home" while watching),
 // which is why a second click on the already-"active" tab used to no-op
 
-homeTab.addEventListener("click", () => switchPage("home"));
-browseTab.addEventListener("click", () => switchPage("browse"));
+// clicked while its page is showing: back to the top, and in Browse from a category to the front page. only for
+// your own clicks: what opens a category from elsewhere "clicks" the tab first
+const onPage = (page) => session.pageVisible && session.lastActivePage === page;
+homeTab.addEventListener("click", (e) => { if (e.isTrusted && onPage("home")) homeFeed.toTop(); else switchPage("home"); });
+browseTab.addEventListener("click", (e) => { if (e.isTrusted && onPage("browse")) browsePage.toFront(); else switchPage("browse"); });
 document.getElementById("videos-tab")?.addEventListener("click", () => switchPage("videos"));
+document.getElementById("videos-tab")?.addEventListener("pointerenter", () => videosPage.warm());
 
 function returnToFullStream() {
   if (!session.playing) return;
@@ -1837,6 +1824,7 @@ const auth = new TwitchAuth({
   },
 });
 auth.restored?.finally(() => settleLogin());
+document.getElementById("followed-login-prompt")?.addEventListener("click", () => auth.startLogin());
 
 function setStatus(text) {
   // two non-statuses get no pill: "Idle" (not worth narrating) and "Playing: x" (redundant next to
@@ -1876,7 +1864,8 @@ fullscreenBtn.addEventListener("click", toggleFullscreen);
 // dropped you out of theater mode and fullscreen. The check has to happen in the capture phase: by the time
 // the shortcut handler below runs, the panel's own handler has already closed it.
 const ESC_OWNERS = ".chat-filter-overlay, .hidden-channels-overlay, .modmenu-overlay, .hide-channel-menu, .chat-context-menu, " +
-  ".mod-timeout-menu, .badge-picker, .mv-quality-menu, .mvl-sound-menu, .emote-picker-menu, .emote-autocomplete, #chat-settings-menu, #track-id-panel, " +
+  ".mod-timeout-menu, .badge-picker, .mv-quality-menu, .mvl-sound-menu, .emote-picker-menu, .emote-autocomplete, #track-id-panel, " +
+  "#quality-menu.open, #chapters-menu.open, #clips-menu.open, #speed-menu.open, " +
   "#multiview.multiview-open";
 let escapeWasForAPanel = false;
 window.addEventListener("keydown", (e) => {
@@ -2380,6 +2369,7 @@ function watchForGoingLive(channel, firstCheckMs = OFFLINE_LIVE_CHECK_MS, announ
 // instead of reconnecting, which would clear it
 async function watchChannel(channel, stream, { keepChat = false } = {}) {
   if (!channel) return;
+  closeMultiviewBar();
   watchSeq++;
   hideRaidBanner(); // a raid banner belongs to the stream you were on
   hideLurkRecap(); // so does "while you lurked"
@@ -2657,6 +2647,7 @@ function handleRaid(payload) {
 // play a Twitch VOD via HLS.js pointed at the Twitch CDN M3U8 (from streamlink --stream-url). replaces the old relay approach, instant seeking, correct buffering, no timestamp overflow
 async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", startPositionSecs) {
   if (!videoId) return;
+  closeMultiviewBar();
   const seq = ++watchSeq;
   hideRaidBanner(); // a raid banner belongs to the stream you were on
   hideLurkRecap(); // so does "while you lurked"
@@ -2779,6 +2770,7 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
   hideRaidBanner();
   hideLurkRecap();
   if (!videoId) return;
+  closeMultiviewBar();
   const seq = ++watchSeq;
 
   // same resume rules as watchVod: only a plain card click consults saved progress; an explicit number (even 0) always wins
@@ -2868,6 +2860,7 @@ async function watchKickChannel(channel) {
   hideRaidBanner();
   channel = (channel || "").trim().toLowerCase();
   if (!channel) return;
+  closeMultiviewBar();
   watchSeq++;
   session.intendedChannel = channel;
   if (session.kickFailover) invoke("stop_kick_chat").catch(() => {});
@@ -3025,7 +3018,7 @@ function applyPlatformUi() {
   platformToggleBtn.title = kick ? "Kick (click to switch to Twitch)" : "Twitch (click to switch to Kick)";
   platformToggleBtn.setAttribute("aria-label", platformToggleBtn.title);
   platformToggleBtn.classList.toggle("platform-twitch", !kick);
-  channelInput.placeholder = kick ? "Kick channel name" : "Twitch channel name";
+  channelInput.placeholder = kick ? "Kick channel name" : "Search or paste a link";
   // section titles per platform: Kick says "Following", Twitch "Followed Channels". the Twitch login prompt inside applies only to Twitch mode (Kick's local follows need no login)
   const followedTitle = document.getElementById("followed-section-title");
   if (followedTitle) followedTitle.textContent = kick ? "Following" : "Followed Channels";
@@ -3193,13 +3186,34 @@ document.addEventListener("pause", () => { if (isAway()) syncMemorySaver(); }, t
 
 function syncWatchBtn() {
   watchBtn.textContent = session.playing ? "Stop" : "Watch";
+  watchBtn.closest(".channel-launcher").classList.toggle("idle", !session.playing); // no Watch button on Twitch: it's a search
 }
 
 // Enter in the channel input = Watch. NOT routed through watchBtn.click(): while playing that button reads Stop, so Enter would have stopped playback. calling the watch functions directly also makes Enter the way to SWITCH channels mid-playback. the input blurs after so player shortcuts take over
 channelInput.addEventListener("keydown", (e) => {
+  if (searchOpen()) return; // the search's own keys
+  if (e.key === "ArrowDown" && !isKick()) { e.preventDefault(); searchFromBox(); return; }
   if (e.key !== "Enter") return;
   if (!channelInput.value.trim()) return;
   if (watchFromInput()) channelInput.blur();
+});
+
+// On Twitch the box is the search (command-palette.js): the results open under it when you click it or type in it. on
+// Kick it takes a channel name, as the search is Twitch's. the channel you're watching stays in the box, selected,
+// so typing replaces it
+const playingName = () => (session.playing ? String(playbackControls.currentChannel || "").replace(/^.*:.*$/, "") : "");
+const searchFromBox = (text = "") => openCommandPalette(text, { box: channelInput.closest(".channel-launcher"), restore: playingName() });
+channelInput.addEventListener("mousedown", (e) => {
+  if (isKick() || e.button !== 0 || searchOpen()) return; // open already: the click places the cursor
+  e.preventDefault();
+  channelInput.value = playingName();
+  channelInput.focus();
+  channelInput.select();
+  searchFromBox();
+});
+channelInput.addEventListener("input", (e) => {
+  if (isKick() || searchOpen() || !e.isTrusted || e.isComposing || !channelInput.value.trim()) return;
+  searchFromBox(channelInput.value);
 });
 
 // the Watch box takes a name or a pasted link (channel-input.js): a twitch.tv / kick.com link opens that
@@ -3276,6 +3290,7 @@ function stopPlayback({ returnToPage = true, goHome = false } = {}) {
 watchBtn.addEventListener("click", async () => {
   if (session.playing) {
     stopPlayback();
+    channelInput.value = ""; // the box is a search: a name left in it couldn't be removed
   } else if (channelInput.value.trim()) {
     watchFromInput();
   }

@@ -5,6 +5,19 @@
 export const CHANGELOG = [
   // Android's own entries: what a phone has of the desktop's versions
   {
+    version: "1.19.0",
+    items: [
+      { kind: "new", top: true, title: "Picked for you", desc: "The Following tab shows channels Twitch recommends for you. Link your Twitch account to see them, or turn them off in Settings." },
+      { kind: "new", title: "Pick a genre", desc: "Under Top > Categories, tap a genre like RPG or Shooter to see only those." },
+      { kind: "improved", title: "Linking your Twitch account", desc: "It's easier to find, and the steps are clearer." },
+      { kind: "improved", title: "Searching Settings", desc: "Everyday words work too, like \"dark mode\" or \"font size\"." },
+      { kind: "improved", title: "Smoother Top tab", desc: "Switching between Streams and Categories no longer flashes, and long lists end with a Show more button." },
+      { kind: "improved", title: "Less clutter in chat", desc: "Someone's card only shows mod buttons when you're a mod." },
+      { kind: "fixed", title: "When your internet drops", desc: "Pages that can't load offer Try again." },
+      { kind: "fixed", title: "Reset all settings", desc: "It says exactly what it resets, and keeps your saved looks and custom CSS." },
+    ],
+  },
+  {
     version: "1.18.0",
     items: [
       { kind: "improved", title: "Easier Settings", desc: "Settings are grouped under headings, with shorter descriptions and an arrow to put a setting back to its default." },

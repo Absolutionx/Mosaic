@@ -7,6 +7,11 @@ import { showAppToast } from "./app-toast.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+// for the "Log in" buttons around the app. signedIn: null until the class below exists
+let current = null;
+export const signedIn = () => !!current?.login;
+export const logIn = () => current?.startLogin();
+
 export class TwitchAuth {
   constructor({ loginBtn, userMenuEl, userMenuSignout, statusCallback }) {
     this.loginBtn       = loginBtn;
@@ -14,6 +19,7 @@ export class TwitchAuth {
     this.userMenuSignout = userMenuSignout;
     this.statusCallback = statusCallback || (() => {});
     this.login = null;
+    current = this;
 
     this.loginBtn.addEventListener("click", (e) => {
       e.stopPropagation();

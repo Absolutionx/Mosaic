@@ -2,7 +2,8 @@
 // videosView: "list", one list newest first with the channel named on each card, or "channels", a section per
 // channel (newest first) with its latest few and a link to all of them. Twitch only: Helix has no "followed
 // videos", so the backend asks each followed channel for its newest (get_videos_for_users in helix.rs) and the
-// answer is kept for 10 minutes, or until Refresh
+// answer is kept for 10 minutes, or until Refresh. after that, and in the next session, the last answer shows at once
+// and the new one takes its place when it's here
 
 import { invoke } from "@tauri-apps/api/core";
 import { VodsPage } from "./vods.js";
@@ -11,6 +12,8 @@ import { isKick, onPlatformChange } from "./platform.js";
 import { fitFullRows } from "./grid-rows.js";
 import { isHidden } from "./hidden-channels.js";
 import { smallAvatar } from "./format.js";
+import { signedIn, logIn } from "./auth.js";
+import { noteWithAction } from "./page-note.js";
 
 const PER_CHANNEL = 12;     // asked for per channel; By channel shows the one full row of them that fits
 
@@ -20,6 +23,9 @@ const parseDuration = (d) => {
   return m ? (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0)) : 0;
 };
 const STALE_MS = 10 * 60_000;
+const CACHE_KEY = "mosaicVideosCache";
+const CACHE_MAX = 1500;
+const CACHE_FIELDS = ["id", "user_login", "user_name", "title", "created_at", "duration", "thumbnail_url", "type", "view_count"];
 const LIST_PAGE = 48;       // cards shown at a time in the single list
 const CHANNELS_PAGE = 16;   // channel sections shown at a time
 
@@ -55,21 +61,58 @@ export class VideosPage {
     // the sidebar re-renders whenever its list changes (and every minute): the first time the follow list
     // arrives, load what was waiting for it
     window.addEventListener("mosaic:live-favorites-changed", () => {
-      if (this.isShowing() && !this.vods && !this.loading && this.getFollowed().length) this.load();
+      if (this.isShowing() && !this.vods && !this.loading && this.getFollowed().length) this.show();
     });
     // back on Twitch, the sidebar's list is Kick's until Twitch's arrives: the event above loads once it does
     onPlatformChange(() => { if (this.isShowing()) this.render(); });
+    containerEl.addEventListener("scroll", () => { if (this._newerWaiting && containerEl.scrollTop < 40) this._renderBody(); }, { passive: true });
   }
 
   show() {
     this.containerEl.style.display = "block";
     if (this.videoFrameEl) this.videoFrameEl.style.display = "none";
-    if (!this.vods || Date.now() - this.loadedAt > STALE_MS) this.load();
-    else {
+    const fromLastTime = !this.vods && this._readCache();
+    const stale = !this.vods || Date.now() - this.loadedAt > STALE_MS;
+    if (!this.vods) { this.render(); this.load(); return; } // render: the load may have begun already (warm)
+    if (stale) this.load(); // what's here is shown meanwhile
+    if (!fromLastTime) {
       this.render();
       // you may have watched more of something since: the row is put in place once it's known to be different
       this._loadContinueRow().then((changed) => { if (changed && this.isShowing()) this._renderBody(); });
+      return;
     }
+    // the first time: how far you got, and the Continue row, come from this PC in a moment. not waited for long
+    const local = Promise.all([invoke("get_all_vod_progress").catch(() => ({})), this._loadContinueRow()]).then(([progress]) => { this.progress = progress || {}; });
+    let drawn = false;
+    const draw = () => { if (this.isShowing()) { if (drawn) this._renderBody(); else this.render(); } drawn = true; };
+    const wait = setTimeout(draw, 300);
+    local.then(() => { clearTimeout(wait); draw(); });
+  }
+
+  // the pointer is on the tab: a head start on the click
+  warm() {
+    if (isKick() || this.loading || this.isShowing()) return;
+    if (!this.vods) this._readCache();
+    if (!this.vods || Date.now() - this.loadedAt > STALE_MS) this.load();
+  }
+
+  // the last answer, kept between sessions: shown at once while a new one is fetched
+  _readCache() {
+    if (isKick()) return false;
+    try {
+      const { at, vods } = JSON.parse(localStorage.getItem(CACHE_KEY)) || {};
+      const followed = new Set(this.getFollowed().map((c) => String(c.login).toLowerCase())); // another account's don't show
+      const list = (vods || []).filter((v) => followed.has(String(v.user_login).toLowerCase()) && !isHidden(v.user_login));
+      if (!list.length) return false;
+      this.vods = list;
+      this.loadedAt = Number(at) || 0;
+      return true;
+    } catch { return false; }
+  }
+
+  _writeCache() {
+    const slim = this.vods.slice(0, CACHE_MAX).map((v) => Object.fromEntries(CACHE_FIELDS.map((f) => [f, v[f]])));
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: this.loadedAt, vods: slim })); } catch { /* full: it just isn't kept */ }
   }
 
   hide() {
@@ -82,8 +125,7 @@ export class VideosPage {
   async load() {
     if (this.loading) return this.loading;
     const run = (async () => {
-      if (isKick() || !this.getFollowed().some((c) => /^\d+$/.test(String(c.id || "")))) { this.render(); return; }
-      this._renderShell("Loading videos from channels you follow…");
+      if (isKick() || !this.getFollowed().some((c) => /^\d+$/.test(String(c.id || "")))) { if (this.isShowing()) this.render(); return; }
       // Twitch ids only (a Kick follow's is "kick:<slug>")
       const followed = this.getFollowed().filter((c) => /^\d+$/.test(String(c.id || "")) && !isHidden(c.login));
       try {
@@ -94,22 +136,39 @@ export class VideosPage {
         ]);
         this.progress = progress || {};
         const list = JSON.parse(res);
+        const before = this.vods && this._signature();
         this.vods = (Array.isArray(list) ? list : [])
           .filter((v) => v && v.id && !isHidden(v.user_login))
           .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
         this.loadedAt = Date.now();
+        this._writeCache();
+        if (before === this._signature()) return; // nothing new: the page stays as it is
       } catch (err) {
         console.warn("[videos] load failed:", err);
-        if (!this.vods) { this._renderShell(`Couldn't load videos: ${String(err)}`); return; }
+        if (this.vods) return; // what was there stays
+        if (this.isShowing()) this._renderShell("Couldn't load videos. Check your internet connection.", { label: "Try again", run: () => { this.render(); this.load(); } });
+        return;
       }
-      if (this.isShowing()) this.render();
+      if (!this.isShowing()) return;
+      if (!this.bodyEl?.isConnected) this.render();
+      else if (this.containerEl.scrollTop < 200 || this._asked) this._renderBody(); // the header stays, and what you're typing in it
+      else this._newerWaiting = true; // you're further down: not moved under you, it's drawn when you're back at the top
     })();
-    this.loading = run.finally(() => { this.loading = null; });
+    this.loading = run.finally(() => { this.loading = null; this._asked = false; this._syncRefresh(); });
+    this._syncRefresh();
     return this.loading;
   }
 
+  _signature() { return this.vods.map((v) => `${v.id}${v.thumbnail_url ? "" : "-"}`).join(); }
+
+  _syncRefresh() {
+    if (!this.refreshBtn) return;
+    this.refreshBtn.disabled = Boolean(this.loading);
+    this.refreshBtn.textContent = this.loading ? "Refreshing…" : "Refresh";
+  }
+
   // header: title, the two views, Refresh. note: a line in place of the content
-  _renderShell(note) {
+  _renderShell(note, action = null) {
     const c = this.containerEl;
     c.replaceChildren();
     const head = document.createElement("div");
@@ -143,9 +202,9 @@ export class VideosPage {
     const refresh = document.createElement("button");
     refresh.type = "button";
     refresh.className = "vods-clip-period videos-refresh";
-    refresh.textContent = "Refresh";
-    refresh.disabled = Boolean(this.loading);
-    refresh.addEventListener("click", () => { this.loadedAt = 0; this.load(); });
+    refresh.addEventListener("click", () => { this._asked = true; this.load(); });
+    this.refreshBtn = refresh;
+    this._syncRefresh();
     // find a streamer: narrows the videos to channels whose name has what's typed
     const search = document.createElement("input");
     search.type = "search";
@@ -165,6 +224,7 @@ export class VideosPage {
     head.append(title, search, views, refresh);
     c.appendChild(head);
     if (note) {
+      if (action) { c.appendChild(noteWithAction(note, action)); return; }
       const n = document.createElement("div");
       n.className = "videos-note";
       n.textContent = note;
@@ -176,10 +236,19 @@ export class VideosPage {
   render() {
     if (isKick()) { this._renderShell("The Videos tab is Twitch only for now. Switch the sidebar to Twitch to see videos from channels you follow."); return; }
     if (!this.getFollowed().length) {
-      this._renderShell(this.followedReady() ? "Log in to Twitch (or follow some channels) to see their videos here." : "Loading videos from channels you follow…");
+      if (!this.followedReady()) this._renderShell("Loading videos from channels you follow…");
+      else if (!signedIn()) this._renderShell("Log in to see videos from the channels you follow.", { label: "Log in with Twitch", run: logIn });
+      else this._renderShell("You don't follow any channels yet. Videos from the ones you follow show up here.");
       return;
     }
-    if (!this.vods) { this._renderShell("Loading videos from channels you follow…"); return; }
+    if (!this.vods) {
+      const soon = document.createElement("div");
+      soon.className = "home-grid vods-grid browse-loading-grid"; // the shape of the cards to come, as on Browse
+      soon.setAttribute("aria-label", "Loading videos");
+      soon.innerHTML = '<div class="browse-loading-card"><i></i><b></b><b></b></div>'.repeat(18);
+      this._renderShell(null).appendChild(soon);
+      return;
+    }
     if (!this._visible().length) { this._renderShell("No past broadcasts from the channels you follow."); return; }
     this._renderShell(null);
     this._renderBody();
@@ -205,6 +274,7 @@ export class VideosPage {
   // the cards under the header (redrawn as the search box changes, the header and its focus left alone)
   _renderBody() {
     if (!this.vods) return;
+    this._newerWaiting = false;
     this.bodyEl?.remove();
     const body = document.createElement("div");
     body.className = "videos-body";

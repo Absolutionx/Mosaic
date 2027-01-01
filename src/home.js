@@ -1,6 +1,7 @@
-import { smallAvatar, sizedImage, liveForShort } from "./format.js";
+import { formatViewerCount, smallAvatar, sizedImage, liveForShort } from "./format.js";
 import { sizeThumb } from "./thumb-size.js";
 import { getSetting } from "./settings.js";
+import { noteWithAction } from "./page-note.js";
 import { fitFullRows, MAX_FIT } from "./grid-rows.js";
 // home feed (in #video-column when nothing plays): carousel, recommended grid, category
 // rows. with the account linked they're Twitch's picks for you and your categories (personal.js);
@@ -12,12 +13,14 @@ import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { followedGames, recommendedGames, recommendedStreams } from "./personal.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
+import { attachMvAdd, mvMenuItems } from "./mv-add.js";
 import { attachLivePreview, attachVodPreview, livePreviewActive, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
 import { isAndroid } from "./mobile.js";
 import { session, onSessionViewChange } from "./session.js";
 
 const REFRESH_INTERVAL_MS = 60_000;
+const RETRY_MS = 10_000; // after a refresh that failed
 
 // seconds -> "1:02:03" / "12:34"
 function fmtClock(secs) {
@@ -108,6 +111,7 @@ export class HomeFeed {
         // brought back from the tray while Home is the page on screen
         const back = () => { if (this._stale && this._isShowing()) { this._stale = false; this.refresh(); } };
         document.addEventListener("visibilitychange", back);
+        window.addEventListener("online", () => { if (this.loadFailed) { this._stale = true; back(); } }); // back on the internet
         document.addEventListener("mosaic:away", back); // back from minimized (lurk-mode.js)
       }
     }
@@ -117,6 +121,9 @@ export class HomeFeed {
     // minimized counts as not showing too (Windows doesn't mark a minimized page hidden; lurk-mode.js isAway)
     return this.containerEl.style.display !== "none" && !isAway();
   }
+
+  // the Home tab, clicked while Home is showing
+  toTop() { this.containerEl.scrollTo({ top: 0, behavior: "smooth" }); }
 
   hide() {
     this.containerEl.style.display = "none";
@@ -153,7 +160,7 @@ export class HomeFeed {
     // linked account. Kick builds rows from whatever's biggest now
     // Settings > Home > Only channels you follow: none of the recommended streams are shown, so none are fetched
     const wantRows = getSetting("homeCategoryRows");
-    const [topLive, extraRows, picks] = followedOnly() ? [[], [], []] : await Promise.all([
+    const [topLiveNow, rowsNow, picksNow] = followedOnly() ? [[], [], []] : await Promise.all([
       this.fetchTopLive(),
       !wantRows ? [] : isKick()
         ? this.fetchKickCategoryRows()
@@ -162,10 +169,17 @@ export class HomeFeed {
           )),
       isKick() || !getSetting("homeRecommendedRow") ? [] : recommendedStreams().catch((err) => {
         console.warn("[home] couldn't load Twitch's recommendations, showing popular streams:", err);
-        return [];
+        return null;
       }),
     ]);
     if (seq !== this._refreshSeq) return;
+    // what didn't load keeps what was there: a dropped connection used to empty the page
+    this.loadFailed = topLiveNow === null;
+    const topLive = topLiveNow || this.topLive || [];
+    const extraRows = rowsNow.length || !this.loadFailed ? rowsNow : this.extraRows || [];
+    const picks = picksNow || (this.loadFailed ? this.picks : []);
+    clearTimeout(this._retryTimer);
+    if (this.loadFailed) this._retryTimer = setTimeout(() => { if (this._isShowing()) this.refresh(); else this._stale = true; }, RETRY_MS);
     await this.hydrateAvatars([
       ...topLive,
       ...(picks || []),
@@ -414,7 +428,7 @@ export class HomeFeed {
       return JSON.parse(await feedInvoke("get_top_live_streams"));
     } catch (err) {
       console.error("Failed to load home feed (top live):", err);
-      return [];
+      return null; // not "nobody is live": refresh() keeps what was on the page
     }
   }
 
@@ -469,6 +483,10 @@ export class HomeFeed {
       this.containerEl.appendChild(live.length
         ? this.buildSection("Live channels you follow", live, GRID_COLLAPSED_COUNT, "grid-expanded-followed")
         : this._emptyFollowedNote());
+      return;
+    }
+    if (this.loadFailed && !this.topLive?.length && !this.picks?.length) {
+      this.containerEl.appendChild(noteWithAction("Couldn't load streams. Check your internet connection.", { label: "Try again", run: () => this.refresh() }));
       return;
     }
     if (getSetting("homeRecommendedRow")) {
@@ -532,7 +550,13 @@ export class HomeFeed {
     if (favs.length >= 2) el = this.buildMultiViewLauncher(favs);
     // one live favorite that you're already watching: nothing to point you to, so the usual top streams instead
     else if (favs.length === 1 && favs[0].login?.toLowerCase() !== this._watchingLogin()) el = this.buildSingleFavorite(favs[0]);
-    else if ((this.topLive || []).length > 0) el = this.buildCarousel(this.topLive.slice(0, CAROUSEL_SIZE));
+    else if ((this.topLive || []).length > 0) {
+      el = document.createElement("div");
+      const head = document.createElement("div");
+      head.className = "home-section-title";
+      head.textContent = "Top streams right now";
+      el.append(head, this.buildCarousel(this.topLive.slice(0, CAROUSEL_SIZE)));
+    }
     if (el) el.dataset.homeTop = "1";
     return el;
   }
@@ -918,7 +942,7 @@ export class HomeFeed {
     card.addEventListener("click", () => this.onChannelSelect(s.user_login, s));
     card.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login);
+      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login, mvMenuItems(s.user_login));
     });
 
     const thumb = document.createElement("img");
@@ -928,6 +952,7 @@ export class HomeFeed {
     thumb.alt = "";
     card.appendChild(thumb);
     attachLivePreview(card, { host: card, login: s.user_login, after: thumb }); // live video on hover
+    attachMvAdd(card, s.user_login);
 
     // hype trains are shown as a glow on the card (see hype-badges.js), no badge
 
@@ -1045,7 +1070,7 @@ export class HomeFeed {
     card.addEventListener("click", () => this.onChannelSelect(s.user_login, s));
     card.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login);
+      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login, mvMenuItems(s.user_login));
     });
 
     const thumbWrap = document.createElement("div");
@@ -1058,6 +1083,7 @@ export class HomeFeed {
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover
+    attachMvAdd(thumbWrap, s.user_login);
 
     // hype trains are shown as a glow on the card (see hype-badges.js), no badge
 
@@ -1131,11 +1157,6 @@ export class HomeFeed {
 function thumbnailUrl(template, width, height) {
   if (!template) return blankAvatarDataUri();
   return sizedImage(template, width, height); // sharp on scaled screens; fixed-size URLs too
-}
-
-function formatViewerCount(n) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
-  return String(n);
 }
 
 function blankAvatarDataUri() {

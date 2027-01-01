@@ -19,6 +19,7 @@ import { showAppToast } from "./app-toast.js";
 import { getSetting, onSettingChange } from "./settings.js";
 import { pushEscape } from "./escape-stack.js";
 import { fmtDateMDY } from "./format.js";
+import { signedIn, logIn } from "./auth.js";
 
 const POLL_MS = 3 * 60 * 1000;
 const PAGE = 30;
@@ -380,12 +381,14 @@ function render() {
     const empty = el("div", "notif-connect");
     empty.append(
       el("div", "notif-connect-title", "Your Twitch notifications"),
-      el("div", "notif-connect-text", "Emote unlocks, gift subs, stream streaks, new VODs and more, as on twitch.tv. They need your Twitch account linked, like drops and channel points."),
+      el("div", "notif-connect-text", "Emote unlocks, gift subs, stream streaks, new VODs and more, as on twitch.tv. " + (signedIn() ? "They need your Twitch account linked, like drops and channel points." : "Log in to see them.")),
     );
-    const go = el("button", "notif-connect-btn", "Link account");
+    const out = !signedIn();
+    const go = el("button", "notif-connect-btn", out ? "Log in with Twitch" : "Link account");
     go.type = "button";
     go.addEventListener("click", () => {
       closeNotificationsPanel();
+      if (out) { logIn(); return; }
       deps.connectTwitch(() => { resetNotifications(); openNotificationsPanel(); });
     });
     empty.append(go);

@@ -1,5 +1,5 @@
 // Audio normalization (Settings > Player > Normalize volume, off by default): evens out loud and quiet
-// moments in the main player and the pop-out (pip.js).
+// moments in the main player, the pop-out (pip.js) and the MultiView streams you hear (normalizeTile).
 //
 //   video -> compressor -> make-up gain -> limiter -> speakers
 //
@@ -76,9 +76,15 @@ function build(ready) {
   if (!AC) return false;
   ctx = ready || new AC({ latencyHint: "interactive" });
   source = ctx.createMediaElementSource(video);
-  comp = ctx.createDynamicsCompressor();
-  makeup = ctx.createGain();
-  limiter = ctx.createDynamicsCompressor();
+  ({ comp, makeup, limiter } = chain(ctx));
+  return true;
+}
+
+// compressor -> make-up gain -> limiter -> speakers, its settings still to come (tune)
+function chain(ctx) {
+  const comp = ctx.createDynamicsCompressor();
+  const makeup = ctx.createGain();
+  const limiter = ctx.createDynamicsCompressor();
   // the limiter: a near-brickwall ceiling just under full scale, fast enough to catch peaks
   limiter.threshold.value = -2;
   limiter.knee.value = 0;
@@ -88,7 +94,18 @@ function build(ready) {
   comp.connect(makeup);
   makeup.connect(limiter);
   limiter.connect(ctx.destination);
-  return true;
+  return { comp, makeup, limiter };
+}
+
+// the chosen strength
+function tune({ comp, makeup }, t) {
+  const p = PRESETS[getSetting("audioNormalizeStrength")] || PRESETS.balanced;
+  comp.threshold.setValueAtTime(p.threshold, t);
+  comp.ratio.setValueAtTime(p.ratio, t);
+  comp.knee.setValueAtTime(p.knee, t);
+  comp.attack.setValueAtTime(p.attack, t);
+  comp.release.setValueAtTime(p.release, t);
+  makeup.gain.setValueAtTime(p.makeup, t);
 }
 
 function apply(ready = null) {
@@ -98,14 +115,7 @@ function apply(ready = null) {
     if (!on) return;          // never turned on: the audio isn't rerouted at all
     if (!build(ready)) return;
   }
-  const p = PRESETS[getSetting("audioNormalizeStrength")] || PRESETS.balanced;
-  const t = ctx.currentTime;
-  comp.threshold.setValueAtTime(p.threshold, t);
-  comp.ratio.setValueAtTime(p.ratio, t);
-  comp.knee.setValueAtTime(p.knee, t);
-  comp.attack.setValueAtTime(p.attack, t);
-  comp.release.setValueAtTime(p.release, t);
-  makeup.gain.setValueAtTime(p.makeup, t);
+  tune({ comp, makeup }, ctx.currentTime);
   const want = on ? "normalized" : "bypass";
   if (wired !== want) {
     source.disconnect();
@@ -114,6 +124,63 @@ function apply(ready = null) {
   }
   if (ctx.state === "suspended") ctx.resume().catch(() => {});
 }
+
+// ---- MultiView's streams (multiview.js): each one you hear gets the same treatment, or it's quieter than the player you
+// came from. one audio context for all of them (the main player's, when it has one). a stream is only rerouted once
+// it's audible and that context runs: until then it plays as it is, never silent ----
+const tiles = new Map(); // video -> { source, comp, makeup, limiter, on }
+const asked = new Set(); // audible ones waiting for the context to get going
+let tileCtx = null;
+
+function routeTile(v) {
+  const on = !!getSetting("audioNormalize");
+  let t = tiles.get(v);
+  if (!t) {
+    if (!on) return;
+    try {
+      t = { source: tileCtx.createMediaElementSource(v), ...chain(tileCtx), on: null };
+    } catch (err) { console.warn("[normalizer] tile:", err); return; }
+    tiles.set(v, t);
+  }
+  tune(t, tileCtx.currentTime);
+  if (t.on === on) return;
+  t.on = on;
+  t.source.disconnect();
+  t.source.connect(on ? t.comp : tileCtx.destination);
+}
+
+function tilesWaiting() {
+  if (tileCtx?.state !== "running") return;
+  for (const v of asked) routeTile(v);
+  asked.clear();
+}
+
+export function normalizeTile(v) {
+  if (tiles.has(v)) { if (tileCtx.state === "suspended") tileCtx.resume().catch(() => {}); return; }
+  if (!getSetting("audioNormalize")) return;
+  if (!tileCtx || tileCtx.state === "closed") {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    tileCtx = ctx?.state === "running" ? ctx : new AC({ latencyHint: "interactive" });
+    tileCtx.addEventListener("statechange", tilesWaiting);
+  }
+  asked.add(v);
+  if (tileCtx.state === "suspended") tileCtx.resume().catch(() => {});
+  tilesWaiting();
+}
+
+// a stream that's gone: its nodes with it
+export function releaseTile(v) {
+  asked.delete(v);
+  const t = tiles.get(v);
+  if (!t) return;
+  for (const n of [t.source, t.comp, t.makeup, t.limiter]) n.disconnect();
+  tiles.delete(v);
+}
+
+onSettingChange((id) => {
+  if (id === "audioNormalize" || id === "audioNormalizeStrength") for (const v of tiles.keys()) routeTile(v);
+});
 
 // for Stats for nerds / diagnostics: how much the compressor is pulling down right now (dB, <= 0)
 export function normalizerReduction() {

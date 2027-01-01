@@ -137,7 +137,7 @@ const SECTIONS = [
     { kind: "group", title: "When you leave" },
     { kind: "segmented", id: "leavePlayer", title: "When you leave the player", desc: "When you go to Home, Browse or Videos: watch in a small corner player, just listen, or stop the stream.",
       options: [{ value: "mini", label: "Mini player" }, { value: "keep", label: "Keep playing" }, { value: "stop", label: "Stop" }] },
-    { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
+    { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when you switch apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
     { kind: "segmented", id: "lurkMode", title: "Lurk mode", desc: "While Mosaic is minimized or in the tray, play Twitch streams as audio only. Points, drops and watch streaks keep counting, with far less work for your computer.",
       options: [{ value: "off", label: "Off" }, { value: "audio", label: "Audio only" }, { value: "muted", label: "Muted" }] },
     { kind: "group", title: "Offline & raids" },
@@ -212,12 +212,16 @@ const SECTIONS = [
     { kind: "toggle", id: "homeContinueRow", title: "Continue where you left off", desc: "The row of VODs you were partway through." },
     { kind: "toggle", id: "homeRecommendedRow", title: "Live channels we think you'll like", desc: "Twitch's picks for you once your account is linked, popular streams until then." },
     { kind: "toggle", id: "homeCategoryRows", title: "Category rows", desc: "Who's live in the categories you follow, or that Twitch recommends." },
+    { kind: "segmented", id: "browseShortcuts", title: "Categories at the top of Browse", desc: "Twitch's picks for you, the ones you follow, or the same few for everyone. The first two need your account linked.",
+      options: [{ value: "recommended", label: "Recommended" }, { value: "followed", label: "Followed" }, { value: "usual", label: "Standard" }] },
+    { kind: "toggle", id: "browseFeatured", title: "Large top category in Browse", desc: "The most watched category, bigger, with its top streams beside it." },
     { kind: "toggle", id: "livePreviews", title: "Video on hover", desc: "Hovering a stream or VOD plays it there, muted. On Home, Browse, a channel's Videos and the sidebar's preview card." },
     { kind: "group", title: "MultiView" },
     { kind: "segmented", id: "multiviewLayout", title: "Default layout", desc: "Focus puts one stream big once there are 3 or more. The Home launcher uses its own choice.",
       options: [{ value: "spotlight", label: "Focus" }, { value: "grid", label: "Grid" }] },
     { kind: "segmented", id: "multiviewQuality", title: "Quality", desc: "Auto plays each stream at the quality that fits its size. That's much easier on your graphics card and connection. You can still pick one per stream.",
       options: [{ value: "auto", label: "Auto" }, { value: "best", label: "Source" }] },
+    { kind: "toggle", id: "multiviewKeep", title: "Keep playing while you browse", desc: "MultiView's Browse button shrinks your streams into a bar at the bottom, and stream cards get a + that adds to it. They play at low quality while they're small." },
     { kind: "segmented", id: "multiviewSound", title: "Sound when opening", desc: "Which stream you hear when MultiView opens.",
       options: [{ value: "first", label: "First stream" }, { value: "muted", label: "All muted" }] },
   ]},
@@ -303,7 +307,7 @@ const SECTIONS = [
       run: () => { try { localStorage.removeItem("trackIdHistory"); } catch { /* ignore */ } return "Cleared"; } },
     { kind: "action", title: "VOD heatmap cache", desc: "Saved chat heatmaps, rebuilt the next time you open a VOD.", button: "Clear", danger: true, confirm: true,
       run: () => { try { localStorage.removeItem("vodHeatmapCache"); } catch { /* ignore */ } return "Cleared"; } },
-    { kind: "action", title: "Reset all settings", desc: "Put every setting on this page back to its default.", button: "Reset", danger: true, confirm: true,
+    { kind: "action", title: "Reset all settings", desc: "Every setting in Mosaic, on all pages, goes back to its default. Your saved looks stay, and custom CSS is kept but turned off.", button: "Reset", danger: true, confirm: true,
       run: () => { resetSettings(); return "Reset"; } },
     { kind: "info", id: "version" },
   ]},
@@ -322,7 +326,9 @@ if (isAndroid) {
     // the phone's own Low latency is in the player's Options (it works differently there: no streamlink)
     "lowLatency",
     // the phone always plays straight from Twitch (direct_hls.rs), and has no double-click
-    "builtinLoader", "dblclickFullscreen", "headerStyle", "headerTabs"]);
+    "builtinLoader", "dblclickFullscreen", "headerStyle", "headerTabs",
+    // the row of categories and the large one on Browse, and MultiView's bar
+    "browseShortcuts", "browseFeatured", "multiviewKeep"]);
   // Customize parts works by pointing at parts of the desktop layout (the sidebar, Home, MultiView…), and the chat
   // overlay's handle is the desktop's; the phone draws its own versions of these
   const desktopTitles = new Set(["MultiView", "Customize parts", "Your changes", "All parts", "Reset all parts", "Overlay position", "Built-in stream loader feedback", "Welcome tour", "Keyboard shortcuts"]);
@@ -438,7 +444,7 @@ export function getSettingsIndex() {
   const out = [];
   for (const sec of SECTIONS) {
     for (const r of sec.rows) {
-      if (r.title && r.kind !== "group") out.push({ title: r.title, desc: r.desc || "", section: sec.id, sectionLabel: sec.label });
+      if (r.title && r.kind !== "group") out.push({ title: r.title, matches: (text) => matches(r, text.toLowerCase()), words: KEYWORDS[r.id || r.title] || "", desc: r.desc || "", section: sec.id, sectionLabel: sec.label });
     }
   }
   return out;
@@ -545,10 +551,38 @@ function accountCard() {
   return card;
 }
 
-function matches(row) {
-  if (!query) return true;
-  return `${row.title || ""} ${row.desc || ""}`.toLowerCase().includes(query);
+// every word typed has to be somewhere in the setting: its name, description, options, heading, page, or the other
+// words people use for it (KEYWORDS)
+function matches(row, text = query) {
+  if (!text) return true;
+  const hay = haystack(row);
+  return text.split(/\s+/).every((w) => hay.includes(w));
 }
+const haystacks = new Map();
+function haystack(row) {
+  if (!haystacks.size) {
+    for (const sec of SECTIONS) {
+      let group = "";
+      for (const r of sec.rows) {
+        if (r.kind === "group") { group = r.title; continue; }
+        haystacks.set(r, [r.title, r.desc, group, sec.label, KEYWORDS[r.id || r.title], ...(r.options || []).map((o) => o.label)].filter(Boolean).join(" ").toLowerCase());
+      }
+    }
+  }
+  return haystacks.get(row) || "";
+}
+const KEYWORDS = {
+  chatFontSize: "font letters bigger smaller", emoteScale: "emoji size", emotesBttv: "bttv betterttv emoji", emotes7tv: "7tv seventv emoji", emotesFfz: "ffz emoji",
+  highlightMentions: "ping mention username", highlightKeywords: "ping mention", showTimestamps: "time clock", chatOverlay: "chat on top of video",
+  lowLatency: "delay lag", defaultVolume: "sound audio loud", rememberVolume: "sound audio", audioNormalize: "equalizer normalizer compressor audio loudness",
+  autoTheater: "theatre", theaterTopBar: "theatre header", leavePlayer: "miniplayer mini player corner pip", autoPipOnBlur: "pip picture in picture popout window tab",
+  lurkMode: "background minimized", defaultQuality: "resolution 1080p 720p video", builtinLoader: "streamlink ffmpeg",
+  notifyWhispers: "dm direct message private whispers", notifyGoLive: "bell alert live", autoClaimDrops: "claim", autoClaimBonus: "points claim chest",
+  "Theme": "dark mode light mode night skin", "Accent color": "colour highlight purple", uiZoom: "scale font size bigger smaller text", reduceMotion: "animation effects",
+  autostart: "autostart startup boot launch windows", closeToTray: "exit quit background tray", autoUpdateCheck: "version upgrade",
+  "Keyboard shortcuts": "hotkeys keybinds keys", "Back up settings": "backup export save", "Restore from a backup": "backup import load", "Link account": "login connect",
+  "Hidden channels": "block mute unhide", "Chat filter": "block mute words", "Reset all settings": "default restore clear",
+};
 
 function render() {
   if (!panelEl) return;

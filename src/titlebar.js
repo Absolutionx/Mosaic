@@ -33,29 +33,27 @@ function isVideoColumnBody(target, currentTarget) {
   return !!target?.closest("#video-region, .controls-bar, .stream-info-overlay, #channel-info-bar, #home-feed, #browse-page, #vods-page, #videos-page");
 }
 
-for (const el of dragEls) {
+// `except`: parts of the surface that aren't empty chrome (MultiView's streams: multiview.js)
+export function wireDragSurface(el, except = "") {
+  const busy = (target) => target?.closest("button, input, textarea, select, a, [contenteditable=\"true\"], .win-controls, .resize-grip" + (except && `, ${except}`));
   el.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest("button, input, textarea, select, a, [contenteditable=\"true\"], .win-controls, .resize-grip")) {
-      return;
-    }
-    if (isVideoColumnBody(target, e.currentTarget)) return;
+    if (busy(target) || isVideoColumnBody(target, e.currentTarget)) return;
+    if (isWindowFullscreen()) return; // a full-screen window isn't moved
     win.startDragging().catch(() => {});
   });
 
   // Double-clicking empty chrome mirrors a normal desktop titlebar and toggles maximize/restore.
   el.addEventListener("dblclick", (e) => {
     const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest("button, input, textarea, select, a, [contenteditable=\"true\"], .win-controls, .resize-grip")) {
-      return;
-    }
-    if (isVideoColumnBody(target, e.currentTarget)) return;
+    if (busy(target) || isVideoColumnBody(target, e.currentTarget)) return;
     e.preventDefault();
     e.stopPropagation();
     win.toggleMaximize().catch(() => {});
   });
 }
+dragEls.forEach((el) => wireDragSurface(el));
 
 document.getElementById("titlebar-min")?.addEventListener("click", () => win.minimize());
 document.getElementById("titlebar-max")?.addEventListener("click", () => win.toggleMaximize());
@@ -70,6 +68,7 @@ async function syncMaxIcon() {
   // a maximized window can't be resized, so the edge grips go (styles.css): they showed resize cursors (issue #5)
   document.body.classList.toggle("window-maximized", maxed);
   maxBtn.title = maxed ? "Restore" : "Maximize";
+  for (const b of document.querySelectorAll(".win-max-copy")) b.title = maxBtn.title; // MultiView's own
   maxBtn.innerHTML = maxed
     ? '<svg viewBox="0 0 12 12" width="11" height="11"><rect x="3.5" y="1.5" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1"/><rect x="1.5" y="3.5" width="6" height="6" fill="var(--m-surface, #14181f)" stroke="currentColor" stroke-width="1"/></svg>'
     : '<svg viewBox="0 0 12 12" width="11" height="11"><rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"/></svg>';

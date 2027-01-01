@@ -1,7 +1,10 @@
 import { parseChannelInput } from "./channel-input.js";
 import { showAppToast } from "./app-toast.js";
+import { wireDragSurface } from "./titlebar.js";
+import { isWindowFullscreen, toggleWindowFullscreen } from "./layout.js";
 import { smallAvatar, formatViewerCount } from "./format.js";
-import { getSetting } from "./settings.js";
+import { getSetting, onSettingChange } from "./settings.js";
+import { normalizeTile, releaseTile } from "./audio-normalizer.js";
 // MultiView: full-screen grid of several streams at once. built outside the single-stream
 // relay stack, each tile is a bare <video> fed by attachHlsVod. the playlist comes straight from Twitch
 // (get_live_preview_url) and lists every quality, so a tile plays the one that fits its size and changes it
@@ -130,15 +133,21 @@ export class MultiView {
     this.focusedChannel = null;
     this.rootEl = null;
     this._open = false;
+    this._mini = false;        // keeping on in a bar at the bottom while you browse (minimize)
+    this._windowed = false;    // with the app's header and sidebar showing around it (setWindowed)
     this._chat = null;         // single shared TwitchChat, follows focus
     this._chatChannel = null;
     this._theater = false;     // theater mode: only the focused tile shows
     this._spotlight = true;    // 3+ tiles: one big + strip (vs even grid)
+    // turned on while MultiView is open: the streams you hear get it right away
+    onSettingChange((id) => { if (id === "audioNormalize") for (const rec of this.tiles.values()) this._updateTileAudioUi(rec); });
     this._multiAudio = false;   // multi-audio mode: independent per-tile audio
                                 // default OFF = single-focus (a tile click moves audio to it, mutes the rest)
   }
 
   get isOpen() { return this._open; }
+  get isMini() { return this._open && this._mini; }
+  get isWindowed() { return this._open && this._windowed && !this._mini; }
 
   // re-applied when the shared chat reconnects on focus change
   setLoggedIn(login, userId, displayName) {
@@ -166,38 +175,28 @@ export class MultiView {
             <div class="mv-empty-actions"></div>
             <div class="mv-empty-live"></div>
           </div>
+          <button class="mv-chat-show" type="button">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Show chat
+          </button>
           <div class="multiview-bar multiview-dock" role="toolbar" aria-label="MultiView controls">
-            <div class="mv-dock-layouts">
-              <button class="mv-dock-layout multiview-icon-btn mv-tip" type="button" data-layout="spotlight" data-tooltip="Focus layout">
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 4h18v10H3V4zm0 13h5v3H3v-3zm7 0h5v3h-5v-3zm7 0h4v3h-4v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-              </button>
-              <button class="mv-dock-layout multiview-icon-btn mv-tip" type="button" data-layout="grid" data-tooltip="Grid layout">
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-              </button>
-              <span class="multiview-bar-divider"></span>
-            </div>
             <div class="mv-dock-chips"></div>
             <button class="multiview-followed-btn mv-dock-add mv-tip" type="button" data-tooltip="Add a stream" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
             </button>
             <span class="multiview-bar-divider"></span>
-            <button class="multiview-multiaudio mv-dock-audio mv-tip" type="button" data-tooltip="Solo: you hear the stream you pick">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4 4 0 00-2-3.5M18.5 12a7 7 0 00-3.5-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span class="mv-dock-audio-label">Solo</span>
+            <button class="mv-dock-layout multiview-icon-btn mv-tip" type="button"></button>
+            <button class="mv-dock-mini mv-tip" type="button" data-tooltip="Keep them playing while you browse">
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 5h18v14H3zM7 15.5h3M12 15.5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Browse</span>
             </button>
-            <button class="mv-dock-chat multiview-icon-btn mv-tip" type="button" data-tooltip="Hide chat">
-              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+            <button class="mv-dock-more multiview-icon-btn mv-tip" type="button" data-tooltip="More" aria-label="More" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
             </button>
-            <button class="multiview-autopip multiview-icon-btn mv-tip" type="button" data-tooltip="Auto-PiP on tab-out">
-              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 5h18v14H3V5zm10 5h6v5h-6v-5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-            </button>
-            <button class="multiview-theater multiview-icon-btn mv-tip" type="button" data-tooltip="Theater (T)">
-              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 5h18v14H3V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-            </button>
-            <span class="multiview-bar-divider"></span>
-            <button class="multiview-close multiview-icon-btn mv-tip" type="button" data-tooltip="Close (Esc twice)">
+            <button class="multiview-close multiview-icon-btn mv-tip" type="button" data-tooltip="Close">
               <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
             </button>
+            <div class="mv-more-menu" role="menu" aria-label="More" hidden></div>
             <div class="multiview-followed-panel" role="dialog" aria-label="Add a stream" style="display:none">
               <div class="multiview-followed-header">
                 <span>Add a stream</span>
@@ -213,6 +212,9 @@ export class MultiView {
         </div>
         <div class="multiview-chat">
           <div class="multiview-chat-header">
+            <button class="chat-collapse-toggle mv-chat-hide" type="button" title="Hide chat" aria-label="Hide chat">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
             <span class="multiview-chat-title">Chat</span>
             <span class="multiview-chat-channel"></span>
           </div>
@@ -242,6 +244,24 @@ export class MultiView {
           <div id="multiview-emote-picker-menu" class="emote-picker-menu"></div>
         </div>
       </div>
+      <div class="mv-mini-side">
+        <img class="mv-mini-avatar" alt="" hidden />
+        <div class="mv-mini-now"><div class="mv-mini-name"></div><div class="mv-mini-sub"></div></div>
+        <div class="mv-mini-sound">
+          <button class="mv-mini-mute" type="button"></button>
+          <input class="mv-mini-volume" type="range" min="0" max="1" step="0.05" value="0" aria-label="Volume" />
+        </div>
+        <button class="mv-mini-back" type="button" title="Back to MultiView">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>MultiView</span>
+        </button>
+        <button class="mv-mini-close" type="button" title="Close MultiView" aria-label="Close MultiView">${MV_ICONS.close}</button>
+      </div>
+      <div class="win-controls mv-win-controls">
+        <button class="win-btn" type="button" data-win="titlebar-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12" width="11" height="11"><rect x="2" y="5.5" width="8" height="1" fill="currentColor"/></svg></button>
+        <button class="win-btn win-max-copy" type="button" data-win="titlebar-max" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 12 12" width="11" height="11"><rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"/></svg></button>
+        <button class="win-btn win-close" type="button" data-win="titlebar-close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12" width="11" height="11"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      </div>
     `;
     document.body.appendChild(root);
     this.rootEl = root;
@@ -259,7 +279,7 @@ export class MultiView {
       const panelOpen = this.followedPanel && this.followedPanel.style.display !== "none";
       // keyboard focus holds it (a clicked button keeps focus too, but that shouldn't pin it open)
       const keyboardFocus = !!dock.querySelector(":focus-visible");
-      return !(dock.matches(":hover") || keyboardFocus || panelOpen || this.tiles.size === 0);
+      return !(dock.matches(":hover") || keyboardFocus || panelOpen || !this.moreMenu?.hidden || this.tiles.size === 0);
     };
     const hideLater = (ms) => {
       if (this._barIdleTimer) clearTimeout(this._barIdleTimer);
@@ -309,30 +329,30 @@ export class MultiView {
     root.querySelector(".multiview-add-btn").addEventListener("click", add);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
     root.querySelector(".multiview-close").addEventListener("click", () => this.close());
-    root.querySelector(".multiview-theater").addEventListener("click", () => this.toggleTheater());
-    for (const btn of root.querySelectorAll(".mv-dock-layout")) {
-      btn.addEventListener("click", () => {
-        this._spotlight = btn.dataset.layout === "spotlight";
-        this._syncDockButtons();
-        this._refreshLayout();
-      });
-    }
-    // shares the single-view setting's localStorage key, so toggling either stays in sync (one global preference)
-    const autoPipBtn = root.querySelector(".multiview-autopip");
-    const syncAutoPipBtn = () => {
-      autoPipBtn.classList.toggle("active", localStorage.getItem("autoPipOnBlur") === "1");
-    };
-    syncAutoPipBtn();
-    autoPipBtn.addEventListener("click", () => {
-      const next = localStorage.getItem("autoPipOnBlur") !== "1";
-      localStorage.setItem("autoPipOnBlur", next ? "1" : "0");
-      syncAutoPipBtn();
+    root.querySelector(".mv-dock-mini").addEventListener("click", () => this.minimize());
+    root.querySelector(".mv-mini-back").addEventListener("click", () => this.restore());
+    root.querySelector(".mv-mini-close").addEventListener("click", () => this.close());
+    // the bar's sound controls are the focused stream's
+    root.querySelector(".mv-mini-mute").addEventListener("click", () => { if (this.focusedChannel) this.toggleTileMute(this.focusedChannel); });
+    root.querySelector(".mv-mini-volume").addEventListener("input", (e) => { if (this.focusedChannel) this.setTileVolume(this.focusedChannel, parseFloat(e.target.value)); });
+    // MultiView covers the header, and its window buttons with it: these press those. the window moves by the chat's
+    // header or the empty space around the streams
+    for (const b of root.querySelectorAll(".mv-win-controls .win-btn")) b.addEventListener("click", () => document.getElementById(b.dataset.win)?.click());
+    wireDragSurface(root.querySelector(".multiview-chat-header"));
+    wireDragSurface(root.querySelector(".multiview-grid-wrap"), ".multiview-tile, .multiview-dock, .mv-spot-handle, .multiview-split-handle, .multiview-empty");
+    // the bar sits in the middle of the page beside the sidebar, whatever width that is
+    const column = document.getElementById("video-column");
+    if (column) new ResizeObserver(() => { this._centerMini(); this._placeWindowed(); }).observe(column);
+    root.querySelector(".mv-dock-layout").addEventListener("click", () => {
+      this._spotlight = !this._spotlight;
+      this._syncDockButtons();
+      this._refreshLayout();
     });
-    root.querySelector(".multiview-multiaudio").addEventListener("click", () => this.toggleMultiAudio());
+    this.moreMenu = root.querySelector(".mv-more-menu");
+    root.querySelector(".mv-dock-more").addEventListener("click", () => this._toggleMore());
     // hide the chat sidebar so the streams get its width; remembered. chat stays connected meanwhile
-    root.querySelector(".mv-dock-chat").addEventListener("click", () => {
-      this._setChatHidden(!root.classList.contains("multiview-chat-hidden"));
-    });
+    root.querySelector(".mv-chat-hide").addEventListener("click", () => this._setChatHidden(true));
+    root.querySelector(".mv-chat-show").addEventListener("click", () => this._setChatHidden(false));
     this._setChatHidden(localStorage.getItem("multiviewChatHidden") === "1", { save: false });
 
     this.followedPanel = root.querySelector(".multiview-followed-panel");
@@ -347,7 +367,9 @@ export class MultiView {
     });
     // a click outside the dock closes the add panel
     document.addEventListener("mousedown", (e) => {
-      if (!this._open || !this.followedPanel || this.followedPanel.style.display === "none") return;
+      if (!this._open) return;
+      if (!e.target.closest?.(".mv-more-menu, .mv-dock-more")) this._toggleMore(false);
+      if (!this.followedPanel || this.followedPanel.style.display === "none") return;
       if (!dock.contains(e.target)) this._toggleFollowedPanel(false);
     });
     this._syncDockButtons();
@@ -356,9 +378,6 @@ export class MultiView {
   _setChatHidden(hidden, { save = true } = {}) {
     if (!this.rootEl) return;
     this.rootEl.classList.toggle("multiview-chat-hidden", hidden);
-    const btn = this.rootEl.querySelector(".mv-dock-chat");
-    btn.classList.toggle("active", hidden);
-    btn.dataset.tooltip = hidden ? "Show chat" : "Hide chat";
     if (save) { try { localStorage.setItem("multiviewChatHidden", hidden ? "1" : "0"); } catch { /* ignore */ } }
     if (this._open) this._refreshLayout();
   }
@@ -366,21 +385,15 @@ export class MultiView {
   // layout buttons and the Solo/Mix label follow the current state
   _syncDockButtons() {
     if (!this.rootEl) return;
-    for (const btn of this.rootEl.querySelectorAll(".mv-dock-layout")) {
-      btn.classList.toggle("active", (btn.dataset.layout === "spotlight") === this._spotlight);
-    }
-    const audioBtn = this.rootEl.querySelector(".mv-dock-audio");
-    if (audioBtn) {
-      audioBtn.classList.toggle("active", this._multiAudio);
-      audioBtn.querySelector(".mv-dock-audio-label").textContent = this._multiAudio ? "Mix" : "Solo";
-      audioBtn.dataset.tooltip = this._multiAudio
-        ? "Mix: every stream keeps its own volume"
-        : "Solo: you hear the stream you pick";
-    }
+    const btn = this.rootEl.querySelector(".mv-dock-layout");
+    btn.innerHTML = this._spotlight
+      ? '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 4h18v10H3V4zm0 13h5v3H3v-3zm7 0h5v3h-5v-3zm7 0h4v3h-4v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+    btn.dataset.tooltip = this._spotlight ? "One big stream. Click for all the same size" : "All the same size. Click for one big stream";
   }
 
-  // one chip per stream in the dock, in the grid's order: picture + name (click to watch its chat, and in Solo
-  // to hear it), a volume slider while it has sound, and a speaker button that works like the tile's
+  // one chip per stream in the dock, in the grid's order: its picture (click to watch its chat, and in Solo to hear
+  // it). the selected one has its name too, and the ones with sound a speaker and volume while you point at them
   _renderDockChips() {
     if (!this.chipsEl) return;
     this._hideChipCard();
@@ -393,7 +406,7 @@ export class MultiView {
       chip.className = "mv-chip" + (channel === this.focusedChannel ? " focused" : "");
       chip.dataset.channel = channel;
       chip.innerHTML = `
-        <button class="mv-chip-main" type="button">
+        <button class="mv-chip-main" type="button" aria-label="${this._escape(rec.displayName || channel)}">
           <span class="mv-chip-avatar">${this._escape(channel.charAt(0).toUpperCase())}</span>
           <span class="mv-chip-name">${this._escape(rec.displayName || channel)}</span>
         </button>
@@ -411,10 +424,9 @@ export class MultiView {
       });
       // hover card: title, game, viewers, time live
       chip.addEventListener("mouseenter", () => this._scheduleChipCard(channel, chip));
-      chip.addEventListener("mouseleave", () => this._hideChipCard());
+      chip.addEventListener("mouseleave", () => this._hideChipCardSoon());
       chip.querySelector(".mv-chip-mute").addEventListener("click", () => {
-        if (this._multiAudio || this.focusedChannel === channel) this.toggleTileMute(channel);
-        else this.focus(channel);
+        this.toggleTileMute(channel);
       });
       chip.querySelector(".mv-chip-volume")
         .addEventListener("input", (e) => this.setTileVolume(channel, parseFloat(e.target.value)));
@@ -490,6 +502,7 @@ export class MultiView {
     }
     el.querySelector(".mv-tile-meta").textContent = meta;
     el.querySelector(".mv-tile-title").textContent = live ? (info.title || "") : "";
+    if (rec.channel === this.focusedChannel) this._updateMini();
   }
 
   // tiles whose top edge sits under the top bar get their info lowered below it, so the bar doesn't cover it
@@ -514,7 +527,15 @@ export class MultiView {
       const hit = this._streamInfoCache?.get(channel);
       if (!hit || !chip.isConnected || !chip.matches(":hover") || chip.classList.contains("mv-chip-dragging")) return;
       this._showChipCard(chip, hit.info);
-    }, 350);
+    }, 250);
+  }
+
+  // not at once: the pointer may be on its way to the card, for the volume there
+  _hideChipCardSoon() {
+    clearTimeout(this._chipCardTimer);
+    const over = () => this._chipCard?.matches(":hover, :active, :has(:active)");
+    const later = () => { this._chipCardTimer = setTimeout(() => { if (over()) later(); else this._hideChipCard(); }, 200); };
+    if (this._chipCard) later(); else this._hideChipCard();
   }
 
   _showChipCard(chip, info) {
@@ -522,17 +543,30 @@ export class MultiView {
     const card = document.createElement("div");
     card.className = "mv-chip-card";
     if (!info || !info.type) {
-      card.innerHTML = `<div class="mv-chip-card-meta">Offline</div>`;
+      card.innerHTML = `<div class="mv-chip-card-meta">Offline</div>`; // its name goes on top, below
     } else {
       const meta = [info.game_name, `${formatViewerCount(info.viewer_count || 0)} watching`, this._liveFor(info.started_at)]
         .filter(Boolean).map((t) => this._escape(t)).join(" · ");
       card.innerHTML = `<div class="mv-chip-card-title">${this._escape(info.title || "")}</div><div class="mv-chip-card-meta">${meta}</div>`;
+    }
+    const who = document.createElement("div"); // the bar shows only the picture
+    who.className = "mv-chip-card-name";
+    who.textContent = chip.querySelector(".mv-chip-name")?.textContent || chip.dataset.channel;
+    card.prepend(who);
+    // a stream that isn't the selected one: its sound, without switching to it (the selected one's is in the bar)
+    const channel = chip.dataset.channel;
+    card.dataset.channel = channel;
+    if (channel !== this.focusedChannel) {
+      card.insertAdjacentHTML("beforeend", `<div class="mv-mini-sound"><button class="mv-mini-mute" type="button"></button><input class="mv-mini-volume" type="range" min="0" max="1" step="0.05" value="0" aria-label="Volume for ${this._escape(channel)}" /></div>${this._multiAudio ? "" : '<div class="mv-chip-card-note">Plays when Hear several at once is on</div>'}`);
+      card.querySelector(".mv-mini-mute").addEventListener("click", () => this.toggleTileMute(channel));
+      card.querySelector(".mv-mini-volume").addEventListener("input", (e) => this.setTileVolume(channel, parseFloat(e.target.value)));
     }
     this.dockEl.appendChild(card);
     // under the chip, kept inside the dock's width
     const d = this.dockEl.getBoundingClientRect(), c = chip.getBoundingClientRect();
     card.style.left = `${Math.max(0, Math.min(d.width - card.offsetWidth, c.left - d.left + c.width / 2 - card.offsetWidth / 2))}px`;
     this._chipCard = card;
+    this._syncSound(card, this.tiles.get(channel));
   }
 
   _hideChipCard() {
@@ -651,7 +685,7 @@ export class MultiView {
   _applyQuality(rec) {
     const hls = rec.hls;
     if (!hls || !rec.multi || !hls.levels?.length) return;
-    if (rec._awayLow) {
+    if (rec._awayLow || this._mini) { // small pictures at the bottom (minimize) need no more either
       hls.loadLevel = 0; // before the cap goes, or it'd jump to Source first
       hls.capLevelToPlayerSize = false;
     } else if (rec.quality === "auto") {
@@ -668,7 +702,7 @@ export class MultiView {
   _attachTile(rec, src, opts) {
     if (rec.hls) { rec.hls.destroy(); rec.hls = null; }
     rec.multi = src.multi;
-    const hls = attachHlsVod(rec.videoEl, src.url, { smallPlayer: true, startHigh: true, ...opts });
+    const hls = attachHlsVod(rec.videoEl, src.url, { smallPlayer: true, startHigh: !this._mini, ...opts });
     rec.hls = hls;
     if (hls && src.multi) {
       const apply = () => { if (rec.hls === hls) this._applyQuality(rec); };
@@ -839,7 +873,7 @@ export class MultiView {
   _restoreTileAudio(rec) {
     const vol = rec.volumeLevel ?? 0;
     rec.videoEl.volume = vol;
-    rec.videoEl.muted = vol === 0 || !!rec.userMuted || (!this._multiAudio && this.focusedChannel !== rec.channel);
+    rec.videoEl.muted = vol === 0 || !!rec.userMuted || (this._multiAudio ? !rec.mixOn : this.focusedChannel !== rec.channel);
     if (!rec.videoEl.muted) rec.videoEl.play().catch(() => {});
     this._updateTileAudioUi(rec);
   }
@@ -948,9 +982,43 @@ export class MultiView {
     return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
+  // ⋯ in the bar: the switches that aren't worth a button of their own there
+  _toggleMore(force) {
+    const menu = this.moreMenu;
+    if (!menu) return;
+    const show = force ?? menu.hidden;
+    if (show === !menu.hidden) return;
+    menu.hidden = !show;
+    const btn = this.rootEl.querySelector(".mv-dock-more");
+    btn.setAttribute("aria-expanded", String(show));
+    if (!show) { menu.replaceChildren(); return; }
+    this._toggleFollowedPanel(false);
+    this._hideChipCard();
+    const pip = () => localStorage.getItem("autoPipOnBlur") === "1"; // the same switch as the single player's
+    const rows = [
+      { label: "Hear several at once", sub: "Each stream keeps its own volume", on: () => this._multiAudio, run: () => this.toggleMultiAudio() },
+      { label: "Chat", on: () => !this.rootEl.classList.contains("multiview-chat-hidden"), run: () => this._setChatHidden(!this.rootEl.classList.contains("multiview-chat-hidden")) },
+      { label: "Sidebar and header", key: "Esc", on: () => this._windowed, run: () => this.setWindowed(!this._windowed) },
+      { label: "Only the selected stream", key: "T", on: () => this._theater, run: () => this.toggleTheater() },
+      { label: "Pop out when you switch apps", sub: "The stream you hear, in a small window", on: pip, run: () => { try { localStorage.setItem("autoPipOnBlur", pip() ? "0" : "1"); } catch { /* ignore */ } } },
+    ];
+    for (const r of rows) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "mv-more-item";
+      b.setAttribute("role", "menuitemcheckbox");
+      b.innerHTML = `<span class="mv-more-text"><span>${r.label}</span>${r.sub ? `<small>${r.sub}</small>` : ""}</span>${r.key ? `<kbd>${r.key}</kbd>` : ""}<span class="mv-more-switch" aria-hidden="true"></span>`;
+      const sync = () => b.setAttribute("aria-checked", String(!!r.on()));
+      b.addEventListener("click", () => { r.run(); sync(); });
+      sync();
+      menu.appendChild(b);
+    }
+  }
+
   _toggleFollowedPanel(force) {
     if (!this.followedPanel) return;
     const show = force ?? this.followedPanel.style.display === "none";
+    if (show) this._toggleMore(false);
     this.followedPanel.style.display = show ? "" : "none";
     this.rootEl?.querySelector(".mv-dock-add")?.setAttribute("aria-expanded", String(show));
     if (show) setTimeout(() => this.rootEl?.querySelector(".multiview-add-input")?.focus(), 0);
@@ -1171,25 +1239,39 @@ export class MultiView {
     }
     this._open = true;
     this._hooks = hooks;
+    this.setWindowed(false); // opens full size
     this.rootEl.classList.add("multiview-open");
     document.body.classList.add("multiview-active");
     // stop the main player so it doesn't play under the grid
     this._hooks.onOpen?.();
     // Escape closes; T toggles theater. ignored while typing in a text field
     this._escHandler = (e) => {
+      if (this._mini) return; // in the bar at the bottom, the page has the keyboard
       const tag = e.target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) {
 
         return;
       }
+      // the header and sidebar are there to use: their buttons keep their own keys
+      if (this._windowed && e.key !== "Escape" && e.target?.closest?.("button, a") && !this.rootEl.contains(e.target)) return;
       if (e.key === "Escape") {
         // MultiView's own: the app's Escape (main.js: leave fullscreen / theater) shouldn't also run
         e.stopPropagation();
-        // back out one level at a time: followed panel, then theater, then close
-        if (this.followedPanel && this.followedPanel.style.display !== "none") {
+        if (document.fullscreenElement) return; // that press leaves one stream's fullscreen
+        // back out one level at a time: an open menu or panel, theater, full size, then the bar at the bottom (or closing,
+        // with Keep playing while you browse off)
+        if (!this.moreMenu.hidden) {
+          this._toggleMore(false);
+        } else if (this.followedPanel && this.followedPanel.style.display !== "none") {
           this._toggleFollowedPanel(false);
         } else if (this._theater) {
           this.toggleTheater();
+        } else if (!this._windowed || isWindowFullscreen()) {
+          // out of full size: the header and sidebar come back, the streams stay
+          if (isWindowFullscreen()) toggleWindowFullscreen();
+          this.setWindowed(true);
+        } else if (getSetting("multiviewKeep") && this.tiles.size) {
+          this.minimize();
         } else if (this._escArmedAt && Date.now() - this._escArmedAt < 2000) {
           // closing takes a second press, so a stray Escape doesn't tear down every stream
           this._escArmedAt = 0;
@@ -1239,8 +1321,114 @@ export class MultiView {
     if (!this._barTick) this._barTick = setInterval(() => { for (const r of this.tiles.values()) this._updateTileBar(r); }, 500);
   }
 
+  // leave the streams playing in a bar at the bottom and get the page back. nothing is moved or reloaded: the
+  // same tiles, laid out small by CSS (.multiview-mini), at their lowest quality. the chat stays connected (hidden),
+  // so the focused stream keeps earning points and drops
+  minimize() {
+    if (!this._open || this._mini) return;
+    if (!this.tiles.size) { this.close(); return; }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (this._activeDragCleanup) this._activeDragCleanup();
+    this._toggleFollowedPanel(false);
+    this._toggleMore(false);
+    this._closeQualityMenu();
+    if (this._theater) this.toggleTheater();
+    this._escArmedAt = 0;
+    this._setMini(true);
+    this._hooks?.onMinimize?.();
+  }
+
+  restore() {
+    if (!this._open || !this._mini) return;
+    this._setMini(false);
+    this._revealBar?.();
+    requestAnimationFrame(() => this._refreshLayout());
+  }
+
+  // full size (covering the app), or beside the app's sidebar and under its header
+  setWindowed(on) {
+    if (!this.rootEl) return;
+    this._windowed = on;
+    this._escArmedAt = 0;
+    this.rootEl.classList.toggle("multiview-windowed", on);
+    if (on) document.activeElement?.blur?.();
+    this._placeWindowed();
+    if (this._open) requestAnimationFrame(() => this._refreshLayout());
+  }
+
+  // where the page would be, and the sidebar can be collapsed or resized meanwhile
+  _placeWindowed() {
+    if (!this._windowed || this._mini || !this._open) return;
+    const r = document.getElementById("video-column")?.getBoundingClientRect();
+    if (!r) return;
+    const at = `${Math.round(r.left)},${Math.round(r.top)}`;
+    if (at === this._windowedAt) return;
+    this._windowedAt = at;
+    this.rootEl.style.setProperty("--win-x", `${Math.round(r.left)}px`);
+    this.rootEl.style.setProperty("--win-y", `${Math.round(r.top)}px`);
+    this._refreshLayout();
+  }
+
+  _centerMini() {
+    const r = this._mini && document.getElementById("video-column")?.getBoundingClientRect();
+    if (!r || !r.width) return;
+    this.rootEl.style.setProperty("--mini-x", `${Math.round(r.left + r.width / 2)}px`);
+    this.rootEl.style.setProperty("--mini-w", `${Math.round(r.width)}px`);
+  }
+
+  // the bar's text and sound: the stream you hear
+  _updateMini() {
+    if (!this._mini) return;
+    const rec = this.tiles.get(this.focusedChannel) || this.tiles.values().next().value;
+    if (!rec) return;
+    const q = (s) => this.rootEl.querySelector(s);
+    const prof = this._profileCache?.get(rec.channel), info = this._streamInfoCache?.get(rec.channel)?.info;
+    q(".mv-mini-name").textContent = prof?.name || rec.displayName || rec.channel;
+    q(".mv-mini-sub").textContent = info?.type ? info.game_name || "Live" : "";
+    q(".mv-mini-now").title = info?.title || "";
+    const av = q(".mv-mini-avatar"), src = prof?.avatar ? smallAvatar(prof.avatar) : "";
+    av.hidden = !src;
+    if (src && av.getAttribute("src") !== src) av.src = src;
+    this._syncSound(q(".mv-mini-side"), rec);
+  }
+
+  // a speaker and slider (the bar at the bottom, a picture's card) showing a stream's sound
+  _syncSound(el, rec) {
+    const mute = el?.querySelector(".mv-mini-mute"), vol = el?.querySelector(".mv-mini-volume");
+    if (!mute || !rec) return;
+    const level = rec.volumeLevel ?? 0, audible = this._soundOn(rec);
+    if (mute._audible !== audible) {
+      mute._audible = audible;
+      mute.innerHTML = audible ? MV_ICONS.sound : MV_ICONS.muted;
+      mute.title = audible ? "Mute" : "Unmute";
+      mute.setAttribute("aria-label", mute.title);
+    }
+    vol.value = String(audible ? level : 0);
+    vol.style.setProperty("--vol", `${Math.round((audible ? level : 0) * 100)}%`);
+  }
+
+  _setMini(on) {
+    this._mini = on;
+    this.rootEl.classList.toggle("multiview-mini", on);
+    this.rootEl.classList.toggle("multiview-open", !on);
+    document.body.classList.toggle("multiview-active", !on);
+    document.body.classList.toggle("multiview-minimized", on);
+    document.getElementById("multiview-tab")?.classList.toggle("nav-tab-active", !on);
+    document.activeElement?.blur?.();
+    this._refreshLayout();
+    for (const rec of this.tiles.values()) this._applyQuality(rec);
+    if (!on) { this._placeWindowed(); return; }
+    this._centerMini();
+    this._updateMini();
+    const rec = this.tiles.get(this.focusedChannel);
+    if (rec) this._refreshTileInfo(rec);
+  }
+
   close() {
     this._escArmedAt = 0;
+    this._mini = false;
+    this.rootEl?.classList.remove("multiview-mini");
+    document.body.classList.remove("multiview-minimized");
     this._preferFocus = null;
     if (this._barTick) { clearInterval(this._barTick); this._barTick = null; }
     if (this._onAway) {
@@ -1266,7 +1454,6 @@ export class MultiView {
     // reset theater so a fresh open starts in grid view
     this._theater = false;
     this.rootEl?.classList.remove("multiview-theater-on");
-    this.rootEl?.querySelector(".multiview-theater")?.classList.remove("active");
     this._multiAudio = false;
     this.rootEl?.classList.remove("multiview-multiaudio-on");
     this._syncDockButtons();
@@ -1279,6 +1466,7 @@ export class MultiView {
     }
     // free the HLS instances
     for (const ch of [...this.tiles.keys()]) this.removeChannel(ch);
+    this._hooks?.onChannels?.([]);
     // so its IRC connection doesn't linger
     if (this._chat) { this._chat.disconnect?.().catch?.(() => {}); this._chatChannel = null; }
     // restore the main player's audio we silenced on open
@@ -1311,7 +1499,7 @@ export class MultiView {
             <div class="stream-info-meta mv-tile-meta"></div>
           </div>
         </div>
-        <div class="multiview-tile-overlay">
+        <div class="multiview-tile-overlay" data-name="${this._escape(channel)}">
           <div class="mv-seek" title="">
             <div class="mv-seek-track"><div class="mv-seek-buffer"></div><div class="mv-seek-fill"></div></div>
             <div class="mv-seek-tip"></div>
@@ -1323,7 +1511,7 @@ export class MultiView {
             <button class="multiview-tile-quality" type="button" title="Quality"><span class="mv-q-label">Source</span>${MV_ICONS.chevron}</button>
             <button class="multiview-tile-mute" type="button" title="Mute/unmute">${MV_ICONS.muted}</button>
             <input class="multiview-tile-volume" type="range" min="0" max="1" step="0.05" value="0" title="Volume" />
-            <button class="multiview-tile-pip" type="button" title="Picture in Picture">${MV_ICONS.pip}</button>
+            <button class="multiview-tile-pip" type="button" title="Pop out (picture in picture)">${MV_ICONS.pip}</button>
             <button class="multiview-tile-fs" type="button" title="Fullscreen">${MV_ICONS.fullscreen}</button>
             <button class="multiview-tile-remove" type="button" title="Remove">${MV_ICONS.close}</button>
           </div>
@@ -1339,6 +1527,7 @@ export class MultiView {
     const record = { channel, tileEl, videoEl, hls: null, quality: getSetting("multiviewQuality") === "best" ? "best" : "auto", volumeLevel: 0 };
     tileEl.querySelector(".mv-q-label").textContent = MV_QUALITY_LABELS[record.quality];
     this.tiles.set(channel, record);
+    this._hooks?.onChannels?.([...this.tiles.keys()]);
     this._renderDockChips(); // its chip shows while the stream loads
     this._refreshLayout();   // and the tile takes its place right away (the empty state goes now, not once it loads)
 
@@ -1359,6 +1548,7 @@ export class MultiView {
       });
     // double-click: this stream fullscreen, and back
     tileEl.querySelector(".multiview-tile-video").addEventListener("dblclick", (e) => {
+      if (this._mini) { this.restore(); return; }
       if (!getSetting("dblclickFullscreen") || this._justDragged) return;
       if (e.target.closest(".multiview-tile-actions, .mv-seek, .mv-tile-play, .mv-tile-live")) return;
       tileEl.querySelector(".multiview-tile-fs").click();
@@ -1368,11 +1558,8 @@ export class MultiView {
     tileEl.querySelector(".multiview-tile-mute")
       .addEventListener("click", (e) => {
         e.stopPropagation();
-        // multi-audio, or the stream that has the sound (single-focus): mute/unmute it. another tile in
-        // single-focus: move the sound there. (it used to always do the latter, and focusing makes a tile
-        // audible, so on the playing stream the button did nothing: GitHub issue #4)
-        if (this._multiAudio || this.focusedChannel === channel) this.toggleTileMute(channel);
-        else this.focus(channel);
+        // its own sound, on or off. picking the stream (a click on its picture) is what moves the main one's there
+        this.toggleTileMute(channel);
       });
     tileEl.querySelector(".multiview-tile-volume")
       .addEventListener("input", (e) => { e.stopPropagation(); this.setTileVolume(channel, parseFloat(e.target.value)); });
@@ -1398,7 +1585,7 @@ export class MultiView {
 
     // a movement threshold keeps a plain click as focus, and pointerdowns on the controls/overlay are ignored so buttons still work
     tileEl.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return; // left button only
+      if (e.button !== 0 || this._mini) return; // left button only
       if (e.target.closest(".multiview-tile-actions, .multiview-tile-overlay, .multiview-tile-quality, input, button, select")) return;
       this._maybeBeginTileDrag(channel, tileEl, e);
     });
@@ -1617,12 +1804,7 @@ export class MultiView {
     const loadingEl = record.tileEl.querySelector(".multiview-tile-loading");
     if (loadingEl) { loadingEl.style.display = ""; loadingEl.textContent = `Loading ${channel}...`; }
     await this._loadVideo(record, loadingEl);
-    // preserve this tile's own audio state across the reattach
-    const vol = record.volumeLevel ?? 0;
-    record.videoEl.volume = vol;
-    record.videoEl.muted = vol === 0;
-    if (vol > 0) record.videoEl.play().catch(() => {});
-    this._updateTileAudioUi(record);
+    this._restoreTileAudio(record); // its own sound as it was
   }
 
   // "grid" (even grid) or "spotlight" (focused stream big, the rest in a strip). used by Home's MultiView
@@ -1637,8 +1819,6 @@ export class MultiView {
   toggleTheater() {
     this._theater = !this._theater;
     this.rootEl?.classList.toggle("multiview-theater-on", this._theater);
-    const btn = this.rootEl?.querySelector(".multiview-theater");
-    if (btn) btn.classList.toggle("active", this._theater);
     this._applyTheater();
     this._refreshLayout();
   }
@@ -1684,8 +1864,9 @@ export class MultiView {
     }
     this._connectChat(channel);
     this._applyTheater();
+    if (this._mini) { this._updateMini(); this._refreshTileInfo(this.tiles.get(channel)); }
     // in spotlight the focused tile is the big one, refresh so a strip-tile click promotes it
-    if (this._spotlight && this.tiles.size >= 3 && !this._theater) {
+    if (this._spotlight && this.tiles.size >= 3 && !this._theater && !this._mini) {
       this._applySpotlight();
     }
   }
@@ -1695,12 +1876,19 @@ export class MultiView {
     this.rootEl?.classList.toggle("multiview-multiaudio-on", this._multiAudio);
     this._syncDockButtons();
     if (this._multiAudio) {
+      // the selected one plays on, and with it every stream that was given sound
       for (const [ch, rec] of this.tiles) {
-        rec.volumeLevel = rec.videoEl.muted ? 0 : (rec.videoEl.volume || 0);
-        this._updateTileAudioUi(rec);
+        rec._mixOnBefore = rec.mixOn;
+        if (ch === this.focusedChannel) rec.mixOn = !rec.videoEl.muted;
+        if (rec.mixOn && !rec.volumeLevel) rec.volumeLevel = rec.lastVolume || 1;
+        if (rec.mixOn) rec.userMuted = false;
+        this._restoreTileAudio(rec);
       }
     } else {
       // back to single-focus: only the focused tile stays audible
+      // being the selected one isn't being given sound: next time it plays along only if it was
+      const main = this.tiles.get(this.focusedChannel);
+      if (main) main.mixOn = main._mixOnBefore;
       if (this.focusedChannel) {
         this.focus(this.focusedChannel);
       } else {
@@ -1717,10 +1905,14 @@ export class MultiView {
     const rec = this.tiles.get(channel);
     if (!rec) return;
 
-    // single-focus: dragging a tile's slider focuses it, then sets the level
-    if (!this._multiAudio && this.focusedChannel !== channel) {
-      this.focus(channel);
+    if (this._silentInSolo(rec)) { // set for later, nothing to hear now
+      rec.volumeLevel = vol;
+      if (vol > 0) rec.lastVolume = vol;
+      rec.mixOn = vol > 0;
+      this._updateTileAudioUi(rec);
+      return;
     }
+    if (this._multiAudio) rec.mixOn = vol > 0;
 
     rec.volumeLevel = vol;
     rec.videoEl.volume = vol;
@@ -1734,11 +1926,27 @@ export class MultiView {
     this._updateTileAudioUi(rec);
   }
 
+  // in Solo you only hear the selected stream. the sound of another can be set all the same, and stays silent until
+  // Mix is on (rec.mixOn: it has been given sound for that)
+  _silentInSolo(rec) { return !this._multiAudio && this.focusedChannel !== rec.channel; }
+
+  // what its speaker shows: heard now, or set to be
+  _soundOn(rec) {
+    return (rec.volumeLevel ?? 0) > 0 && (this._silentInSolo(rec) ? !!rec.mixOn : !rec.videoEl.muted);
+  }
+
   toggleTileMute(channel) {
     const rec = this.tiles.get(channel);
     if (!rec) return;
+    if (this._silentInSolo(rec)) {
+      rec.mixOn = !rec.mixOn;
+      if (rec.mixOn && !rec.volumeLevel) rec.volumeLevel = rec.lastVolume || 1;
+      this._updateTileAudioUi(rec);
+      return;
+    }
     const nowMuted = !rec.videoEl.muted;
     rec.videoEl.muted = nowMuted;
+    if (this._multiAudio) rec.mixOn = !nowMuted;
     rec.userMuted = nowMuted; // remembered, so selecting this stream again doesn't bring the sound back
     if (!nowMuted) {
       // back to the level it had before (or full, the first time), not a fixed 50%
@@ -1751,17 +1959,21 @@ export class MultiView {
 
   _updateTileAudioUi(rec) {
     const audible = !rec.videoEl.muted && (rec.volumeLevel ?? 0) > 0;
+    const waiting = this._silentInSolo(rec), on = this._soundOn(rec);
+    if (audible) normalizeTile(rec.videoEl); // as loud as the main player (Settings > Player > Normalize volume)
     const btn = rec.tileEl.querySelector(".multiview-tile-mute");
     if (btn) {
-      btn.innerHTML = audible ? MV_ICONS.sound : MV_ICONS.muted;
+      btn.innerHTML = on ? MV_ICONS.sound : MV_ICONS.muted;
+      btn.title = (on ? "Mute" : "Unmute") + (waiting ? " (for Hear several at once)" : "");
       btn.classList.toggle("audible", audible);
     }
     const slider = rec.tileEl.querySelector(".multiview-tile-volume");
     // show the saved level even when muted, so it can be pre-set. --vol drives the themed fill; the
     // "muted" class grays it out
     if (slider) {
-      slider.value = String(rec.volumeLevel ?? 0);
-      slider.style.setProperty("--vol", `${Math.round((rec.volumeLevel ?? 0) * 100)}%`);
+      const shown = waiting && !on ? 0 : rec.volumeLevel ?? 0;
+      slider.value = String(shown);
+      slider.style.setProperty("--vol", `${Math.round(shown * 100)}%`);
       slider.classList.toggle("muted", !audible);
     }
     const chip = rec.chipEl;
@@ -1769,13 +1981,16 @@ export class MultiView {
       chip.classList.toggle("audible", audible);
       const mute = chip.querySelector(".mv-chip-mute");
       mute.innerHTML = audible ? MV_ICONS.sound : MV_ICONS.muted;
-      const label = audible ? "Mute" : (this._multiAudio || this.focusedChannel === rec.channel ? "Unmute" : "Listen to this one");
+      const label = audible ? "Mute" : "Unmute";
       mute.title = label;
       mute.setAttribute("aria-label", `${label}: ${rec.channel}`);
       const vol = chip.querySelector(".mv-chip-volume");
       vol.value = String(rec.volumeLevel ?? 0);
       vol.style.setProperty("--vol", `${Math.round((rec.volumeLevel ?? 0) * 100)}%`);
     }
+    rec.tileEl.classList.toggle("mv-tile-heard", audible);
+    this._updateMini();
+    if (this._chipCard?.dataset.channel === rec.channel) this._syncSound(this._chipCard, rec);
   }
 
   // only one shared chat is ever connected
@@ -1883,8 +2098,10 @@ export class MultiView {
     if (!record) return;
     if (record.hls) { record.hls.destroy(); record.hls = null; }
     try { record.videoEl.pause(); record.videoEl.removeAttribute("src"); record.videoEl.load(); } catch {}
+    releaseTile(record.videoEl);
     record.tileEl.remove();
     this.tiles.delete(channel);
+    if (this._open) this._hooks?.onChannels?.([...this.tiles.keys()]);
     // the stream the others were waiting on to take the focus first is gone: the next one takes it
     if (this._preferFocus === channel) {
       this._preferFocus = null;
@@ -1898,6 +2115,7 @@ export class MultiView {
       if (next) this.focus(next, { keepAudio: true });
       else this._connectChat(null);
     }
+    if (this._mini && !this.tiles.size) { this.close(); return; } // the last one in the bar
     this._refreshLayout();
   }
 
@@ -1924,6 +2142,11 @@ export class MultiView {
     this.gridEl.classList.remove("multiview-grid-split", "multiview-grid-spotlight");
     this._clearSpotlightPlacement();
     this._removeSplitHandle();
+
+    if (this._mini) { // a row at the bottom, all CSS
+      this.gridEl.style.gridTemplateColumns = this.gridEl.style.gridTemplateRows = "";
+      return;
+    }
 
     if (this._theater || n <= 1) {
       this.gridEl.style.gridTemplateColumns = "1fr";

@@ -139,6 +139,9 @@ export const DEFAULTS = {
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
   multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)
+  browseShortcuts: "recommended", // categories at the top of Browse: "recommended" (Twitch's, for you) | "followed" | "usual" (Games, IRL, Music, Talk Shows)
+  browseFeatured: true,      // Browse: the most watched category large, with its top streams beside it
+  multiviewKeep: true,       // going to another page keeps its streams playing in a bar at the bottom (else they close)
   multiviewSound: "first",   // "first" stream audible | "muted" (all start muted)
   // app
   // Many Linux desktops (including WSLg) don't display tray icons.
@@ -232,10 +235,14 @@ export function setSetting(id, value) {
   }
 }
 
+// every setting back to its default. what you made yourself stays: saved looks, and your custom CSS (switched off)
 export function resetSettings() {
+  const { savedLooks, customCss } = load();
   store = {};
+  if (savedLooks?.length) store.savedLooks = savedLooks;
+  if (customCss) Object.assign(store, { customCss, customCssOn: false });
   try {
-    localStorage.removeItem(STORE_KEY);
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
     for (const { key } of Object.values(LEGACY)) localStorage.removeItem(key);
   } catch { /* ignore */ }
   applyAppearance();
