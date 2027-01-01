@@ -24,7 +24,7 @@ import { startSubExpiryReminders, resetSubExpiry } from "./sub-expiry.js";
 import { initModLog, openModLogModal } from "./mod-log.js";
 import { initModMenu } from "./mod-menu.js";
 import { initWhispers, openWhispers } from "./whispers.js";
-import { initCommandPalette, openCommandPalette } from "./command-palette.js";
+import { initCommandPalette, openCommandPalette, searchOpen } from "./command-palette.js";
 import { showRaidBanner, showRaidArrived, hideRaidBanner } from "./raid-banner.js";
 import { dropsAutopilot } from "./drops-autopilot.js";
 import { initClips, toggleClipPanel } from "./clips.js";
@@ -103,6 +103,8 @@ import { configureSleepTimer, setSleepTimer, cancelSleepTimer, sleepMode, sleepL
 
 const channelInput = document.getElementById("channel-input");
 const watchBtn = document.getElementById("watch-btn");
+// no list of what you typed before (the browser engine's own, drawn over ours) under any text box
+document.addEventListener("focusin", (e) => { if (e.target.tagName === "INPUT" && !e.target.hasAttribute("autocomplete")) e.target.autocomplete = "off"; }, true);
 const loginBtn = document.getElementById("login-btn");
 const statusText = document.getElementById("status-text");
 const videoPlaceholder = document.getElementById("video-placeholder");
@@ -1527,7 +1529,7 @@ function fitHeaderLauncher() {
     if (!hr.width) return true;
     const from = nav.getBoundingClientRect().right - hr.left + 16 + (pillOn ? 52 : 0);
     const to = (acts && acts.offsetWidth ? acts.getBoundingClientRect().left : hr.right - 160) - hr.left - 16;
-    const w = Math.min(280, launcher.offsetWidth || 280);
+    const w = 280; // at rest. it's wider while the search is open (styles.css), around the same middle
     const centred = hr.width / 2 - w / 2;
     if (centred >= from && centred + w <= to) return true;
     const room = to - from;
@@ -3045,28 +3047,34 @@ document.addEventListener("pause", () => { if (isAway()) syncMemorySaver(); }, t
 
 function syncWatchBtn() {
   watchBtn.textContent = session.playing ? "Stop" : "Watch";
+  watchBtn.closest(".channel-launcher").classList.toggle("idle", !session.playing); // no Watch button on Twitch: it's a search
 }
 
 // Enter in the channel input = Watch. NOT routed through watchBtn.click(): while playing that button reads Stop, so Enter would have stopped playback. calling the watch functions directly also makes Enter the way to SWITCH channels mid-playback. the input blurs after so player shortcuts take over
 channelInput.addEventListener("keydown", (e) => {
+  if (searchOpen()) return; // the search's own keys
+  if (e.key === "ArrowDown" && !isKick()) { e.preventDefault(); searchFromBox(); return; }
   if (e.key !== "Enter") return;
   if (!channelInput.value.trim()) return;
   if (watchFromInput()) channelInput.blur();
 });
 
-// On Twitch the box opens the search (command-palette.js) over itself: clicking it, or typing into it. it used to
-// take exact channel names only. on Kick it still does, as the search is Twitch's
-const searchFromBox = (text = "") => openCommandPalette(text, { box: channelInput.closest(".channel-launcher") });
+// On Twitch the box is the search (command-palette.js): the results open under it when you click it or type in it. on
+// Kick it takes a channel name, as the search is Twitch's. the channel you're watching stays in the box, selected,
+// so typing replaces it
+const playingName = () => (session.playing ? String(playbackControls.currentChannel || "").replace(/^.*:.*$/, "") : "");
+const searchFromBox = (text = "") => openCommandPalette(text, { box: channelInput.closest(".channel-launcher"), restore: playingName() });
 channelInput.addEventListener("mousedown", (e) => {
-  if (isKick() || e.button !== 0) return;
+  if (isKick() || e.button !== 0 || searchOpen()) return; // open already: the click places the cursor
   e.preventDefault();
+  channelInput.value = playingName();
+  channelInput.focus();
+  channelInput.select();
   searchFromBox();
 });
 channelInput.addEventListener("input", (e) => {
-  if (isKick() || !e.isTrusted || e.isComposing || !channelInput.value.trim()) return;
-  const text = channelInput.value;
-  channelInput.value = session.playing ? String(playbackControls.currentChannel || "").replace(/^.*:.*$/, "") : "";
-  searchFromBox(text);
+  if (isKick() || searchOpen() || !e.isTrusted || e.isComposing || !channelInput.value.trim()) return;
+  searchFromBox(channelInput.value);
 });
 
 // the Watch box takes a name or a pasted link (channel-input.js): a twitch.tv / kick.com link opens that
@@ -3143,10 +3151,9 @@ function stopPlayback({ returnToPage = true, goHome = false } = {}) {
 watchBtn.addEventListener("click", async () => {
   if (session.playing) {
     stopPlayback();
+    channelInput.value = ""; // the box is a search: a name left in it couldn't be removed
   } else if (channelInput.value.trim()) {
     watchFromInput();
-  } else if (!isKick()) {
-    searchFromBox();
   }
 });
 

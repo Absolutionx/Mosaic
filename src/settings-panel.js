@@ -357,7 +357,7 @@ export function getSettingsIndex() {
   const out = [];
   for (const sec of SECTIONS) {
     for (const r of sec.rows) {
-      if (r.title && r.kind !== "group") out.push({ title: r.title, matches: (text) => matches(r, text.toLowerCase()), desc: r.desc || "", section: sec.id, sectionLabel: sec.label });
+      if (r.title && r.kind !== "group") out.push({ title: r.title, matches: (text) => matches(r, text.toLowerCase()), words: KEYWORDS[r.id || r.title] || "", desc: r.desc || "", section: sec.id, sectionLabel: sec.label });
     }
   }
   return out;
@@ -449,7 +449,7 @@ const KEYWORDS = {
   lurkMode: "background minimized", defaultQuality: "resolution 1080p 720p video", builtinLoader: "streamlink ffmpeg",
   notifyWhispers: "dm direct message private whispers", notifyGoLive: "bell alert live", autoClaimDrops: "claim", autoClaimBonus: "points claim chest",
   "Theme": "dark mode light mode night skin", "Accent color": "colour highlight purple", uiZoom: "scale font size bigger smaller text", reduceMotion: "animation effects",
-  autostart: "startup boot launch windows", closeToTray: "exit quit background tray", autoUpdateCheck: "version upgrade",
+  autostart: "autostart startup boot launch windows", closeToTray: "exit quit background tray", autoUpdateCheck: "version upgrade",
   "Keyboard shortcuts": "hotkeys keybinds keys", "Back up settings": "backup export save", "Restore from a backup": "backup import load", "Link account": "login connect",
   "Hidden channels": "block mute unhide", "Chat filter": "block mute words", "Reset all settings": "default restore clear",
 };
