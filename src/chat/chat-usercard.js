@@ -159,61 +159,49 @@ export const chatUserCardMixin = {
       })
       .catch(() => {});
 
-    // isSelf/enabled recomputed each open since isMod can change
-    const isSelf = this._isSelf(username);
-    const enabled = this.isMod && Boolean(this.roomId) && !isSelf;
+    // timeouts, delete and ban: only for moderators (looked up each open, as that can change), and not on yourself
+    if (this.isMod && this.roomId && !this._isSelf(username)) {
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "user-card-mod-actions";
 
-    const actionsRow = document.createElement("div");
-    actionsRow.className = "user-card-mod-actions";
+      const timeoutPresets = [["1s", 1], ["30s", 30], ["1m", 60], ["10m", 600],
+        ["30m", 1800], ["1h", 3600], ["4h", 14400], ["12h", 43200],
+        ["1d", 86400], ["7d", 604800], ["14d", 1209600]];
+      for (const [label, secs] of timeoutPresets) {
+        const btn = document.createElement("button");
+        btn.className = "user-card-timeout-preset";
+        btn.textContent = label;
+        btn.title = `Timeout ${username} for ${label}`;
+        btn.addEventListener("click", () => this._timeoutUser(userId, username, secs));
+        actionsRow.appendChild(btn);
+      }
+      body.appendChild(actionsRow);
 
-    const timeoutPresets = [["1s", 1], ["30s", 30], ["1m", 60], ["10m", 600],
-      ["30m", 1800], ["1h", 3600], ["4h", 14400], ["12h", 43200],
-      ["1d", 86400], ["7d", 604800], ["14d", 1209600]];
-    for (const [label, secs] of timeoutPresets) {
-      const btn = document.createElement("button");
-      btn.className = "user-card-timeout-preset";
-      btn.textContent = label;
-      btn.disabled = !enabled;
-      btn.title = enabled ? `Timeout ${username} for ${label}` : "Mod only";
-      btn.addEventListener("click", () => {
-        if (!enabled) return;
-        this._timeoutUser(userId, username, secs);
+      const banRow = document.createElement("div");
+      banRow.className = "user-card-ban-row";
+
+      // delete is message-scoped (unlike timeout/ban): acts on the message whose username opened
+      // this card, disabled with its own reason when there's no message id
+      const deleteBtn = document.createElement("button");
+      deleteBtn.className = "user-card-delete-btn";
+      deleteBtn.textContent = "Delete message";
+      const canDelete = Boolean(msgId);
+      deleteBtn.disabled = !canDelete;
+      deleteBtn.title = msgId ? "Delete this message" : "No message to delete";
+      deleteBtn.addEventListener("click", () => {
+        if (!canDelete) return;
+        this._deleteMessage(msgId, deleteBtn);
       });
-      actionsRow.appendChild(btn);
+      banRow.appendChild(deleteBtn);
+
+      const banBtn = document.createElement("button");
+      banBtn.className = "user-card-ban-btn";
+      banBtn.textContent = "Ban";
+      banBtn.title = `Ban ${username}`;
+      banBtn.addEventListener("click", () => this._confirmAndBan(userId, username));
+      banRow.appendChild(banBtn);
+      body.appendChild(banRow);
     }
-    body.appendChild(actionsRow);
-
-    const banRow = document.createElement("div");
-    banRow.className = "user-card-ban-row";
-
-    // delete is message-scoped (unlike timeout/ban): acts on the message whose username opened
-    // this card, disabled with its own reason when there's no message id
-    const deleteBtn = document.createElement("button");
-    deleteBtn.className = "user-card-delete-btn";
-    deleteBtn.textContent = "Delete message";
-    const canDelete = enabled && Boolean(msgId);
-    deleteBtn.disabled = !canDelete;
-    deleteBtn.title = !this.isMod ? "Mod only"
-      : !msgId ? "No message to delete"
-      : isSelf ? "Mod only"
-      : "Delete this message";
-    deleteBtn.addEventListener("click", () => {
-      if (!canDelete) return;
-      this._deleteMessage(msgId, deleteBtn);
-    });
-    banRow.appendChild(deleteBtn);
-
-    const banBtn = document.createElement("button");
-    banBtn.className = "user-card-ban-btn";
-    banBtn.textContent = "Ban";
-    banBtn.disabled = !enabled;
-    banBtn.title = enabled ? `Ban ${username}` : "Mod only";
-    banBtn.addEventListener("click", () => {
-      if (!enabled) return;
-      this._confirmAndBan(userId, username);
-    });
-    banRow.appendChild(banBtn);
-    body.appendChild(banRow);
 
     // Messages is the only stat this client can populate; Warnings/Timeouts/Bans/Comments have
     // no Helix equivalent, so they're omitted rather than faked

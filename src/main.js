@@ -515,70 +515,8 @@ const trackId = new TrackId(playbackControls.videoEl, {
     return { channel: ic.replace(/^kick:/, ""), vod: false };
   },
 });
-// Chat settings gear (in the composer, next to the emote button): a small popup menu that launches
-// the chat-filter and pinned-messages flows, which used to be two separate toolbar buttons. The menu
-// is a fixed-position flyout anchored to the gear, same pattern as the emote picker.
-{
-  const gearBtn = document.getElementById("chat-settings-btn");
-  const menu = document.getElementById("chat-settings-menu");
-  if (gearBtn && menu) {
-
-    const positionMenu = () => {
-      const r = gearBtn.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) return;
-      // measure after making it visible so offsetHeight/Width are real
-      const mh = menu.offsetHeight || 88;
-      const mw = menu.offsetWidth || 200;
-      // prefer above the gear; if the window's too short, drop below instead of off-screen
-      let top = r.top - mh - 6;
-      if (top < 6) top = r.bottom + 6;
-      // right-align the menu to the gear, clamped to the viewport
-      let left = r.right - mw;
-      if (left < 6) left = 6;
-      menu.style.top = top + "px";
-      menu.style.left = left + "px";
-    };
-
-    const closeMenu = () => {
-      menu.style.display = "none";
-      gearBtn.classList.remove("open");
-      document.removeEventListener("mousedown", onDocDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("resize", positionMenu);
-    };
-    const onDocDown = (e) => { if (!menu.contains(e.target) && e.target !== gearBtn && !gearBtn.contains(e.target)) closeMenu(); };
-    const onKeyDown = (e) => { if (e.key === "Escape") closeMenu(); };
-
-    const openMenu = () => {
-      menu.style.visibility = "hidden";
-      menu.style.display = "flex";
-      positionMenu();
-      menu.style.visibility = "";
-      gearBtn.classList.add("open");
-      document.addEventListener("mousedown", onDocDown, true);
-      document.addEventListener("keydown", onKeyDown, true);
-      window.addEventListener("resize", positionMenu);
-    };
-
-    gearBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (menu.style.display === "none" || !menu.style.display) openMenu(); else closeMenu();
-    });
-
-    menu.querySelectorAll(".chat-settings-menu-item").forEach((item) => {
-      // the tray toggle is a settings row, not a launcher — it manages its own checkbox and shouldn't
-      // close the menu or dispatch an action
-      if (item.classList.contains("chat-settings-menu-toggle")) return;
-      item.addEventListener("click", () => {
-        const action = item.dataset.action;
-        closeMenu();
-        // chat filter + hidden channels live in Settings > Chat > Filters now
-        if (action === "settings") openSettingsPanel();
-        else if (action === "drops") openDropsHub();
-      });
-    });
-  }
-}
+// Chat settings gear (in the composer, next to the emote button)
+document.getElementById("chat-settings-btn")?.addEventListener("click", () => openSettingsPanel("chat"));
 // Points & Drops: Rewards | Ledger | Watch stats (rewards.js). tab picks where it opens
 function openPointsPanel(tab) {
   openRewardsModal(chat.channel, chat.roomId, () => {
@@ -1201,6 +1139,17 @@ initCommandPalette({
   })),
   getRecent: () => readRecentChannels(),
   watch: paletteWatch,
+  // what's typed, as a channel name or a pasted link (the Watch box's rules)
+  typed: (raw) => {
+    const p = parseChannelInput(raw, isKick() ? "kick" : "twitch");
+    if (!p) return null;
+    return {
+      login: p.channel || "", link: /[/.]/.test(raw),
+      title: p.vod ? `Open video ${p.vod}` : `Watch ${p.channel}`,
+      sub: p.vod ? "Twitch video" : p.platform === "kick" ? "Kick channel" : "Twitch channel",
+      run: () => { channelInput.value = raw; watchFromInput(); },
+    };
+  },
   searchCategories: async (q) => JSON.parse(await feedInvoke("search_categories", { query: q })),
   openCategory: (game) => { document.getElementById("browse-tab")?.click(); browsePage.openGame(game); },
   getContinue: () => homeFeed.continueItems || [],
@@ -1682,8 +1631,11 @@ onSettingChange((id) => {
 // session.lastActivePage alone can't say which page is visible (it stays "home" while watching),
 // which is why a second click on the already-"active" tab used to no-op
 
-homeTab.addEventListener("click", () => switchPage("home"));
-browseTab.addEventListener("click", () => switchPage("browse"));
+// clicked while its page is showing: back to the top, and in Browse from a category to the front page. only for
+// your own clicks: what opens a category from elsewhere "clicks" the tab first
+const onPage = (page) => session.pageVisible && session.lastActivePage === page;
+homeTab.addEventListener("click", (e) => { if (e.isTrusted && onPage("home")) homeFeed.toTop(); else switchPage("home"); });
+browseTab.addEventListener("click", (e) => { if (e.isTrusted && onPage("browse")) browsePage.toFront(); else switchPage("browse"); });
 document.getElementById("videos-tab")?.addEventListener("click", () => switchPage("videos"));
 
 function returnToFullStream() {
@@ -1742,6 +1694,7 @@ const auth = new TwitchAuth({
   },
 });
 auth.restored?.finally(() => settleLogin());
+document.getElementById("followed-login-prompt")?.addEventListener("click", () => auth.startLogin());
 
 function setStatus(text) {
   // two non-statuses get no pill: "Idle" (not worth narrating) and "Playing: x" (redundant next to
@@ -1781,7 +1734,8 @@ fullscreenBtn.addEventListener("click", toggleFullscreen);
 // dropped you out of theater mode and fullscreen. The check has to happen in the capture phase: by the time
 // the shortcut handler below runs, the panel's own handler has already closed it.
 const ESC_OWNERS = ".chat-filter-overlay, .hidden-channels-overlay, .modmenu-overlay, .hide-channel-menu, .chat-context-menu, " +
-  ".mod-timeout-menu, .badge-picker, .mv-quality-menu, .mvl-sound-menu, .emote-picker-menu, .emote-autocomplete, #chat-settings-menu, #track-id-panel, " +
+  ".mod-timeout-menu, .badge-picker, .mv-quality-menu, .mvl-sound-menu, .emote-picker-menu, .emote-autocomplete, #track-id-panel, " +
+  "#quality-menu.open, #chapters-menu.open, #clips-menu.open, #speed-menu.open, " +
   "#multiview.multiview-open";
 let escapeWasForAPanel = false;
 window.addEventListener("keydown", (e) => {
@@ -2924,7 +2878,7 @@ function applyPlatformUi() {
   platformToggleBtn.title = kick ? "Kick (click to switch to Twitch)" : "Twitch (click to switch to Kick)";
   platformToggleBtn.setAttribute("aria-label", platformToggleBtn.title);
   platformToggleBtn.classList.toggle("platform-twitch", !kick);
-  channelInput.placeholder = kick ? "Kick channel name" : "Twitch channel name";
+  channelInput.placeholder = kick ? "Kick channel name" : "Search or paste a link";
   // section titles per platform: Kick says "Following", Twitch "Followed Channels". the Twitch login prompt inside applies only to Twitch mode (Kick's local follows need no login)
   const followedTitle = document.getElementById("followed-section-title");
   if (followedTitle) followedTitle.textContent = kick ? "Following" : "Followed Channels";
@@ -3100,6 +3054,21 @@ channelInput.addEventListener("keydown", (e) => {
   if (watchFromInput()) channelInput.blur();
 });
 
+// On Twitch the box opens the search (command-palette.js) over itself: clicking it, or typing into it. it used to
+// take exact channel names only. on Kick it still does, as the search is Twitch's
+const searchFromBox = (text = "") => openCommandPalette(text, { box: channelInput.closest(".channel-launcher") });
+channelInput.addEventListener("mousedown", (e) => {
+  if (isKick() || e.button !== 0) return;
+  e.preventDefault();
+  searchFromBox();
+});
+channelInput.addEventListener("input", (e) => {
+  if (isKick() || !e.isTrusted || e.isComposing || !channelInput.value.trim()) return;
+  const text = channelInput.value;
+  channelInput.value = session.playing ? String(playbackControls.currentChannel || "").replace(/^.*:.*$/, "") : "";
+  searchFromBox(text);
+});
+
 // the Watch box takes a name or a pasted link (channel-input.js): a twitch.tv / kick.com link opens that
 // channel on its own platform, a twitch.tv/videos link opens the VOD. anything else used to go out as a
 // channel name ("https://www.twitch.tv/x is offline", chat "invalid channel", a Follow button for it)
@@ -3176,6 +3145,8 @@ watchBtn.addEventListener("click", async () => {
     stopPlayback();
   } else if (channelInput.value.trim()) {
     watchFromInput();
+  } else if (!isKick()) {
+    searchFromBox();
   }
 });
 

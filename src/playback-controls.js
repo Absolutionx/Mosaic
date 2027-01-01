@@ -340,6 +340,16 @@ export class PlaybackControls {
       this.toggleSpeedMenu();
     });
 
+    // Escape, or a press anywhere else, closes an open menu. capture, as many buttons keep their clicks to
+    // themselves. its own button is left alone: its click closes the menu. main.js keeps that Escape from
+    // leaving theater too (ESC_OWNERS)
+    const closeMenus = (except) => {
+      for (const [menu, btn] of [[this.qualityMenu, this.settingsBtn], [this.chaptersMenu, this.chaptersBtn], [this.clipsMenu, this.clipsBtn], [this.speedMenu, this.speedBtn]]) {
+        if (menu?.classList.contains("open") && !(except && (menu.contains(except) || btn?.contains(except)))) menu.classList.remove("open");
+      }
+    };
+    document.addEventListener("mousedown", (e) => closeMenus(e.target), true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); }, true);
     document.addEventListener("click", () => {
       this.qualityMenu.classList.remove("open");
       this.chaptersMenu?.classList.remove("open");
@@ -971,12 +981,12 @@ export class PlaybackControls {
     }
     if (inPip) {
       this.pipBtn?.classList.add("pip-active");
-      this.pipBtn?.setAttribute("title", "Return from Picture in Picture");
+      this.pipBtn?.setAttribute("title", "Back into Mosaic");
       this.videoRegionEl?.classList.add("in-pip");
       this.videoFrame.classList.remove("controls-visible");
     } else {
       this.pipBtn?.classList.remove("pip-active");
-      this.pipBtn?.setAttribute("title", "Picture in Picture");
+      this.pipBtn?.setAttribute("title", "Pop out (picture in picture)");
       this.videoRegionEl?.classList.remove("in-pip");
     }
   }
@@ -992,7 +1002,7 @@ export class PlaybackControls {
     if (this.inPip) {
       this.inPip = false;
       this.pipBtn?.classList.remove("pip-active");
-      this.pipBtn?.setAttribute("title", "Picture in Picture");
+      this.pipBtn?.setAttribute("title", "Pop out (picture in picture)");
       this.videoRegionEl?.classList.remove("in-pip");
     }
     if (document.pictureInPictureElement === this.videoEl) {
@@ -1411,7 +1421,7 @@ export class PlaybackControls {
       const sw2 = document.createElement("span");
       sw2.className = "quality-toggle-switch";
       const l2 = document.createElement("span");
-      l2.textContent = "Auto-PiP on tab-out";
+      l2.textContent = "Pop out when you switch apps";
       t2.appendChild(sw2);
       t2.appendChild(l2);
       t2.addEventListener("click", (e) => {

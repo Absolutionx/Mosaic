@@ -11,6 +11,8 @@ import { isKick, onPlatformChange } from "./platform.js";
 import { fitFullRows } from "./grid-rows.js";
 import { isHidden } from "./hidden-channels.js";
 import { smallAvatar } from "./format.js";
+import { signedIn, logIn } from "./auth.js";
+import { noteWithAction } from "./page-note.js";
 
 const PER_CHANNEL = 12;     // asked for per channel; By channel shows the one full row of them that fits
 
@@ -109,7 +111,7 @@ export class VideosPage {
   }
 
   // header: title, the two views, Refresh. note: a line in place of the content
-  _renderShell(note) {
+  _renderShell(note, action = null) {
     const c = this.containerEl;
     c.replaceChildren();
     const head = document.createElement("div");
@@ -165,6 +167,7 @@ export class VideosPage {
     head.append(title, search, views, refresh);
     c.appendChild(head);
     if (note) {
+      if (action) { c.appendChild(noteWithAction(note, action)); return; }
       const n = document.createElement("div");
       n.className = "videos-note";
       n.textContent = note;
@@ -176,7 +179,9 @@ export class VideosPage {
   render() {
     if (isKick()) { this._renderShell("The Videos tab is Twitch only for now. Switch the sidebar to Twitch to see videos from channels you follow."); return; }
     if (!this.getFollowed().length) {
-      this._renderShell(this.followedReady() ? "Log in to Twitch (or follow some channels) to see their videos here." : "Loading videos from channels you follow…");
+      if (!this.followedReady()) this._renderShell("Loading videos from channels you follow…");
+      else if (!signedIn()) this._renderShell("Log in to see videos from the channels you follow.", { label: "Log in with Twitch", run: logIn });
+      else this._renderShell("You don't follow any channels yet. Videos from the ones you follow show up here.");
       return;
     }
     if (!this.vods) { this._renderShell("Loading videos from channels you follow…"); return; }

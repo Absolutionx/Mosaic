@@ -10,6 +10,7 @@ import { getSetting, onSettingChange } from "./settings.js";
 import { recommendedGames, followedGames } from "./personal.js";
 import { onLinkChange } from "./pin-auth.js";
 import { FollowingTab } from "./browse-following.js";
+import { noteWithAction } from "./page-note.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { fitFullRows } from "./grid-rows.js";
@@ -137,6 +138,8 @@ function dedupeStreams(have, more) {
   return out;
 }
 
+const loadFailedNote = (run) => noteWithAction("Couldn't load streams. Check your internet connection.", { label: "Try again", run });
+
 export class BrowsePage {
   constructor({ containerEl, onChannelSelect, following = null }) {
     this.containerEl = containerEl;
@@ -207,11 +210,10 @@ export class BrowsePage {
     this._loadShortcuts();
     // emptied while away (hide): draw it again from the data kept. a category that was open is reloaded
     // (its streams have moved on anyway); the scroll position starts at the top
-    if (this._released) {
+    if (this._released || (this.activeGame && this.cat?.failed)) {
       this._released = false;
       if (this.activeGame) {
-        const g = this.activeGame;
-        if (g.shortcut) this.openShortcut(g.shortcut); else if (g.isPill) this.openPillCategory(this.activePill); else this.openGame(g);
+        this._reopenCategory();
       } else {
         this.render();
       }
@@ -236,6 +238,23 @@ export class BrowsePage {
       this.containerEl.replaceChildren();
       this._released = true;
     }, RELEASE_AFTER_MS);
+  }
+
+  // load the open category's streams again
+  _reopenCategory() {
+    const g = this.activeGame;
+    if (!g) return;
+    if (g.shortcut) this.openShortcut(g.shortcut); else if (g.isPill) this.openPillCategory(this.activePill); else this.openGame(g);
+  }
+
+  // the Browse tab clicked while Browse is showing, and a category's Back: from a category to the front page,
+  // from there to the top
+  toFront() {
+    if (!this.activeGame) { this.containerEl.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    this.containerEl.scrollTop = 0;
+    this.activeGame = null;
+    this.activePill = "games";
+    if (!this.games.length) { this.loaded = true; this.loadTopGames(); } else this.render();
   }
 
   // reload now if showing, else mark stale for the next show()
@@ -280,8 +299,12 @@ export class BrowsePage {
       this._allDupGamePages = 0;
     } catch (err) {
       console.error("Failed to load top games:", err);
-      if (!navigatedAway()) this.containerEl.innerHTML = '<div class="home-section-title">Failed to load categories.</div>';
       this._initialLoadInProgress = false;
+      this.loaded = false; // the next visit tries again
+      if (!navigatedAway()) {
+        this.containerEl.replaceChildren(this.buildPageTitle(),
+          noteWithAction("Couldn't load categories. Check your internet connection.", { label: "Try again", run: () => { this.loaded = true; this.loadTopGames(); } }));
+      }
       return;
     }
     this._initialLoadInProgress = false;
@@ -413,6 +436,7 @@ export class BrowsePage {
     this._initialLoadInProgress = true;
     this.containerEl.innerHTML = '<div class="home-section-title">Loading live channels…</div>';
     let streams = [];
+    let failed = false;
     try {
       const { streams: page, cursor } = JSON.parse(
         await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() })
@@ -422,8 +446,10 @@ export class BrowsePage {
       this.hasMoreLive = Boolean(cursor);
     } catch (err) {
       console.error("Failed to load top live streams:", err);
+      failed = true;
     }
     this._initialLoadInProgress = false;
+    this._liveFailed = failed;
     await this.hydrateAvatars(streams);
     this.topLiveStreams = streams;
     this._liveAutoPages = 0;
@@ -440,14 +466,16 @@ export class BrowsePage {
     this.activeGame = game;
     this._showCategoryLoading(game.name, pill);
     let first = { streams: [], cursor: null };
+    let failed = false;
     try {
       first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null, ...langArgs() }));
     } catch (err) {
       console.error("Failed to load streams for game:", err);
+      failed = true;
     }
     // went Back, or opened another category, while this one loaded: leave the page alone
     if (this.activeGame !== game) return;
-    await this._startCategory(game, first.streams || [], first.cursor || null, pill);
+    await this._startCategory(game, first.streams || [], first.cursor || null, pill, failed);
   }
 
   // one of your categories at the top: its page, with that row still over it
@@ -487,6 +515,7 @@ export class BrowsePage {
     this._showCategoryLoading(categoryName, true);
     let streams = [];
     let cursor = null;
+    let failed = false;
     try {
       streams = JSON.parse(await feedInvoke("get_streams_for_game_names", { gameNames: [categoryName] }));
       const id = !isKick() && streams[0] && /^\d+$/.test(String(streams[0].game_id || "")) ? String(streams[0].game_id) : null;
@@ -500,9 +529,10 @@ export class BrowsePage {
       }
     } catch (err) {
       console.error(`Failed to load streams for ${categoryName}:`, err);
+      failed = !streams.length;
     }
     if (this.activeGame !== game) return;
-    await this._startCategory(game, streams, cursor, true);
+    await this._startCategory(game, streams, cursor, true, failed);
   }
 
   // Back, the category's name, then Language and Sort at the right: one row of controls of one size
@@ -539,10 +569,10 @@ export class BrowsePage {
     this.containerEl.appendChild(loading);
   }
 
-  async _startCategory(game, streams, cursor, pill) {
+  async _startCategory(game, streams, cursor, pill, failed = false) {
     await this.hydrateAvatars(streams);
     if (this.activeGame !== game) return;
-    this.cat = { game, pill, streams: dedupeStreams([], streams), cursor, loading: false, autoPages: 0 };
+    this.cat = { game, pill, streams: dedupeStreams([], streams), cursor, loading: false, autoPages: 0, failed };
     this._renderCategory();
     this._autoFillCategory();
   }
@@ -577,14 +607,16 @@ export class BrowsePage {
       }
       showLoading(this._catHeader);
       let first = { streams: [], cursor: null };
+      let failed = false;
       try {
         first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null, ...langArgs() }));
       } catch (err) {
         console.error("Failed to load streams for game:", err);
+        failed = true;
       }
       await this.hydrateAvatars(first.streams || []);
       if (gen !== this._langGen || this.activeGame !== game) return;
-      this.cat = { game, pill: this.cat.pill, streams: dedupeStreams([], first.streams || []), cursor: first.cursor || null, loading: false, autoPages: 0 };
+      this.cat = { game, pill: this.cat.pill, streams: dedupeStreams([], first.streams || []), cursor: first.cursor || null, loading: false, autoPages: 0, failed };
       this._renderCategory(false, true);
       this._autoFillCategory();
       return;
@@ -594,13 +626,16 @@ export class BrowsePage {
       if (!controls) { this.loadTopLiveStreams(); return; }
       showLoading(controls);
       let page = { streams: [], cursor: null };
+      let failed = false;
       try {
         page = JSON.parse(await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() }));
       } catch (err) {
         console.error("Failed to load top live streams:", err);
+        failed = true;
       }
       await this.hydrateAvatars(page.streams || []);
       if (gen !== this._langGen || this.activeGame || this.activeTab !== "live") return;
+      this._liveFailed = failed;
       this.topLiveStreams = page.streams || [];
       this.nextLiveCursor = page.cursor || null;
       this.hasMoreLive = Boolean(page.cursor);
@@ -670,6 +705,10 @@ export class BrowsePage {
       this._catHeader = this._buildCategoryHeader(cat.game.name);
       this.containerEl.appendChild(this._catHeader);
     }
+    if (cat.failed) {
+      this.containerEl.appendChild(loadFailedNote(() => this._reopenCategory()));
+      return;
+    }
     const visible = this._sortedCategoryStreams();
     if (visible.length === 0 && !cat.cursor && !cat.loading) {
       const empty = document.createElement("div");
@@ -725,12 +764,7 @@ export class BrowsePage {
     backBtn.className = "browse-back-btn";
     backBtn.innerHTML =
       '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Categories';
-    backBtn.addEventListener("click", () => {
-      this.containerEl.scrollTop = 0;
-      this.activeGame = null;
-      this.activePill = "games";
-      this.render();
-    });
+    backBtn.addEventListener("click", () => this.toFront());
     row.appendChild(backBtn);
 
     const title = document.createElement("div");
@@ -897,7 +931,7 @@ export class BrowsePage {
       const input = document.createElement("input");
       input.className = "browse-search-input";
       input.type = "text";
-      input.placeholder = "Search Category Tags";
+      input.placeholder = "Search categories";
       input.value = this.searchQuery;
       input.addEventListener("input", () => {
         this.searchQuery = input.value;
@@ -922,7 +956,7 @@ export class BrowsePage {
     const select = themedSelect({
       className: "browse-sort-select",
       label: "Sort by",
-      options: [{ value: "recommended", label: "Recommended For You" }, { value: "viewers", label: "Viewer Count" }],
+      options: [{ value: "recommended", label: "Recommended" }, { value: "viewers", label: "Viewer Count" }],
       value: this.sortMode,
       onChange: (v) => { this.sortMode = v; this.render(); },
     });
@@ -1087,6 +1121,10 @@ export class BrowsePage {
     let streams = this.topLiveStreams;
     if (this.sortMode === "viewers") {
       streams = [...streams].sort((a, b) => (b.viewer_count || 0) - (a.viewer_count || 0));
+    }
+    if (this._liveFailed && !streams.length) {
+      this.containerEl.appendChild(loadFailedNote(() => this.loadTopLiveStreams()));
+      return;
     }
     if (langFiltered(streams).length === 0 && !this.loadingMoreLive) {
       const empty = document.createElement("div");

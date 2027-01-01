@@ -10,6 +10,8 @@ import { blankAvatarDataUri } from "./channel-info-bar.js";
 import { isHidden, showHideChannelMenu } from "./hidden-channels.js";
 import { livePreviewActive } from "./live-preview.js";
 import { openPinAuthModal } from "./pin-auth.js";
+import { logIn } from "./auth.js";
+import { noteWithAction } from "./page-note.js";
 
 // how long the categories are kept before asking again
 const GAMES_FOR_MS = 5 * 60_000;
@@ -107,29 +109,14 @@ export class FollowingTab {
     this.bar.appendChild(find);
   }
 
-  _note(text, action = null) {
-    const wrap = document.createElement("div");
-    wrap.className = "browse-following-note";
-    const p = document.createElement("p");
-    p.textContent = text;
-    wrap.appendChild(p);
-    if (action) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "hub-btn";
-      b.textContent = action.label;
-      b.addEventListener("click", action.run);
-      wrap.appendChild(b);
-    }
-    return wrap;
-  }
+  _note(text, action = null) { return noteWithAction(text, action); }
 
   _renderBody() {
     this.body.replaceChildren(this._content());
   }
 
   _content() {
-    if (!this.following.loggedIn()) return this._note("Log in with Twitch to see the channels and categories you follow.");
+    if (!this.following.loggedIn()) return this._note("Log in to see the channels and categories you follow.", { label: "Log in with Twitch", run: logIn });
     if (this.view === "categories") return this._categories();
     if (!this.following.ready()) return this._note("Loading the channels you follow…");
     return this.view === "live" ? this._live() : this._everyone();

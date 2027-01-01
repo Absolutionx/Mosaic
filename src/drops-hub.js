@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { pushEscape } from "./escape-stack.js";
 import { openPinAuthModal } from "./pin-auth.js";
+import { signedIn, logIn } from "./auth.js";
 
 let viewEl = null, popEscape = null, opts = {};
 let scanObserver = null; // the paged Available list's "load more" watcher
@@ -110,10 +111,14 @@ async function loadNow(body) {
   body.replaceChildren(el("div", "hub-empty", "Loading drops…"));
   const connected = await invoke("twitch_device_connected").catch(() => false);
   if (!connected) {
-    const note = el("div", "hub-empty", "Link your Twitch account to see and earn drops.");
-    const link = el("button", "hub-btn hub-link", "Link account");
+    const out = !signedIn();
+    const note = el("div", "hub-empty", out ? "Log in to see and earn drops." : "Link your Twitch account to see and earn drops.");
+    const link = el("button", "hub-btn hub-link", out ? "Log in with Twitch" : "Link account");
     link.type = "button";
-    link.addEventListener("click", () => openPinAuthModal(() => { if (viewEl && body.isConnected) load(body); }));
+    link.addEventListener("click", () => {
+      if (out) { closeDropsHub(); logIn(); }
+      else openPinAuthModal(() => { if (viewEl && body.isConnected) load(body); });
+    });
     note.append(link);
     body.replaceChildren(note);
     return;

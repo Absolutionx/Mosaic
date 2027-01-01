@@ -233,10 +233,14 @@ export function setSetting(id, value) {
   }
 }
 
+// every setting back to its default. what you made yourself stays: saved looks, and your custom CSS (switched off)
 export function resetSettings() {
+  const { savedLooks, customCss } = load();
   store = {};
+  if (savedLooks?.length) store.savedLooks = savedLooks;
+  if (customCss) Object.assign(store, { customCss, customCssOn: false });
   try {
-    localStorage.removeItem(STORE_KEY);
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
     for (const { key } of Object.values(LEGACY)) localStorage.removeItem(key);
   } catch { /* ignore */ }
   applyAppearance();

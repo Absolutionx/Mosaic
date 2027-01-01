@@ -484,11 +484,13 @@ export class ChannelsSidebar {
         rows = JSON.parse(await feedInvoke("get_top_live_streams"));
       } catch (err) {
         console.error("Failed to load top live channels:", err);
-        this.topLiveListEl.innerHTML = "";
+        // a dropped connection keeps the list that was there, unless it's the other platform's
+        if (this._topLiveKick !== isKick()) this.topLiveListEl.innerHTML = "";
         return;
       }
       if (turn !== this._topLiveTurn) return;
     }
+    this._topLiveKick = isKick();
     await this.renderTopLive(rows);
   }
 

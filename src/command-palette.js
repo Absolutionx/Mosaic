@@ -14,6 +14,7 @@ let rootEl = null, inputEl = null, listEl = null, scopeEl = null;
 let items = [], sel = 0, selKey = null;
 let remote = { q: "", channels: [], categories: [] };
 let searchTimer = null, searchSeq = 0;
+let fromBox = false;
 let popEscape = null; // this palette's entry on the shared Escape stack
 
 const ICONS = {
@@ -57,8 +58,10 @@ export function initCommandPalette(d) {
   }, true);
 }
 
-export function openCommandPalette(prefix = "") {
+// box: the header's search box it was opened from. it opens over that box, without dimming the app
+export function openCommandPalette(prefix = "", { box = null } = {}) {
   if (rootEl) return;
+  fromBox = !!box;
   rootEl = document.createElement("div");
   rootEl.className = "cp-backdrop";
   rootEl.innerHTML =
@@ -73,6 +76,14 @@ export function openCommandPalette(prefix = "") {
       '<span><span class="cp-kbd">&gt;</span> actions</span><span><span class="cp-kbd">@</span> channels</span><span><span class="cp-kbd">#</span> categories</span>' +
       '<span class="cp-foot-right"><span class="cp-kbd">Ctrl</span><span class="cp-kbd">K</span></span></div>' +
     "</div>";
+  if (box) {
+    const r = box.getBoundingClientRect();
+    const half = Math.min(560, window.innerWidth - 24) / 2;
+    rootEl.classList.add("cp-from-box");
+    rootEl.style.setProperty("--cp-x", `${Math.max(half + 12, Math.min(r.left + r.width / 2, window.innerWidth - half - 12))}px`);
+    rootEl.style.setProperty("--cp-y", `${Math.max(6, r.top - 6)}px`);
+    rootEl.querySelector("input").placeholder = "Search channels, categories, or paste a link";
+  }
   document.body.appendChild(rootEl);
   inputEl = rootEl.querySelector("input");
   listEl = rootEl.querySelector(".cp-list");
@@ -86,6 +97,7 @@ export function openCommandPalette(prefix = "") {
   remote = { q: "", channels: [], categories: [] };
   render();
   inputEl.focus();
+  if (prefix) scheduleRemoteSearch();
 }
 
 export function closeCommandPalette() {
@@ -161,10 +173,11 @@ function iconRow(key, icon, title, sub, m, run, keys) {
 function buildGroups() {
   const { scope, q } = parseQuery();
   const groups = [];
-  const collect = (title, list, key, toRow, limit) => {
+  // also: other words an item answers to, when its title doesn't match
+  const collect = (title, list, key, toRow, limit, also = null) => {
     const out = [];
     for (const o of list) {
-      const m = q ? fuzzy(key(o), q) : { score: 0, hits: [] };
+      const m = q ? fuzzy(key(o), q) || (also?.(o, q) ? { score: 6, hits: [] } : null) : { score: 0, hits: [] };
       if (m) out.push({ o, m });
     }
     if (q) out.sort((a, b) => b.m.score - a.m.score);
@@ -175,8 +188,8 @@ function buildGroups() {
 
   if (!q) {
     if (!scope || scope === "channels") {
-      const liveFavs = followed.filter((c) => c.live && (scope || c.favorite));
-      collect(scope ? "Live now" : "Live favorites", scope ? followed.filter((c) => c.live) : liveFavs, (c) => c.name, (c, m) => channelRow(c, m), scope ? 8 : 4);
+      const liveFavs = followed.filter((c) => c.live && (scope || fromBox || c.favorite));
+      collect(scope || fromBox ? "Live now" : "Live favorites", scope ? followed.filter((c) => c.live) : liveFavs, (c) => c.name, (c, m) => channelRow(c, m), scope ? 8 : 4);
       const recentRows = recent.filter((r) => !liveFavs.some((f) => f.login === r.login))
         .map((r) => followed.find((f) => f.login === r.login) || r);
       collect("Recent", recentRows, (c) => c.name, (c, m) => channelRow(c, m, "recent"), 4);
@@ -197,8 +210,24 @@ function buildGroups() {
   }
   if (!scope || scope === "actions") collect("Actions", actions(), (a) => a.title, actionRow, scope ? 30 : 5);
   if (!scope) collect("Settings", deps.getSettingsIndex?.() || [], (s) => s.title, (s, m) =>
-    iconRow(`set:${s.section}:${s.title}`, ICONS.gear, s.title, `Settings › ${s.sectionLabel}`, m, () => deps.openSetting?.(s.section, s.title)), 5);
+    iconRow(`set:${s.section}:${s.title}`, ICONS.gear, s.title, `Settings › ${s.sectionLabel}`, m, () => deps.openSetting?.(s.section, s.title)), 5, (s, text) => text.length > 2 && s.matches?.(text));
   if (!scope) collect("Continue watching", deps.getContinue?.() || [], (v) => v.title, vodRow, 3);
+  // the name as typed (or a pasted link), for a channel the search doesn't list. from the header's box it's
+  // first, so a full name and Enter still opens it, unless a channel you follow starts that way
+  const typed = !scope || scope === "channels" ? deps.typed?.(q) : null;
+  if (typed) {
+    const is = (c) => String(c.name || c.login).toLowerCase() === typed.login;
+    const listed = !typed.link && (followed.some(is) || (remote.q === q && remote.channels.some(is)));
+    const yours = groups.find((g) => g.title === "Your channels");
+    const mine = yours && followed.some((c) => c.login.startsWith(typed.login));
+    if (mine && fromBox) yours.best = 2e6;
+    if (listed) {
+      const g = followed.some(is) ? yours : groups.find((x) => x.title === "On Twitch");
+      if (g && fromBox) g.best = Math.max(g.best, 1e6);
+    } else {
+      groups.push({ title: typed.link ? "Link" : "Open a channel", best: typed.link || fromBox ? 1e6 : -0.5, rows: [iconRow("typed", ICONS.nav, typed.title, typed.sub, null, typed.run)] });
+    }
+  }
   groups.sort((a, b) => b.best - a.best);
   const searching = remote.q !== q && q.length >= 2 && scope !== "actions";
   if (searching) groups.push({ title: "", best: -1, rows: [], hint: "Searching Twitch…" });

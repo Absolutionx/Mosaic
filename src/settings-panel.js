@@ -134,7 +134,7 @@ const SECTIONS = [
     { kind: "group", title: "When you leave" },
     { kind: "segmented", id: "leavePlayer", title: "When you leave the player", desc: "When you go to Home, Browse or Videos: watch in a small corner player, just listen, or stop the stream.",
       options: [{ value: "mini", label: "Mini player" }, { value: "keep", label: "Keep playing" }, { value: "stop", label: "Stop" }] },
-    { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when switching apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
+    { kind: "toggle", id: "autoPipOnBlur", title: "Pop out when you switch apps", desc: "Move the stream to a floating window when Mosaic loses focus." },
     { kind: "segmented", id: "lurkMode", title: "Lurk mode", desc: "While Mosaic is minimized or in the tray, play Twitch streams as audio only. Points, drops and watch streaks keep counting, with far less work for your computer.",
       options: [{ value: "off", label: "Off" }, { value: "audio", label: "Audio only" }, { value: "muted", label: "Muted" }] },
     { kind: "group", title: "Offline & raids" },
@@ -304,7 +304,7 @@ const SECTIONS = [
       run: () => { try { localStorage.removeItem("trackIdHistory"); } catch { /* ignore */ } return "Cleared"; } },
     { kind: "action", title: "VOD heatmap cache", desc: "Saved chat heatmaps, rebuilt the next time you open a VOD.", button: "Clear", danger: true, confirm: true,
       run: () => { try { localStorage.removeItem("vodHeatmapCache"); } catch { /* ignore */ } return "Cleared"; } },
-    { kind: "action", title: "Reset all settings", desc: "Put every setting on this page back to its default.", button: "Reset", danger: true, confirm: true,
+    { kind: "action", title: "Reset all settings", desc: "Every setting in Mosaic, on all pages, goes back to its default. Your saved looks stay, and custom CSS is kept but turned off.", button: "Reset", danger: true, confirm: true,
       run: () => { resetSettings(); return "Reset"; } },
     { kind: "info", id: "version" },
   ]},
@@ -357,7 +357,7 @@ export function getSettingsIndex() {
   const out = [];
   for (const sec of SECTIONS) {
     for (const r of sec.rows) {
-      if (r.title && r.kind !== "group") out.push({ title: r.title, desc: r.desc || "", section: sec.id, sectionLabel: sec.label });
+      if (r.title && r.kind !== "group") out.push({ title: r.title, matches: (text) => matches(r, text.toLowerCase()), desc: r.desc || "", section: sec.id, sectionLabel: sec.label });
     }
   }
   return out;
@@ -421,10 +421,38 @@ export function closeSettingsPanel() {
   closeSelectMenu();
 }
 
-function matches(row) {
-  if (!query) return true;
-  return `${row.title || ""} ${row.desc || ""}`.toLowerCase().includes(query);
+// every word typed has to be somewhere in the setting: its name, description, options, heading, page, or the other
+// words people use for it (KEYWORDS)
+function matches(row, text = query) {
+  if (!text) return true;
+  const hay = haystack(row);
+  return text.split(/\s+/).every((w) => hay.includes(w));
 }
+const haystacks = new Map();
+function haystack(row) {
+  if (!haystacks.size) {
+    for (const sec of SECTIONS) {
+      let group = "";
+      for (const r of sec.rows) {
+        if (r.kind === "group") { group = r.title; continue; }
+        haystacks.set(r, [r.title, r.desc, group, sec.label, KEYWORDS[r.id || r.title], ...(r.options || []).map((o) => o.label)].filter(Boolean).join(" ").toLowerCase());
+      }
+    }
+  }
+  return haystacks.get(row) || "";
+}
+const KEYWORDS = {
+  chatFontSize: "font letters bigger smaller", emoteScale: "emoji size", emotesBttv: "bttv betterttv emoji", emotes7tv: "7tv seventv emoji", emotesFfz: "ffz emoji",
+  highlightMentions: "ping mention username", highlightKeywords: "ping mention", showTimestamps: "time clock", chatOverlay: "chat on top of video",
+  lowLatency: "delay lag", defaultVolume: "sound audio loud", rememberVolume: "sound audio", audioNormalize: "equalizer normalizer compressor audio loudness",
+  autoTheater: "theatre", theaterTopBar: "theatre header", leavePlayer: "miniplayer mini player corner pip", autoPipOnBlur: "pip picture in picture popout window tab",
+  lurkMode: "background minimized", defaultQuality: "resolution 1080p 720p video", builtinLoader: "streamlink ffmpeg",
+  notifyWhispers: "dm direct message private whispers", notifyGoLive: "bell alert live", autoClaimDrops: "claim", autoClaimBonus: "points claim chest",
+  "Theme": "dark mode light mode night skin", "Accent color": "colour highlight purple", uiZoom: "scale font size bigger smaller text", reduceMotion: "animation effects",
+  autostart: "startup boot launch windows", closeToTray: "exit quit background tray", autoUpdateCheck: "version upgrade",
+  "Keyboard shortcuts": "hotkeys keybinds keys", "Back up settings": "backup export save", "Restore from a backup": "backup import load", "Link account": "login connect",
+  "Hidden channels": "block mute unhide", "Chat filter": "block mute words", "Reset all settings": "default restore clear",
+};
 
 function render() {
   if (!panelEl) return;

@@ -1000,7 +1000,7 @@ export class MultiView {
       { label: "Chat", on: () => !this.rootEl.classList.contains("multiview-chat-hidden"), run: () => this._setChatHidden(!this.rootEl.classList.contains("multiview-chat-hidden")) },
       { label: "Sidebar and header", key: "Esc", on: () => this._windowed, run: () => this.setWindowed(!this._windowed) },
       { label: "Only the selected stream", key: "T", on: () => this._theater, run: () => this.toggleTheater() },
-      { label: "Pop out when you switch windows", sub: "The stream you hear, in a small window", on: pip, run: () => { try { localStorage.setItem("autoPipOnBlur", pip() ? "0" : "1"); } catch { /* ignore */ } } },
+      { label: "Pop out when you switch apps", sub: "The stream you hear, in a small window", on: pip, run: () => { try { localStorage.setItem("autoPipOnBlur", pip() ? "0" : "1"); } catch { /* ignore */ } } },
     ];
     for (const r of rows) {
       const b = document.createElement("button");
@@ -1511,7 +1511,7 @@ export class MultiView {
             <button class="multiview-tile-quality" type="button" title="Quality"><span class="mv-q-label">Source</span>${MV_ICONS.chevron}</button>
             <button class="multiview-tile-mute" type="button" title="Mute/unmute">${MV_ICONS.muted}</button>
             <input class="multiview-tile-volume" type="range" min="0" max="1" step="0.05" value="0" title="Volume" />
-            <button class="multiview-tile-pip" type="button" title="Picture in Picture">${MV_ICONS.pip}</button>
+            <button class="multiview-tile-pip" type="button" title="Pop out (picture in picture)">${MV_ICONS.pip}</button>
             <button class="multiview-tile-fs" type="button" title="Fullscreen">${MV_ICONS.fullscreen}</button>
             <button class="multiview-tile-remove" type="button" title="Remove">${MV_ICONS.close}</button>
           </div>

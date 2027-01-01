@@ -7,6 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { pushEscape } from "./escape-stack.js";
+import { signedIn, logIn } from "./auth.js";
 
 // whether an account is linked: true, false, or null while it isn't known yet. what offers to link one (the sidebar's
 // card, the profile menu, the welcome) follows it; body.account-unlinked is for the parts that only need CSS
@@ -53,6 +54,9 @@ export async function openPinAuthModal(onConnected, opts = {}) {
   document.body.appendChild(overlay);
 
   popEscape = pushEscape(close); // only this, not what it was opened from
+
+  // linking comes after the login: on its own it gives no follows and no chat
+  if (!signedIn()) { renderLoginFirst(modal); return; }
 
   const connected = await checkAccountLinked();
   if (!modal.isConnected) return; // closed meanwhile
@@ -136,6 +140,21 @@ const LINK_GETS = [
   "Pinned messages, predictions and polls",
   "Your Twitch notifications and followed categories",
 ];
+
+function renderLoginFirst(modal) {
+  header(modal, "Log in first");
+  const p = document.createElement("div");
+  p.className = "chat-filter-intro";
+  p.textContent = "This needs your Twitch account. Log in, and then you can link it here. Twitch opens in your browser.";
+  const row = document.createElement("div");
+  row.className = "pin-auth-actions";
+  const go = document.createElement("button");
+  go.className = "pin-auth-btn primary";
+  go.textContent = "Log in with Twitch";
+  go.addEventListener("click", () => { close(); logIn(); });
+  row.appendChild(go);
+  modal.append(p, row);
+}
 
 function renderIntro(modal, onConnected) {
   modal.replaceChildren();

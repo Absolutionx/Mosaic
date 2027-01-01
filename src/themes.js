@@ -259,7 +259,6 @@ export const CUSTOM_PARTS = [
     ["chat-input-buttons", "Message box buttons", "#chat-emote-btn, #chat-settings-btn, .chat-filter-btn", ["text", "bg", "radius"]],
     ["chat-input", "Message box", "#chat-input-wrapper", "box"],
     ["chat-input-row", "Message box area", "#chat-input-row", ["bg", "border"]],
-    ["chat-settings-menu", "Chat settings menu", ".chat-settings-menu", "panel"],
     ["chat-context-menu", "Chat right-click menu", ".chat-context-menu", "panel"],
     ["chat-collapse", "Collapse chat button", ".chat-collapse-toggle", ["text", "bg", "radius"]],
     ["chat-header", "Chat header", ".chat-header", "area"],
