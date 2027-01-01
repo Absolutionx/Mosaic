@@ -8,6 +8,7 @@ import { getSetting, setSetting, notificationAllowed, notificationOptions } from
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
 import { accountLinked } from "./pin-auth.js";
+import { followedGames, forgetPersonal, recommendedGames, recommendedStreams } from "./personal.js";
 import { getKickFollows, onKickFollowsChange } from "./kick-follows.js";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { streamHasDropsEnabled } from "./drops.js";
@@ -37,7 +38,6 @@ export class ChannelsSidebar {
   constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect, onOpenVideos, onOpenCategory, onLinkAccount }) {
     this.onOpenVideos = onOpenVideos || null;
     this.onOpenCategory = onOpenCategory || (() => {});
-    this._followedGames = null; // { at, rows }: the categories you follow, for who's live in them
     // an offline channel's newest past broadcast for its hover card: login -> { at, vod (null = none) }
     this._latestVod = new Map();
     this.followedListEl = followedListEl;
@@ -115,7 +115,7 @@ export class ChannelsSidebar {
     this.updateLinkCard();
     if (isKick()) return; // Kick's Following list is local and needs no login
     this.followed = [];
-    this._followedGames = null;
+    forgetPersonal();
     this.renderFollowed();
     this.loginPromptEl.style.display = "";
     // Live Channels comes from Twitch's public listing logged out (anon_feed.rs): reload it now, so what the
@@ -495,13 +495,10 @@ export class ChannelsSidebar {
   // Settings > Sidebar > Live Channels shows: Twitch's recommendations, or who's live in the categories you follow
   // (without the channels you follow, which are right above). null: no linked account, so top channels
   async _personalLive(source) {
-    if (source === "recommended") return invoke("get_recommended_streams");
-    if (!this._followedGames || Date.now() - this._followedGames.at > 10 * 60_000) {
-      const got = await invoke("get_followed_games");
-      if (!got) return null;
-      this._followedGames = { at: Date.now(), rows: got };
-    }
-    const live = this._followedGames.rows.filter((g) => g.viewer_count > 0);
+    if (source === "recommended") return recommendedStreams();
+    const games = await followedGames();
+    if (!games) return null;
+    const live = games.filter((g) => g.viewer_count > 0);
     if (!live.length) return null;
     const rows = JSON.parse(await invoke("get_streams_for_game_ids", { gameIds: live.map((g) => g.id) }));
     if (!this.followed.length && this.loggedIn) await this._followLiveFetch?.catch(() => {}); // starting up: both load at once
@@ -520,7 +517,7 @@ export class ChannelsSidebar {
     const turn = this._gamesTurn = (this._gamesTurn || 0) + 1;
     let rows;
     try {
-      rows = (await invoke(source === "followed" ? "get_followed_games" : "get_recommended_games")) || []; // null: no linked account
+      rows = (await (source === "followed" ? followedGames() : recommendedGames())) || []; // null: no linked account
     } catch (err) {
       console.warn("[sidebar] couldn't load the categories:", err);
       if (turn === this._gamesTurn && this._games?.source !== source) box.hidden = true; // not the other setting's list

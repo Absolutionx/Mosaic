@@ -978,7 +978,9 @@ pub async fn get_top_games(
 pub async fn get_streams_for_game_id(
     state: State<'_, ChatState>,
     game_id: String,
+    first: Option<u32>, // how many (100 without it)
 ) -> Result<String, String> {
+    let first = first.unwrap_or(100).clamp(1, 100);
     let token = state
         .auth
         .lock()
@@ -989,9 +991,9 @@ pub async fn get_streams_for_game_id(
         return Err("invalid category".into());
     }
     if token.is_none() {
-        return serde_json::to_string(&crate::anon_feed::streams_for_game(&game_id, 100).await?).map_err(|e| e.to_string());
+        return serde_json::to_string(&crate::anon_feed::streams_for_game(&game_id, first as usize).await?).map_err(|e| e.to_string());
     }
-    let url = format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first=100");
+    let url = format!("https://api.twitch.tv/helix/streams?game_id={game_id}&first={first}");
     let body = helix_get(&url, token).await?;
     let parsed: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("Bad JSON from Helix: {e}"))?;

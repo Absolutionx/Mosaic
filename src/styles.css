@@ -6344,6 +6344,10 @@ body.mobile .sidebar-collapse-btn,
   font-weight: 700;
   margin-bottom: 11px;
 }
+.home-section-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 6px; }
+.home-section-link svg { color: var(--m-faint); transition: transform .14s ease, color .14s ease; }
+.home-section-link:hover svg { transform: translateX(3px); color: var(--m-text); }
+.home-section-link:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 10px rgba(255, 255, 255, .45); }
 .home-followed-empty { margin: 4px 0 0; color: var(--m-muted); font-size: 13px; } /* Only channels you follow, none live */
 .home-grid {
   gap: 16px;

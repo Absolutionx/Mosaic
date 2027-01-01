@@ -714,7 +714,7 @@ function linkAccount() { openPinAuthModal(() => { if (chat.roomId) chat._startPi
 document.getElementById("user-menu-link")?.addEventListener("click", () => linkAccount());
 onLinkChange((linked, before) => {
   sidebar.updateLinkCard();
-  if (before !== null) { sidebar.refreshTopLive(); sidebar.refreshCategories(true); } // not at startup: they load by themselves
+  if (before !== null) { sidebar.refreshTopLive(); sidebar.refreshCategories(true); if (homeFeed.loaded) homeFeed.refresh(); } // not at startup: they load by themselves
 });
 checkAccountLinked();
 // the channel info bar can start a stream, change page, and write the status line, app-shell concerns it can't import without a cycle, so they're handed to it here
@@ -866,6 +866,7 @@ setInterval(maybeSaveVodProgress, 15_000);
 
 const homeFeed = new HomeFeed({
   containerEl: document.getElementById("home-feed"),
+  onOpenCategory: (game) => { document.getElementById("browse-tab")?.click(); browsePage.openGame(game); },
   onChannelSelect: (login, stream) => {
     channelInput.value = login;
     // Kick-sourced cards carry platform:"kick"; route those to the Kick watch path. checked on the STREAM so an already-rendered Kick card routes right after a toggle flip
@@ -1376,9 +1377,10 @@ onSettingChange((id, v) => {
       homeFeed._refreshLauncher?.();
       break;
     case "homeContinueRow":
-    case "homeRecommendedRow":
       if (homeFeed.loaded) homeFeed.render();
       break;
+    case "homeRecommendedRow":
+    case "homeCategoryRows":
     case "homeFollowedOnly":
       if (homeFeed.loaded) homeFeed.refresh(); // turning it off has to fetch the recommended streams again
       break;

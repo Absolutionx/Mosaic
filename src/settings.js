@@ -133,6 +133,7 @@ export const DEFAULTS = {
   homeContinueRow: true,     // "Continue where you left off"
   homeFollowedOnly: false,   // Home shows only channels you follow (no carousel, recommended or category rows)
   homeRecommendedRow: true,  // "Live channels we think you'll like"
+  homeCategoryRows: true,    // who's live in your categories
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
   multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)
