@@ -2003,30 +2003,32 @@ header #login-btn.logged-in { border-radius: 7px; }
 /* Theater mode's way back (main.js): inside the picture, left of the stream info (avatar, name, title), coming
    and going with the player controls like the rest of the overlay */
 .exit-theater-btn { display: none; }
+/* as the player's own buttons: an icon with no box, a light one on hover */
 #app.theater-mode .exit-theater-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   position: absolute;
-  top: 15px; /* centred on the stream info's 38px avatar at top 12px */
-  left: 16px;
+  top: 13px; /* centred on the stream info's 38px avatar at top 12px */
+  left: 10px;
   z-index: 3;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
+  border: 0;
   border-radius: 8px;
-  border: 1px solid color-mix(in srgb, #fff 18%, transparent);
-  background: color-mix(in srgb, #000 55%, transparent);
-  color: #fff;
+  background: none;
+  color: rgba(255, 255, 255, .85);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, background 0.15s ease;
+  transition: opacity 0.2s ease, background .12s ease, color .12s ease;
 }
+.exit-theater-btn svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .8)); }
 #video-frame.controls-visible .exit-theater-btn { opacity: 1; pointer-events: auto; }
-#app.theater-mode .exit-theater-btn:hover { background: color-mix(in srgb, #000 75%, transparent); }
+#app.theater-mode .exit-theater-btn:hover { background: rgba(255, 255, 255, .16); color: #fff; }
 #app.theater-mode .exit-theater-btn:focus-visible { outline: none; opacity: 1; pointer-events: auto; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.45); }
-#app.theater-mode:not(.app-fullscreen) .stream-info-overlay { left: 60px; }
+#app.theater-mode:not(.app-fullscreen) .stream-info-overlay { left: 52px; }
 #app.mini-player-active .exit-theater-btn, #app.app-fullscreen .exit-theater-btn, body.multiview-active .exit-theater-btn { display: none !important; }
 .chat-expand-strip:hover {
   color: var(--m-text);
