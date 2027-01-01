@@ -12299,6 +12299,57 @@ body:has(#app.app-fullscreen) .mv-win-controls { display: none; }
 .home-carousel-card .home-drops-badge ~ .mv-add, .home-carousel-card:has(.home-drops-badge) .mv-add { top: 34px; }
 body.no-mv-add .mv-add { display: none; }
 
+/* ---- Browse: your categories at the top (browse.js buildPillsRow) ---- */
+.browse-tiles-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-bottom: 22px; }
+.browse-tile {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 12px; height: 62px; min-width: 0; padding: 0 12px 0 0;
+  font-family: inherit; text-align: left; color: var(--m-text, #e7ebf2); cursor: pointer;
+  background: var(--m-surface, #161b22); border: 0; border-radius: 12px;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+/* its edge is drawn over the cover, so the picture reaches the corners */
+.browse-tile::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-text) 10%, transparent); transition: box-shadow .16s ease;
+}
+/* the cover again, large and blurred: each tile takes its game's colors */
+.browse-tile-tint { position: absolute; inset: -30%; z-index: -1; width: 160%; height: 160%; object-fit: cover; filter: blur(22px) saturate(1.25); opacity: .26; transition: opacity .16s ease; }
+.browse-tile-art { flex: none; width: 46px; height: 62px; object-fit: cover; }
+.browse-tile-all .browse-tile-art { display: inline-flex; align-items: center; justify-content: center; color: var(--m-muted, #9aa5b4); background: color-mix(in srgb, var(--m-text) 6%, transparent); }
+.browse-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.browse-tile-name { font-size: 13.5px; font-weight: 700; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance; }
+.browse-tile-viewers { display: flex; align-items: center; gap: 6px; font-size: 12px; color: color-mix(in srgb, var(--m-text) 68%, transparent); font-variant-numeric: tabular-nums; }
+.browse-tile-viewers::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #eb0400; }
+.browse-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
+.browse-tile:hover .browse-tile-tint, .browse-tile.is-active .browse-tile-tint { opacity: .5; }
+.browse-tile:hover::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-text) 28%, transparent); }
+.browse-tile.is-active::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--m-text) 80%, transparent); }
+.browse-tile.is-active .browse-tile-art { color: var(--m-text); }
+.browse-tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--m-bg), 0 0 0 4px color-mix(in srgb, var(--m-text) 75%, transparent); }
+@media (prefers-reduced-motion: reduce) { .browse-tile { transition: none; } .browse-tile:hover { transform: none; } }
+
+/* ---- Browse: genres, and the most watched category large with its top streams ---- */
+.browse-genres-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.browse-genre {
+  padding: 6px 13px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600;
+  color: var(--m-muted, #9aa5b4); background: transparent; border: 1px solid var(--m-border, #29313d);
+  transition: color .12s, background-color .12s, border-color .12s;
+}
+.browse-genre:hover { color: var(--m-text, #e7ebf2); background: var(--m-surface-2, #1c222c); }
+.browse-genre.is-active { color: var(--m-text, #e7ebf2); background: var(--m-raised, #232b36); border-color: color-mix(in srgb, var(--m-text) 50%, transparent); }
+.browse-genre:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .75); }
+.browse-genre-more { border-style: dashed; }
+.browse-genre-note { padding: 24px 0; font-size: 14px; color: var(--m-muted, #9aa5b4); }
+.browse-featured {
+  display: grid; grid-template-columns: clamp(150px, 15vw, 215px) minmax(0, 1fr); gap: 18px; margin-bottom: 22px; padding: 14px;
+  background: var(--m-surface, #161b22); border: 1px solid var(--m-border-soft, #212832); border-radius: 14px;
+}
+.browse-featured-game .browse-game-name { font-size: 17px; font-weight: 750; }
+/* one row of cards, as many as fit: the ones that would wrap get no height */
+.browse-featured-streams {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); grid-template-rows: auto; grid-auto-rows: 0;
+  column-gap: 14px; overflow: hidden; align-content: start; min-height: 232px;
+}
 /* the card is a button, which centers what's in it: one with a shorter title sat lower than its neighbours */
 .home-grid-card { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
 body.mobile .mv-add { display: none; } /* no MultiView on phones */

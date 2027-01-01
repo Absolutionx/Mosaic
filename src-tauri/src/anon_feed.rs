@@ -219,6 +219,33 @@ pub async fn top_games(cursor: Option<String>) -> Result<(Vec<Value>, Option<Str
     Ok((edges.iter().filter_map(|e| game_row(&e["node"])).collect(), next))
 }
 
+// Browse's genres: the categories with one of Twitch's own tags ("RPG", "Shooter", ...), most watched first, each
+// with its real viewer count. the public API has no such list, so signed in uses this too
+pub async fn genre_games(tag: &str, cursor: Option<String>) -> Result<(Vec<Value>, Option<String>), String> {
+    // goes into the query itself, so only an id gets through
+    if tag.is_empty() || !tag.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err("Not a category tag".into());
+    }
+    let query = format!(
+        "query($after: Cursor) {{ games(first: 100, after: $after, options: {{ sort: VIEWER_COUNT, tags: [\"{tag}\"] }}) {{ \
+         edges {{ cursor node {{ id name displayName viewersCount boxArtURL(width: 285, height: 380) }} }} pageInfo {{ hasNextPage }} }} }}"
+    );
+    let data = gql(&query, json!({ "after": cursor })).await?;
+    let edges = data["games"]["edges"].as_array().cloned().unwrap_or_default();
+    let next = if data["games"]["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false) {
+        edges.last().and_then(|e| e["cursor"].as_str()).map(str::to_owned)
+    } else {
+        None
+    };
+    Ok((edges.iter().filter_map(|e| genre_row(&e["node"])).collect(), next))
+}
+
+fn genre_row(node: &Value) -> Option<Value> {
+    let mut row = game_row(node)?;
+    row["viewer_count"] = json!(node["viewersCount"].as_i64().unwrap_or(0));
+    Some(row)
+}
+
 // get_category_viewer_counts' {game_id: {viewer_count, channel_count}}: Twitch's own counts for the top
 // categories here (the logged-in version can only estimate them from a sample of streams)
 pub async fn category_counts() -> Result<Value, String> {
@@ -329,6 +356,20 @@ fn about_json(info: Option<&Value>, panels: Option<&Value>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn genre_rows_carry_their_viewers() {
+        let row = genre_row(&json!({ "id": "7", "displayName": "Some RPG", "viewersCount": 1234, "boxArtURL": "https://x/7-285x380.jpg" })).unwrap();
+        assert_eq!((row["id"].as_str(), row["name"].as_str(), row["viewer_count"].as_i64()), (Some("7"), Some("Some RPG"), Some(1234)));
+        assert!(genre_row(&json!({ "displayName": "no id" })).is_none());
+    }
+
+    #[tokio::test]
+    async fn only_a_tag_id_goes_into_the_genre_query() {
+        for bad in ["", "RPG", "a\"] }) { id } #"] {
+            assert!(genre_games(bad, None).await.is_err());
+        }
+    }
 
     #[test]
     fn language_filter_keeps_only_chosen() {

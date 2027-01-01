@@ -1,4 +1,4 @@
-import { smallAvatar, liveForShort } from "./format.js";
+import { formatViewerCount, smallAvatar, liveForShort } from "./format.js";
 import { sizeThumb } from "./thumb-size.js";
 import { themedSelect } from "./themed-select.js";
 // browse/directory page (twitch.tv/directory-style): pills, a Categories/Live switcher,
@@ -7,9 +7,12 @@ import { themedSelect } from "./themed-select.js";
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
 import { getSetting, onSettingChange } from "./settings.js";
+import { recommendedGames, followedGames } from "./personal.js";
+import { onLinkChange } from "./pin-auth.js";
 import { FollowingTab } from "./browse-following.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
+import { fitFullRows } from "./grid-rows.js";
 import { attachMvAdd, mvMenuItems } from "./mv-add.js";
 import { attachLivePreview } from "./live-preview.js";
 import { browseLanguages, inBrowseLanguages, languageFilterButton } from "./language-filter.js";
@@ -57,6 +60,39 @@ const PILL_DEFS_KICK = [
   { key: "gambling", label: "Slots & Casino" },
   { key: "creative", label: "Creative" },
 ];
+
+// Genres on the Categories tab: Twitch's own tags for categories (its ids for them), most watched first. Twitch only.
+// the first few are always out, the rest behind More
+const GENRES = [
+  ["Shooter", "523fe736-fa95-44c7-b22f-13008ca2172c"],
+  ["RPG", "9d38085e-ee62-4203-877b-81797052a18b"],
+  ["Strategy", "857fce92-df0c-4c8c-8c60-28e0c5f7d8ae"],
+  ["MMO", "643fe658-c4fc-45f0-9aed-cbe54a7c1d10"],
+  ["Racing", "f5ed5bd0-78cb-4467-8e13-9172a210b64d"],
+  ["Fighting", "9751ee1d-0e5a-4fd3-8e9f-bc3c5d3230f0"],
+  ["Sports", "0d4233af-7ac6-49da-937d-e0f42b7db187"],
+  ["Horror", "cf0f97ad-efb8-4494-83ec-6a11ca30261b"],
+  ["IRL", "2610cff9-10ae-4cb3-8500-778e6722fbb5"],
+  ["Creative", "e36d0169-268a-4c62-a4f4-ddf61a0b3ae4"],
+  ["MOBA", "12510423-d1f6-4992-8aea-1441a43d1df4"],
+  ["Survival", "ae7d0652-8b2e-476b-8b51-a076550b234f"],
+  ["Open world", "a682f560-5186-4871-b97a-8d8e3f4308e9"],
+  ["Adventure", "80427d95-bb46-42d3-bf4d-408e9bdca49a"],
+  ["Simulation", "22e434b6-ca88-46e8-91ef-c18ee1cb8a67"],
+  ["Platformer", "5d289cf9-d75a-42b5-a635-0d117609e6a6"],
+  ["Puzzle", "7616f6ea-7e3d-4501-a87c-c160d2bc1849"],
+  ["Roguelike", "cad488fb-c95c-4be1-b197-5b851d3a12fa"],
+  ["Cards & board games", "8d39b307-d3ad-4f4a-98a4-d1951f55ceb7"],
+  ["Rhythm", "c8bb9d08-8202-42f8-b028-c59ac1aafe76"],
+  ["Party", "b1e92364-cbda-4033-92fc-e01094c1753f"],
+  ["Visual novel", "2ab93d0f-a3c1-4bb1-aeb0-bfee1bb81e3a"],
+  ["Indie", "d72d9de6-1df8-4c4e-b6a2-74e6f4c80557"],
+];
+const GENRES_OUT = 9;
+// your own categories at the top of the page: at most this many
+const MAX_SHORTCUTS = 8;
+// a genre's list, and the big top category's streams, are asked for again after this long
+const GENRE_FRESH_MS = 3 * 60_000;
 
 // with a Language filter on, a page can come back with few streams in your languages (or none, when the
 // logged-out list can't filter on Twitch's side): load further pages on our own until there are this many
@@ -115,11 +151,14 @@ export class BrowsePage {
       seedAvatar: (id, url) => { if (url) this.avatars.set(id, url); },
     });
     onSettingChange((id) => {
-      if (id !== "followingTab") return;
-      if (this.activeTab === "following") this.activeTab = "categories";
+      if (id === "browseShortcuts") this._loadShortcuts();
+      if (id !== "followingTab" && id !== "browseFeatured") return;
+      if (id === "followingTab" && this.activeTab === "following") this.activeTab = "categories";
       if (this.loaded && !this._initialLoadInProgress && !this._released) this.render();
     });
+    onLinkChange(() => this._loadShortcuts());
     this.games = [];
+    this._shortcuts = null; // your categories for the top of the page (_loadShortcuts), null = the usual ones
     this.categoryCounts = new Map();
     // currently drilled-into category, or null at the top-level grid
     this.activeGame = null;
@@ -131,6 +170,10 @@ export class BrowsePage {
     // a category page: { game, pill, streams, cursor, loading } (see openGame) and its Sort by, kept between categories
     this.cat = null;
     this.categorySort = "recommended";
+    this.genre = null;           // a GENRES id while one is picked, null = Everything
+    this._genreLists = new Map(); // its id -> { games, cursor, loading, failed, at }
+    this._genresOpen = false;    // More pressed
+    this._featured = new Map();  // category id -> { at, streams } for the big top category
     this.searchQuery = "";
     this._searchDebounceTimer = null;
     this.searchResults = null;
@@ -161,13 +204,14 @@ export class BrowsePage {
     this.containerEl.style.display = "block";
     if (this.videoFrameEl) this.videoFrameEl.style.display = "none";
     clearTimeout(this._releaseTimer);
+    this._loadShortcuts();
     // emptied while away (hide): draw it again from the data kept. a category that was open is reloaded
     // (its streams have moved on anyway); the scroll position starts at the top
     if (this._released) {
       this._released = false;
       if (this.activeGame) {
         const g = this.activeGame;
-        if (g.isPill) this.openPillCategory(this.activePill); else this.openGame(g);
+        if (g.shortcut) this.openShortcut(g.shortcut); else if (g.isPill) this.openPillCategory(this.activePill); else this.openGame(g);
       } else {
         this.render();
       }
@@ -204,6 +248,8 @@ export class BrowsePage {
     this.activeGame = null;
     this.activePill = "games";
     this.activeTab = "categories";
+    this.genre = null;
+    this._featured.clear();
     this.searchQuery = "";
     this.searchResults = null;
     this.nextGamesCursor = null;
@@ -313,6 +359,8 @@ export class BrowsePage {
     const live = tab === "live";
     const grid = this.containerEl.querySelector(live ? ":scope > .home-grid" : ":scope > .browse-games-grid");
     const footer = this.containerEl.querySelector(":scope > .browse-pagination-footer");
+    // a genre is showing: the full list goes on loading behind it, nothing to draw
+    if (!live && this.genre) return;
     const simple = !this.activeGame && this.activeTab === tab && this.sortMode !== "viewers"
       && (live || this.searchResults === null);
     if (!simple || !grid || !footer) { this.render(); return; }
@@ -342,7 +390,7 @@ export class BrowsePage {
       this.loadMoreLiveStreams();
     } else if (this.searchResults === null) {
       // search results aren't paginated here, searching doesn't scroll-load more
-      this.loadMoreGames();
+      if (this.genre) this._loadGenre(this.genre); else this.loadMoreGames();
     }
   }
 
@@ -356,7 +404,7 @@ export class BrowsePage {
       return;
     }
     // a re-render while drilled in or on Live is wasted (counts aren't used there)
-    if (!this.activeGame && this.activeTab === "categories" && this.activePill === "games") {
+    if (!this.activeGame && this.activeTab === "categories" && this.activePill === "games" && !this.genre) {
       this.render();
     }
   }
@@ -388,9 +436,9 @@ export class BrowsePage {
   // category for us, so the sorts other than Recommended order the streams loaded so far (the footer says so
   // while there are more to load)
 
-  async openGame(game) {
+  async openGame(game, pill = false) {
     this.activeGame = game;
-    this._showCategoryLoading(game.name, false);
+    this._showCategoryLoading(game.name, pill);
     let first = { streams: [], cursor: null };
     try {
       first = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null, ...langArgs() }));
@@ -399,7 +447,35 @@ export class BrowsePage {
     }
     // went Back, or opened another category, while this one loaded: leave the page alone
     if (this.activeGame !== game) return;
-    await this._startCategory(game, first.streams || [], first.cursor || null, false);
+    await this._startCategory(game, first.streams || [], first.cursor || null, pill);
+  }
+
+  // one of your categories at the top: its page, with that row still over it
+  openShortcut(game) {
+    this.activePill = `game:${game.id}`;
+    return this.openGame({ id: game.id, name: game.name, isPill: true, shortcut: game }, true);
+  }
+
+  // your categories for the top of the page (Settings > Home & MultiView > Categories at the top of Browse): Twitch's
+  // picks for you or the ones you follow, live ones only. none (no linked account, or "usual"): the usual four
+  async _loadShortcuts() {
+    const source = getSetting("browseShortcuts");
+    let rows = null;
+    if (source !== "usual" && !isKick()) {
+      try {
+        rows = await (source === "followed" ? followedGames() : recommendedGames());
+      } catch (err) {
+        console.warn("[browse] couldn't load your categories:", err);
+        return; // what was there stays
+      }
+      if (getSetting("browseShortcuts") !== source || isKick()) return; // changed meanwhile
+    }
+    const live = (rows || []).filter((g) => g.viewer_count > 0).slice(0, MAX_SHORTCUTS);
+    const key = live.map((g) => g.id).join();
+    if (key === (this._shortcuts || []).map((g) => g.id).join()) return;
+    this._shortcuts = live.length ? live : null;
+    // just that row changes, whatever else is on the page
+    this.containerEl.querySelector(":scope > .browse-pills-row, :scope > .browse-tiles-row")?.replaceWith(this.buildPillsRow());
   }
 
   // like openGame() but resolves by exact NAME via get_streams_for_game_names, since pills aren't backed by a card.
@@ -695,7 +771,8 @@ export class BrowsePage {
   buildPillsRow() {
     const row = document.createElement("div");
     row.className = "browse-pills-row";
-    const defs = isKick() ? PILL_DEFS_KICK : PILL_DEFS_TWITCH;
+    const mine = isKick() ? null : this._shortcuts;
+    const defs = isKick() ? PILL_DEFS_KICK : mine ? [{ key: "games", label: "All categories" }] : PILL_DEFS_TWITCH;
     for (const def of defs) {
       const pill = document.createElement("button");
       pill.className = "browse-pill" + (this.activePill === def.key ? " is-active" : "");
@@ -721,6 +798,36 @@ export class BrowsePage {
       });
       row.appendChild(pill);
     }
+    if (!mine) return row;
+    // yours are tiles: the cover, its colors behind the name, and how many are watching. one row of them, as many as fit
+    row.className = "browse-tiles-row";
+    const all = row.firstElementChild;
+    all.className = "browse-tile browse-tile-all" + (this.activePill === "games" ? " is-active" : "");
+    all.innerHTML = '<span class="browse-tile-art"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></span><span class="browse-tile-text"><span class="browse-tile-name">All categories</span></span>';
+    for (const g of mine) {
+      const tile = document.createElement("button");
+      tile.className = "browse-tile" + (this.activePill === `game:${g.id}` ? " is-active" : "");
+      tile.title = g.name;
+      const src = (g.box_art_url || "").replace("{width}", "138").replace("{height}", "184") || blankAvatarDataUri();
+      for (const cls of ["browse-tile-tint", "browse-tile-art"]) {
+        const img = document.createElement("img");
+        img.className = cls; img.alt = ""; img.decoding = "async"; img.src = src;
+        tile.appendChild(img);
+      }
+      const text = document.createElement("span");
+      text.className = "browse-tile-text";
+      const name = document.createElement("span");
+      name.className = "browse-tile-name";
+      name.textContent = g.name;
+      const viewers = document.createElement("span");
+      viewers.className = "browse-tile-viewers";
+      viewers.textContent = formatViewerCount(g.viewer_count);
+      text.append(name, viewers);
+      tile.appendChild(text);
+      tile.addEventListener("click", () => { this.containerEl.scrollTop = 0; this.openShortcut(g); });
+      row.appendChild(tile);
+    }
+    fitFullRows(row);
     return row;
   }
 
@@ -812,10 +919,120 @@ export class BrowsePage {
       value: this.sortMode,
       onChange: (v) => { this.sortMode = v; this.render(); },
     });
-    sortRow.appendChild(withIcon(select, SORT_ICON, "Sort by"));
+    // a genre is always most watched first
+    if (this.activeTab === "live" || !this.genre || this.searchResults !== null) sortRow.appendChild(withIcon(select, SORT_ICON, "Sort by"));
     row.appendChild(sortRow);
 
     return row;
+  }
+
+  // ---- genres ----
+  buildGenresRow() {
+    const row = document.createElement("div");
+    row.className = "browse-genres-row";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Genre");
+    const chip = (label, active, run) => {
+      const b = document.createElement("button");
+      b.className = "browse-genre" + (active ? " is-active" : "");
+      b.setAttribute("aria-pressed", String(active));
+      b.textContent = label;
+      b.addEventListener("click", run);
+      row.appendChild(b);
+      return b;
+    };
+    chip("Everything", !this.genre, () => this.pickGenre(null));
+    GENRES.forEach(([label, id], i) => {
+      // the picked one stays in sight when the rest are folded away
+      if (i < GENRES_OUT || this._genresOpen || this.genre === id) chip(label, this.genre === id, () => this.pickGenre(id));
+    });
+    const more = chip(this._genresOpen ? "Less" : "More", false, () => {
+      this._genresOpen = !this._genresOpen;
+      row.replaceWith(this.buildGenresRow());
+    });
+    more.classList.add("browse-genre-more");
+    more.removeAttribute("aria-pressed");
+    more.setAttribute("aria-expanded", String(this._genresOpen));
+    return row;
+  }
+
+  pickGenre(id) {
+    if (this.genre === id && this.searchResults === null && (!id || this._genreLists.has(id))) return;
+    this.genre = id;
+    this.searchQuery = "";
+    this.searchResults = null;
+    clearTimeout(this._searchDebounceTimer);
+    this.render();
+  }
+
+  // the picked genre's list: its first page, or the next one (scrolling)
+  async _loadGenre(id) {
+    let list = this._genreLists.get(id);
+    if (list?.loading || (list && !list.failed && !list.cursor)) return;
+    if (!list || list.failed) this._genreLists.set(id, list = { games: [], cursor: null, at: Date.now() });
+    list.loading = true;
+    const before = list.games.length;
+    this._updateGenre(id, before);
+    try {
+      const { games, cursor } = JSON.parse(await invoke("get_top_games", { cursor: list.cursor, genre: id }));
+      list.games = dedupeGamesById(list.games.concat(games));
+      list.cursor = cursor;
+    } catch (err) {
+      console.error("Failed to load a genre:", err);
+      list.failed = !before; // a later page failing just tries again on the next scroll
+    }
+    list.loading = false;
+    this._updateGenre(id, before);
+  }
+
+  // like _updateMore: the new cards only, unless this is the first page
+  _updateGenre(id, prevCount) {
+    if (this.genre !== id || this.activeGame || this.activeTab !== "categories" || this.searchResults !== null || this._released) return;
+    if (this.containerEl.style.display === "none") return; // show() draws it
+    const list = this._genreLists.get(id);
+    const grid = this.containerEl.querySelector(":scope > .browse-games-grid");
+    const footer = this.containerEl.querySelector(":scope > .browse-pagination-footer");
+    if (!prevCount || !grid || !footer) { this.render(); return; }
+    for (const g of list.games.slice(prevCount)) grid.appendChild(this.buildGameCard(g));
+    footer.replaceWith(this._buildPaginationFooter(!!list.cursor, list.loading, list.games.length));
+  }
+
+  // ---- the most watched category, large, with who's live in it beside it ----
+  buildFeatured(game) {
+    const box = document.createElement("div");
+    box.className = "browse-featured";
+    const art = this.buildGameCard(game);
+    art.classList.add("browse-featured-game");
+    const row = document.createElement("div");
+    row.className = "browse-featured-streams";
+    box.append(art, row);
+    const fill = (streams) => {
+      const show = langFiltered(filterHidden(streams)).slice(0, 5);
+      for (const s of show) row.appendChild(this.buildStreamCard(s));
+      if (show.length) return;
+      // none to show (or they didn't load): an ordinary card, first in the grid
+      const grid = box.nextElementSibling;
+      if (!grid) return;
+      box.remove();
+      grid.prepend(this.buildGameCard(game));
+    };
+    const hit = this._featured.get(game.id);
+    if (hit && Date.now() - hit.at < GENRE_FRESH_MS) { queueMicrotask(() => fill(hit.streams)); return box; }
+    if (!this._featuredLoading) this._featuredLoading = new Map();
+    let ask = this._featuredLoading.get(game.id);
+    if (!ask) {
+      ask = (async () => {
+        const { streams } = JSON.parse(await feedInvoke("get_streams_for_game_page", { gameId: game.id, cursor: null, ...langArgs() }));
+        const top = (streams || []).slice(0, 12);
+        await this.hydrateAvatars(top);
+        this._featured.set(game.id, { at: Date.now(), streams: top });
+        return top;
+      })().catch((err) => { console.error("Top category's streams:", err); return []; })
+        .finally(() => this._featuredLoading.delete(game.id));
+      this._featuredLoading.set(game.id, ask);
+    }
+    ask.then((streams) => { if (box.isConnected) fill(streams); });
+    return box;
   }
 
   async runSearch() {
@@ -891,12 +1108,31 @@ export class BrowsePage {
     const usingSearch = this.searchResults !== null;
     const heading = document.createElement("div");
     heading.className = "home-section-title";
-    heading.textContent = usingSearch ? `Results for "${this.searchQuery.trim()}"` : "Categories";
+    const genre = !usingSearch && !isKick() ? GENRES.find(([, id]) => id === this.genre) : null;
+    heading.textContent = usingSearch ? `Results for "${this.searchQuery.trim()}"` : genre ? genre[0] : "Categories";
+    if (!usingSearch && !isKick()) this.containerEl.appendChild(this.buildGenresRow());
     this.containerEl.appendChild(heading);
+    let list = null;
+    if (genre) {
+      list = this._genreLists.get(this.genre);
+      // old enough to be out of order by now: from the top again
+      if (list && !list.loading && Date.now() - list.at > GENRE_FRESH_MS) { this._genreLists.delete(this.genre); list = null; }
+      if (!list) { this._loadGenre(this.genre); return; } // draws the page again, now and when it's here
+      if (!list.games.length) {
+        const note = document.createElement("div");
+        note.className = "browse-genre-note";
+        note.textContent = list.loading ? "Loading…" : list.failed ? "Couldn't load this genre. Pick it again to retry." : "No categories found.";
+        if (list.failed) this._genreLists.delete(this.genre);
+        this.containerEl.appendChild(note);
+        return;
+      }
+    }
 
     let visible;
     if (usingSearch) {
       visible = this.searchResults;
+    } else if (genre) {
+      visible = list.games;
     } else if (this.sortMode === "viewers") {
       visible = [...this.games].sort((a, b) => {
         const av = this.categoryCounts.get(a.id)?.viewer_count || 0;
@@ -915,15 +1151,20 @@ export class BrowsePage {
       return;
     }
 
+    const featured = !usingSearch && getSetting("browseFeatured") && visible.length > 1 ? visible[0] : null;
+    if (featured) this.containerEl.appendChild(this.buildFeatured(featured));
+
     const grid = document.createElement("div");
     grid.className = "browse-games-grid";
-    for (const game of visible) {
+    for (const game of featured ? visible.slice(1) : visible) {
       grid.appendChild(this.buildGameCard(game));
     }
     this.containerEl.appendChild(grid);
 
     // the next page is scroll-triggered, not a button. hidden while sorting by viewers, same reason as Live
-    if (!usingSearch && this.sortMode !== "viewers") {
+    if (genre) {
+      this.containerEl.appendChild(this._buildPaginationFooter(!!list.cursor, list.loading, list.games.length));
+    } else if (!usingSearch && this.sortMode !== "viewers") {
       this.containerEl.appendChild(
         this._buildPaginationFooter(this.hasMoreGames, this.loadingMoreGames, this.games.length)
       );
@@ -1076,11 +1317,6 @@ function dedupeGamesById(list) {
     seen.add(id);
     return true;
   });
-}
-
-function formatViewerCount(n) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
-  return String(n);
 }
 
 function blankAvatarDataUri() {

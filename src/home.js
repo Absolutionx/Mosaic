@@ -1,4 +1,4 @@
-import { smallAvatar, sizedImage, liveForShort } from "./format.js";
+import { formatViewerCount, smallAvatar, sizedImage, liveForShort } from "./format.js";
 import { sizeThumb } from "./thumb-size.js";
 import { getSetting } from "./settings.js";
 import { fitFullRows, MAX_FIT } from "./grid-rows.js";
@@ -1132,11 +1132,6 @@ export class HomeFeed {
 function thumbnailUrl(template, width, height) {
   if (!template) return blankAvatarDataUri();
   return sizedImage(template, width, height); // sharp on scaled screens; fixed-size URLs too
-}
-
-function formatViewerCount(n) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
-  return String(n);
 }
 
 function blankAvatarDataUri() {

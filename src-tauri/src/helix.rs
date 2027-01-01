@@ -935,7 +935,12 @@ const GAMES_PAGE_SIZE: &str = "100"; // Helix's own max page size for this endpo
 pub async fn get_top_games(
     state: State<'_, ChatState>,
     cursor: Option<String>,
+    genre: Option<String>, // one of Twitch's category tag ids (browse.js GENRES)
 ) -> Result<String, String> {
+    if let Some(tag) = genre {
+        let (games, next) = crate::anon_feed::genre_games(&tag, cursor).await?;
+        return serde_json::to_string(&serde_json::json!({ "games": games, "cursor": next })).map_err(|e| e.to_string());
+    }
     let token = state
         .auth
         .lock()

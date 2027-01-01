@@ -137,6 +137,8 @@ export const DEFAULTS = {
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
   multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)
+  browseShortcuts: "recommended", // categories at the top of Browse: "recommended" (Twitch's, for you) | "followed" | "usual" (Games, IRL, Music, Talk Shows)
+  browseFeatured: true,      // Browse: the most watched category large, with its top streams beside it
   multiviewKeep: true,       // going to another page keeps its streams playing in a bar at the bottom (else they close)
   multiviewSound: "first",   // "first" stream audible | "muted" (all start muted)
   // app

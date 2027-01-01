@@ -1,5 +1,5 @@
 import { pushEscape } from "./escape-stack.js";
-import { smallAvatar, sizedImage, relativeDate } from "./format.js";
+import { formatViewerCount, smallAvatar, sizedImage, relativeDate } from "./format.js";
 import { getSetting, setSetting, notificationAllowed, notificationOptions } from "./settings.js";
 // channels sidebar: followed channels (live + offline) and a Live Channels list. data via
 // Rust-proxied Helix (followed, streams-for-users, users-info, top-live), since api.twitch.tv
@@ -1610,11 +1610,6 @@ export class ChannelsSidebar {
       console.error("Notification permission request failed:", err);
     }
   }
-}
-
-function formatViewerCount(n) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
-  return String(n);
 }
 
 // 1x1 transparent pixel so <img> never shows a broken-image icon for a channel with no avatar (e.g. top-live entries)
