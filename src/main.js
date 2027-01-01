@@ -1639,6 +1639,7 @@ const onPage = (page) => session.pageVisible && session.lastActivePage === page;
 homeTab.addEventListener("click", (e) => { if (e.isTrusted && onPage("home")) homeFeed.toTop(); else switchPage("home"); });
 browseTab.addEventListener("click", (e) => { if (e.isTrusted && onPage("browse")) browsePage.toFront(); else switchPage("browse"); });
 document.getElementById("videos-tab")?.addEventListener("click", () => switchPage("videos"));
+document.getElementById("videos-tab")?.addEventListener("pointerenter", () => videosPage.warm());
 
 function returnToFullStream() {
   if (!session.playing) return;

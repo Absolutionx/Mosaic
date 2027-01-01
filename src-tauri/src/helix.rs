@@ -289,29 +289,43 @@ pub async fn get_videos_for_users(
     ids.sort();
     ids.dedup();
     ids.truncate(1000);
-    let pages: Vec<Vec<serde_json::Value>> = stream::iter(ids)
+    // Twitch allows about 800 requests a minute: a long follow list is asked more gently than a usual one
+    let at_once = if ids.len() > 300 { 6 } else { 16 };
+    let asked = ids.len();
+    let pages: Vec<Option<Vec<serde_json::Value>>> = stream::iter(ids)
         .map(|id| {
             let token = token.clone();
             async move {
                 let url = format!(
                     "https://api.twitch.tv/helix/videos?user_id={id}&type=archive&first={per_channel}"
                 );
-                match helix_get(&url, Some(token)).await {
-                    Ok(body) => serde_json::from_str::<serde_json::Value>(&body)
-                        .ok()
-                        .and_then(|v| v.get("data").and_then(|d| d.as_array()).cloned())
-                        .unwrap_or_default(),
+                let mut answer = helix_get(&url, Some(token.clone())).await;
+                if answer.is_err() {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    answer = helix_get(&url, Some(token)).await;
+                }
+                match answer {
+                    Ok(body) => Some(
+                        serde_json::from_str::<serde_json::Value>(&body)
+                            .ok()
+                            .and_then(|v| v.get("data").and_then(|d| d.as_array()).cloned())
+                            .unwrap_or_default(),
+                    ),
                     Err(e) => {
                         eprintln!("[videos] channel {id}: {e}");
-                        Vec::new()
+                        None
                     }
                 }
             }
         })
-        .buffer_unordered(6)
+        .buffer_unordered(at_once)
         .collect()
         .await;
-    let all: Vec<serde_json::Value> = pages.into_iter().flatten().collect();
+    // not one answered (offline): an error, or it would read as "nobody has videos"
+    if asked > 0 && pages.iter().all(Option::is_none) {
+        return Err("Twitch didn't answer".into());
+    }
+    let all: Vec<serde_json::Value> = pages.into_iter().flatten().flatten().collect();
     serde_json::to_string(&all).map_err(|e| e.to_string())
 }
 
