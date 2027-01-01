@@ -100,6 +100,10 @@ const GENRE_FRESH_MS = 3 * 60_000;
 // to show, at most AUTO_FILL_PAGES pages in a row
 const AUTO_FILL_MIN = 24;
 const AUTO_FILL_PAGES = 6;
+// scrolling loads this many more pages (100 each) by itself; after that there's a Show more button, which starts the
+// count again. so the bottom can be reached, and a long scroll doesn't pile up cards without end
+const SCROLL_PAGES = 2;
+const LIVE_FRESH_MS = 2 * 60_000; // going back to the Live Channels tab within this shows the same list at once
 
 // the Language filter for a request: Twitch only (Kick's lists don't carry a language), none = every language
 function langArgs() {
@@ -263,6 +267,8 @@ export class BrowsePage {
     this.followingTab?.reset();
     this.games = [];
     this.topLiveStreams = [];
+    this._liveSeq = (this._liveSeq || 0) + 1; // one on its way is the other platform's
+    this._liveLoading = this._liveFailed = false;
     this.categoryCounts = new Map();
     this.activeGame = null;
     this.activePill = "games";
@@ -296,7 +302,7 @@ export class BrowsePage {
       this.games = dedupeGamesById(games);
       this.nextGamesCursor = cursor;
       this.hasMoreGames = Boolean(cursor);
-      this._allDupGamePages = 0;
+      this._allDupGamePages = this._gamesScrolled = 0;
     } catch (err) {
       console.error("Failed to load top games:", err);
       this._initialLoadInProgress = false;
@@ -357,12 +363,14 @@ export class BrowsePage {
     if (this.loadingMoreLive || !this.hasMoreLive) return;
     this.loadingMoreLive = true;
     const before0 = this.topLiveStreams.length;
+    const seq = this._liveSeq;
     this._updateMore("live", before0);
     try {
       const { streams, cursor } = JSON.parse(
         await feedInvoke("get_live_streams_page", { cursor: this.nextLiveCursor, ...langArgs() })
       );
       await this.hydrateAvatars(streams);
+      if (seq !== this._liveSeq) { this.loadingMoreLive = false; return; } // the list was loaded again meanwhile
       this.topLiveStreams = this.topLiveStreams.concat(streams);
       this.nextLiveCursor = cursor;
       this.hasMoreLive = Boolean(cursor);
@@ -370,6 +378,7 @@ export class BrowsePage {
       console.error("Failed to load more live streams:", err);
     }
     this.loadingMoreLive = false;
+    if (seq !== this._liveSeq) return;
     this._updateMore("live", before0);
     this._autoFillLive();
   }
@@ -382,11 +391,16 @@ export class BrowsePage {
     const live = tab === "live";
     const grid = this.containerEl.querySelector(live ? ":scope > .home-grid" : ":scope > .browse-games-grid");
     const footer = this.containerEl.querySelector(":scope > .browse-pagination-footer");
-    // a genre is showing: the full list goes on loading behind it, nothing to draw
-    if (!live && this.genre) return;
+    // something else is showing (another tab, a category, a genre): the list goes on loading behind it, nothing to draw
+    if (this.activeGame || this.activeTab !== tab || this._released || (!live && this.genre)) return;
     const simple = !this.activeGame && this.activeTab === tab && this.sortMode !== "viewers"
       && (live || this.searchResults === null);
-    if (!simple || !grid || !footer) { this.render(); return; }
+    if (!simple || !grid || !footer) {
+      const y = this.containerEl.scrollTop;
+      this.render();
+      this.containerEl.scrollTop = y;
+      return;
+    }
     const all = live ? this.topLiveStreams : this.games;
     if (all.length > prevCount) {
       const added = live ? langFiltered(filterHidden(all.slice(prevCount))) : all.slice(prevCount);
@@ -394,9 +408,7 @@ export class BrowsePage {
       for (const item of added) frag.appendChild(live ? this.buildStreamCard(item) : this.buildGameCard(item));
       grid.appendChild(frag);
     }
-    footer.replaceWith(live
-      ? this._buildPaginationFooter(this.hasMoreLive, this.loadingMoreLive, this.topLiveStreams.length)
-      : this._buildPaginationFooter(this.hasMoreGames, this.loadingMoreGames, this.games.length));
+    footer.replaceWith(live ? this._liveFooter() : this._gamesFooter());
   }
 
   // loads the next page within SCROLL_TRIGGER_PX of the bottom for whichever grid is showing.
@@ -410,10 +422,21 @@ export class BrowsePage {
 
     if (this.activeTab === "following") return; // all there already
     if (this.activeTab === "live") {
+      if (this._liveLoading || this.loadingMoreLive || !this.hasMoreLive || this._paused(this._liveScrolled)) return;
+      this._liveScrolled = (this._liveScrolled || 0) + 1;
       this.loadMoreLiveStreams();
     } else if (this.searchResults === null) {
       // search results aren't paginated here, searching doesn't scroll-load more
-      if (this.genre) this._loadGenre(this.genre); else this.loadMoreGames();
+      if (this.genre) {
+        const list = this._genreLists.get(this.genre);
+        if (!list?.cursor || list.loading || (list.scrolled || 0) >= SCROLL_PAGES) return;
+        list.scrolled = (list.scrolled || 0) + 1;
+        this._loadGenre(this.genre);
+      } else {
+        if (this.loadingMoreGames || !this.hasMoreGames || this._paused(this._gamesScrolled)) return;
+        this._gamesScrolled = (this._gamesScrolled || 0) + 1;
+        this.loadMoreGames();
+      }
     }
   }
 
@@ -432,35 +455,60 @@ export class BrowsePage {
     }
   }
 
+  // the first page of Live Channels. everything above the list stays as it is while it loads
   async loadTopLiveStreams() {
-    this._initialLoadInProgress = true;
-    this.containerEl.innerHTML = '<div class="home-section-title">Loading live channels…</div>';
-    let streams = [];
-    let failed = false;
-    try {
-      const { streams: page, cursor } = JSON.parse(
-        await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() })
-      );
-      streams = page;
-      this.nextLiveCursor = cursor;
-      this.hasMoreLive = Boolean(cursor);
-    } catch (err) {
-      console.error("Failed to load top live streams:", err);
-      failed = true;
-    }
-    this._initialLoadInProgress = false;
-    this._liveFailed = failed;
-    await this.hydrateAvatars(streams);
-    this.topLiveStreams = streams;
-    this._liveAutoPages = 0;
-    this.render();
+    const seq = (this._liveSeq = (this._liveSeq || 0) + 1);
+    this.topLiveStreams = [];
+    this._liveFailed = false;
+    this._liveLoading = true;
+    this._drawLive();
+    const page = await this._fetchLive();
+    if (seq !== this._liveSeq) return; // another language, platform or Try again since
+    this._liveLoading = false;
+    this._liveFailed = !page;
+    this.topLiveStreams = page?.streams || [];
+    this.nextLiveCursor = page?.cursor || null;
+    this.hasMoreLive = Boolean(page?.cursor);
+    this._liveAutoPages = this._liveScrolled = 0;
+    this._liveAt = page ? Date.now() : 0;
+    this._liveFor = JSON.stringify(langArgs());
+    this._drawLive();
     this._autoFillLive();
   }
 
-  // ---- a category's page (a card or a pill): streams page by page with Load more, and a Sort by ----
-  // the API hands out 100 at a time (Kick: 32); it used to stop at the first page. Twitch's API can't sort a
-  // category for us, so the sorts other than Recommended order the streams loaded so far (the footer says so
-  // while there are more to load)
+  // one request at a time for the same languages: pointing at the tab starts it, and the click gets its answer. null: it failed
+  _fetchLive() {
+    const key = `${isKick()}${JSON.stringify(langArgs())}`;
+    if (this._liveFetch?.key === key) return this._liveFetch.page;
+    const fetched = { key };
+    fetched.page = (async () => {
+      try {
+        const page = JSON.parse(await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() }));
+        await this.hydrateAvatars(page.streams || []);
+        return page;
+      } catch (err) {
+        console.error("Failed to load top live streams:", err);
+        return null;
+      }
+    })();
+    this._liveFetch = fetched;
+    const done = () => { if (this._liveFetch === fetched) this._liveFetch = null; };
+    fetched.page.then((page) => { if (page) setTimeout(done, 10_000); else done(); }); // kept a moment, for the click
+    return fetched.page;
+  }
+
+  _liveFresh() {
+    return this.topLiveStreams.length > 0 && Date.now() - (this._liveAt || 0) < LIVE_FRESH_MS && this._liveFor === JSON.stringify(langArgs());
+  }
+
+  // only what's under the Language and Sort row, when it's there
+  _drawLive() {
+    if (this.activeGame || this.activeTab !== "live" || this._released) return;
+    const controls = this.containerEl.querySelector(":scope > .browse-controls-row.is-live");
+    if (!controls) { this._drawBody(); return; }
+    while (controls.nextSibling) controls.nextSibling.remove();
+    this.renderLiveChannelsGrid();
+  }
 
   async openGame(game, pill = false) {
     this.activeGame = game;
@@ -621,29 +669,7 @@ export class BrowsePage {
       this._autoFillCategory();
       return;
     }
-    if (this.activeTab === "live") {
-      const controls = this.containerEl.querySelector(":scope > .browse-controls-row");
-      if (!controls) { this.loadTopLiveStreams(); return; }
-      showLoading(controls);
-      let page = { streams: [], cursor: null };
-      let failed = false;
-      try {
-        page = JSON.parse(await feedInvoke("get_live_streams_page", { cursor: null, ...langArgs() }));
-      } catch (err) {
-        console.error("Failed to load top live streams:", err);
-        failed = true;
-      }
-      await this.hydrateAvatars(page.streams || []);
-      if (gen !== this._langGen || this.activeGame || this.activeTab !== "live") return;
-      this._liveFailed = failed;
-      this.topLiveStreams = page.streams || [];
-      this.nextLiveCursor = page.cursor || null;
-      this.hasMoreLive = Boolean(page.cursor);
-      this._liveAutoPages = 0;
-      while (controls.nextSibling) controls.nextSibling.remove();
-      this.renderLiveChannelsGrid();
-      this._autoFillLive();
-    }
+    if (this.activeTab === "live") this.loadTopLiveStreams(); // keeps the Language list open, on its button
   }
 
   _autoFillLive() {
@@ -741,7 +767,7 @@ export class BrowsePage {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "browse-load-more-btn";
-      btn.textContent = failed ? "Couldn't load more. Try again" : "Load more";
+      btn.textContent = failed ? "Couldn't load more. Try again" : "Show more";
       btn.addEventListener("click", () => { cat.autoPages = 0; this.loadMoreCategoryStreams(); });
       footer.appendChild(btn);
       if (this.categorySort !== "recommended") {
@@ -880,10 +906,7 @@ export class BrowsePage {
     categoriesTab.className = "browse-tab" + (this.activeTab === "categories" ? " is-active" : "");
     categoriesTab.textContent = "Categories";
     categoriesTab.addEventListener("click", () => {
-      if (this.activeTab === "categories") return;
-      this.activeTab = "categories";
-      this.containerEl.scrollTop = 0;
-      this.render();
+      if (this.activeTab !== "categories") this._showTab("categories");
     });
     row.appendChild(categoriesTab);
 
@@ -892,10 +915,10 @@ export class BrowsePage {
     liveTab.textContent = "Live Channels";
     liveTab.addEventListener("click", () => {
       if (this.activeTab === "live") return;
-      this.activeTab = "live";
-      this.containerEl.scrollTop = 0;
-      this.loadTopLiveStreams();
+      if (this._liveFresh()) this._showTab("live"); else { this.activeTab = "live"; this.containerEl.scrollTop = 0; this._clearBody(); this.loadTopLiveStreams(); }
     });
+    // a head start while the pointer is on its way to the click
+    liveTab.addEventListener("pointerenter", () => { if (this.activeTab !== "live" && !this._liveFresh()) this._fetchLive(); });
     row.appendChild(liveTab);
 
     if (this.followingTab && !isKick() && getSetting("followingTab")) {
@@ -903,10 +926,7 @@ export class BrowsePage {
       followingTab.className = "browse-tab" + (this.activeTab === "following" ? " is-active" : "");
       followingTab.textContent = "Following";
       followingTab.addEventListener("click", () => {
-        if (this.activeTab === "following") return;
-        this.activeTab = "following";
-        this.containerEl.scrollTop = 0;
-        this.render();
+        if (this.activeTab !== "following") this._showTab("following");
       });
       row.appendChild(followingTab);
     }
@@ -916,7 +936,7 @@ export class BrowsePage {
 
   buildControlsRow() {
     const row = document.createElement("div");
-    row.className = "browse-controls-row";
+    row.className = "browse-controls-row" + (this.activeTab === "live" ? " is-live" : "");
 
     // only on the Categories tab, category search on a live-channels list maps to nothing, same as twitch.tv
     if (this.activeTab === "categories") {
@@ -1035,7 +1055,7 @@ export class BrowsePage {
     const footer = this.containerEl.querySelector(":scope > .browse-pagination-footer");
     if (!prevCount || !grid || !footer) { this.render(); return; }
     for (const g of list.games.slice(prevCount)) grid.appendChild(this.buildGameCard(g));
-    footer.replaceWith(this._buildPaginationFooter(!!list.cursor, list.loading, list.games.length));
+    footer.replaceWith(this._genreFooter(id));
   }
 
   // ---- the most watched category, large, with who's live in it beside it ----
@@ -1080,7 +1100,7 @@ export class BrowsePage {
     const query = this.searchQuery.trim();
     if (!query) {
       this.searchResults = null;
-      this.render();
+      this._renderKeepingSearch();
       return;
     }
     try {
@@ -1090,7 +1110,19 @@ export class BrowsePage {
       this.searchResults = [];
     }
     // render() re-derives from current state, so a quick clear-then-retype can't show results for a query no longer in the box
-    if (this.searchQuery.trim() === query) this.render();
+    if (this.searchQuery.trim() === query) this._renderKeepingSearch();
+  }
+
+  // the page drawn again under your typing: the cursor stays in the search box
+  _renderKeepingSearch() {
+    const old = document.activeElement;
+    const typing = old?.classList.contains("browse-search-input") && this.containerEl.contains(old);
+    const at = typing ? [old.selectionStart, old.selectionEnd] : null;
+    this._drawBody();
+    if (!typing || this.activeGame) return;
+    const input = this.containerEl.querySelector(".browse-search-input");
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(...at);
   }
 
 
@@ -1103,6 +1135,25 @@ export class BrowsePage {
     this.containerEl.innerHTML = "";
     this.containerEl.appendChild(this.buildPageTitle());
     this.containerEl.appendChild(this.buildPillsRow());
+    this._drawBody();
+  }
+
+  // a tab: what's under the title and the tiles changes, those stay (drawn again, their pictures blinked)
+  _showTab(tab) {
+    this.activeTab = tab;
+    this.containerEl.scrollTop = 0;
+    this._drawBody();
+  }
+
+  // empties it down to the tiles. false when they aren't on the page
+  _clearBody() {
+    const tiles = this.containerEl.querySelector(":scope > .browse-pills-row, :scope > .browse-tiles-row");
+    while (tiles?.nextSibling) tiles.nextSibling.remove();
+    return !!tiles;
+  }
+
+  _drawBody() {
+    if (!this._clearBody()) { this.render(); return; }
     this.containerEl.appendChild(this.buildTabsRow());
     if (this.activeTab === "following") {
       this.containerEl.appendChild(this.followingTab.render());
@@ -1122,6 +1173,14 @@ export class BrowsePage {
     if (this.sortMode === "viewers") {
       streams = [...streams].sort((a, b) => (b.viewer_count || 0) - (a.viewer_count || 0));
     }
+    if (this._liveLoading) {
+      const grid = document.createElement("div");
+      grid.className = "home-grid browse-loading-grid";
+      grid.setAttribute("aria-label", "Loading live channels");
+      grid.innerHTML = '<div class="browse-loading-card"><i></i><b></b><b></b></div>'.repeat(18);
+      this.containerEl.appendChild(grid);
+      return;
+    }
     if (this._liveFailed && !streams.length) {
       this.containerEl.appendChild(loadFailedNote(() => this.loadTopLiveStreams()));
       return;
@@ -1140,12 +1199,7 @@ export class BrowsePage {
     }
     this.containerEl.appendChild(grid);
 
-    // hidden while sorting by viewers, so a growing list doesn't reshuffle cards already seen
-    if (this.sortMode !== "viewers") {
-      this.containerEl.appendChild(
-        this._buildPaginationFooter(this.hasMoreLive, this.loadingMoreLive, this.topLiveStreams.length)
-      );
-    }
+    this.containerEl.appendChild(this._liveFooter());
   }
 
   renderCategoriesGrid() {
@@ -1206,22 +1260,40 @@ export class BrowsePage {
     }
     this.containerEl.appendChild(grid);
 
-    // the next page is scroll-triggered, not a button. hidden while sorting by viewers, same reason as Live
-    if (genre) {
-      this.containerEl.appendChild(this._buildPaginationFooter(!!list.cursor, list.loading, list.games.length));
-    } else if (!usingSearch && this.sortMode !== "viewers") {
-      this.containerEl.appendChild(
-        this._buildPaginationFooter(this.hasMoreGames, this.loadingMoreGames, this.games.length)
-      );
-    }
+    if (genre) this.containerEl.appendChild(this._genreFooter(this.genre));
+    else if (!usingSearch) this.containerEl.appendChild(this._gamesFooter());
   }
 
-  // spinner while loading, nothing while idle, an end-of-list note once exhausted, never a clickable control
-  _buildPaginationFooter(hasMore, isLoading, currentCount) {
+  // sorted by viewers, new cards land among the others: they only come when asked for, so nothing moves while you scroll
+  _paused(scrolled) { return (scrolled || 0) >= SCROLL_PAGES || this.sortMode === "viewers"; }
+  _liveFooter() {
+    return this._buildPaginationFooter(this.hasMoreLive, this.loadingMoreLive, this.topLiveStreams.length,
+      this._paused(this._liveScrolled) && (() => { this._liveScrolled = 0; this.loadMoreLiveStreams(); }));
+  }
+  _gamesFooter() {
+    return this._buildPaginationFooter(this.hasMoreGames, this.loadingMoreGames, this.games.length,
+      this._paused(this._gamesScrolled) && (() => { this._gamesScrolled = 0; this.loadMoreGames(); }));
+  }
+  _genreFooter(id) { // always most watched first, whatever Sort by says
+    const list = this._genreLists.get(id);
+    return this._buildPaginationFooter(!!list.cursor, list.loading, list.games.length,
+      (list.scrolled || 0) >= SCROLL_PAGES && (() => { list.scrolled = 0; this._loadGenre(id); }));
+  }
+
+  // a spinner while loading, nothing while scrolling loads the next page, Show more (onMore) once that has paused,
+  // a closing line at the end of the list
+  _buildPaginationFooter(hasMore, isLoading, currentCount, onMore = null) {
     const footer = document.createElement("div");
     footer.className = "browse-pagination-footer";
     if (isLoading) {
       footer.innerHTML = '<span class="browse-pagination-spinner"></span> Loading more…';
+    } else if (hasMore && onMore) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "browse-load-more-btn";
+      btn.textContent = "Show more";
+      btn.addEventListener("click", onMore);
+      footer.appendChild(btn);
     } else if (!hasMore && currentCount > CATEGORIES_COLLAPSED_COUNT) {
       // only worth saying after enough scrolling to be a real confirmation, not noise under a short first page
       footer.textContent = "You've reached the end of the list.";

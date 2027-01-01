@@ -2885,11 +2885,7 @@ body.kick-mode .sidebar-channel-name {
   font-size: 12px;
 }
 
-/* Auto-loading footer under both infinite-scrolling grids on the
-   Browse page (Categories and Live Channels) - replaces a clickable
-   "Show more" button, since the next page now loads automatically
-   as the user scrolls near the bottom (_handleScroll() in
-   browse.js), matching twitch.tv's own directory. */
+/* the foot of Browse's lists: scrolling loads a few pages, then a Show more button (browse.js _buildPaginationFooter) */
 /* a category's page (browse.js _renderCategory): Sort by at the right of the Back row, Load more at the end */
 .browse-category-sort { margin-left: auto; }
 .browse-category-footer { flex-direction: column; gap: 6px; margin: 20px 0 8px; }
@@ -2901,6 +2897,13 @@ body.kick-mode .sidebar-channel-name {
 }
 .browse-load-more-btn:hover { background: var(--m-raised, #242b36); border-color: var(--m-faint, #3a4352); }
 .browse-load-more-btn:focus-visible { outline: none; border-color: rgba(255, 255, 255, .55); box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
+/* Live Channels on its way: the shape of the cards to come. fades in, so a quick answer doesn't flash it */
+.browse-loading-grid { animation: browse-loading-in .25s ease .12s both; pointer-events: none; }
+@keyframes browse-loading-in { from { opacity: 0; } }
+.browse-loading-card > * { display: block; border-radius: 6px; background: var(--m-surface-2, #1c222c); }
+.browse-loading-card i { aspect-ratio: 16 / 9; border-radius: 10px; }
+.browse-loading-card b { height: 12px; margin: 12px 30% 0 42px; }
+.browse-loading-card b + b { margin: 8px 50% 34px 42px; }
 .browse-category-note { font-size: 12px; color: var(--m-muted, #9aa5b4); }
 .browse-pagination-footer {
   display: flex;
