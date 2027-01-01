@@ -32,7 +32,7 @@ import { initChatOverlay } from "./chat-overlay.js";
 import { openDownloadDialog, saveRecent } from "./vod-downloads.js";
 import { initEmoteCards } from "./emote-card.js";
 import { startWatchTracking } from "./watch-stats.js";
-import { maybeShowWhatsNew, openWhatsNew } from "./whats-new.js";
+import { maybeShowWhatsNew, openWhatsNew, justUpdated } from "./whats-new.js";
 import { maybeInviteToLoader, sendLoaderFeedback, skipLoaderInvite } from "./loader-invite.js";
 import { initNotificationsPanel } from "./notifications-panel.js";
 import { initLunaPanel } from "./luna-panel.js";
@@ -128,7 +128,15 @@ const appWindow = getCurrentWindow();
   const revealWindow = () => {
     if (shown) return;
     shown = true;
-    appWindow.show().catch(() => {});
+    appWindow.show().then(comeForward).catch(() => {});
+  };
+  // after an update it's the installer that starts Mosaic, and Windows leaves a window opened that way behind the
+  // others. on top for a moment puts it in front even when Windows won't give it the focus. not when it started with
+  // the computer
+  const comeForward = async () => {
+    if (!(await justUpdated()) || (await invoke("launched_at_startup").catch(() => false))) return;
+    await appWindow.setAlwaysOnTop(true);
+    try { await appWindow.setFocus(); } finally { await appWindow.setAlwaysOnTop(false); }
   };
   // Settings > App > Remember window position: put the window back where it was first, while it's still hidden
   // (window-memory.js), then reveal it once the UI has painted

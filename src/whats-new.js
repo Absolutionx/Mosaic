@@ -36,6 +36,10 @@ export function unseenEntries(seen, current, log) {
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
+// whether this is the first start after an update. asked before maybeShowWhatsNew, which marks the version as seen
+const seenAtStart = read(SEEN_KEY);
+export const justUpdated = async () => !!seenAtStart && compareVersions(await getVersion(), seenAtStart) > 0;
+
 // at startup: show the window if this is an update with something to say. returns true when it showed
 // onClose: runs when that window is closed, or right away after an update with the window turned off
 export async function maybeShowWhatsNew({ version, onClose } = {}) {
