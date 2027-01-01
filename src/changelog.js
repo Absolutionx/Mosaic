@@ -4,6 +4,28 @@
 //   top: true puts an item first, ahead of the usual New / Improved / Fixed grouping
 export const CHANGELOG = [
   {
+    version: "1.19.0",
+    items: [
+      { kind: "new", top: true, title: "MultiView while you browse", desc: "Go to another page and your streams keep playing in a bar at the bottom. Use the + on any stream to add it. You can turn this off in Settings." },
+      { kind: "new", top: true, title: "Picked for you", desc: "Home, Browse and the sidebar show channels and categories Twitch recommends for you. Link your Twitch account to see them." },
+      { kind: "new", title: "A real search at the top", desc: "Find channels, categories, settings and more, or paste a link. The best match comes first." },
+      { kind: "new", title: "New Browse page", desc: "Your categories are at the top, you can pick a genre, and the biggest category shows its top streams." },
+      { kind: "new", title: "Categories in the sidebar", desc: "See recommended categories under Live Channels, or switch to the ones you follow in Settings." },
+      { kind: "improved", title: "MultiView controls", desc: "A cleaner bar, window buttons, a way to hide chat, and a volume for each stream when you hover over it." },
+      { kind: "improved", title: "Esc in MultiView", desc: "The first press brings back the header and sidebar. The next one puts your streams in the bar." },
+      { kind: "improved", title: "Videos tab", desc: "It opens right away with your last list, then adds anything new." },
+      { kind: "improved", title: "Linking your Twitch account", desc: "It's easier to find, and the steps are clearer." },
+      { kind: "improved", title: "Smoother Browse", desc: "Tabs switch without a flash, and long lists end with a Show more button." },
+      { kind: "improved", title: "Searching Settings", desc: "Everyday words work too, like \"dark mode\" or \"hotkeys\"." },
+      { kind: "improved", title: "Less clutter in chat", desc: "The gear opens Chat settings directly, and mod buttons only show when you're a mod." },
+      { kind: "fixed", title: "When your internet drops", desc: "Home and the sidebar keep their streams, and pages that can't load offer Try again." },
+      { kind: "fixed", title: "Quiet streams in MultiView", desc: "Normalize volume works there now." },
+      { kind: "fixed", title: "Esc with a player menu open", desc: "It closes the menu and no longer leaves theater mode." },
+      { kind: "fixed", title: "Reset all settings", desc: "It says exactly what it resets, and keeps your saved looks and custom CSS." },
+      { kind: "fixed", title: "Small visual fixes", desc: "Hype train borders, uneven stream cards, overlapping window buttons and sideways scrolling in MultiView chat." },
+    ],
+  },
+  {
     version: "1.18.0",
     items: [
       { kind: "new", top: true, title: "Streams start faster", desc: "Mosaic now loads Twitch streams by itself, so you no longer need Streamlink or FFmpeg. You can switch back in Settings > Player." },
