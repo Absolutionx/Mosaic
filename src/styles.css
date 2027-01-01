@@ -7674,7 +7674,7 @@ header {
   top: 0;
   right: 0;
   width: 132px;
-  height: 40px;
+  height: 32px; /* the header's buttons start at 38px: the hover color stays clear of them */
   z-index: 1001;
   display: flex;
   align-items: stretch;
@@ -7683,7 +7683,7 @@ header {
 
 .win-btn {
   width: 44px;
-  height: 40px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
