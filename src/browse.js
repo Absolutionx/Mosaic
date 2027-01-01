@@ -803,7 +803,14 @@ export class BrowsePage {
     row.className = "browse-tiles-row";
     const all = row.firstElementChild;
     all.className = "browse-tile browse-tile-all" + (this.activePill === "games" ? " is-active" : "");
-    all.innerHTML = '<span class="browse-tile-art"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></span><span class="browse-tile-text"><span class="browse-tile-name">All categories</span></span>';
+    // its picture: the four most watched covers, as a little mosaic
+    const covers = (this.games.length >= 4 ? this.games : mine).slice(0, 4).map((g) => (g.box_art_url || "").replace("{width}", "72").replace("{height}", "96"));
+    all.innerHTML = '<span class="browse-tile-four"></span><span class="browse-tile-text"><span class="browse-tile-name">All categories</span><span class="browse-tile-sub">Everything live</span></span>';
+    for (const src of covers) {
+      const img = document.createElement("img");
+      img.alt = ""; img.decoding = "async"; img.src = src || blankAvatarDataUri();
+      all.firstElementChild.appendChild(img);
+    }
     for (const g of mine) {
       const tile = document.createElement("button");
       tile.className = "browse-tile" + (this.activePill === `game:${g.id}` ? " is-active" : "");
@@ -1009,7 +1016,7 @@ export class BrowsePage {
     const fill = (streams) => {
       const show = langFiltered(filterHidden(streams)).slice(0, 5);
       for (const s of show) row.appendChild(this.buildStreamCard(s));
-      if (show.length) return;
+      if (show.length) { fitFullRows(row); return; }
       // none to show (or they didn't load): an ordinary card, first in the grid
       const grid = box.nextElementSibling;
       if (!grid) return;

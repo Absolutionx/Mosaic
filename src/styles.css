@@ -7186,6 +7186,11 @@ button:active { transform: translateY(1px); }
 .home-carousel-card.hype-active,
 .home-grid-card.hype-active { overflow: visible; box-shadow: none; } /* the glow replaces the card's own shadow, as before */
 .home-carousel-card.hype-active > .home-carousel-thumb { border-radius: 7px 7px 0 0; }
+/* the picture's own shadow fell over the glow, which looked dimmer around the top half */
+.home-grid-card.hype-active .home-grid-thumb-wrap { box-shadow: none; }
+/* the line stands a little off the card, the same all around: right against a bright picture it looked dim, and the
+   avatar and tags touched it */
+.home-grid-card.hype-active::before, .home-grid-card.hype-active::after { inset: -4px; border-radius: 13px; }
 
 .hype-active::before,
 .hype-active::after {
@@ -12315,7 +12320,11 @@ body.no-mv-add .mv-add { display: none; }
 /* the cover again, large and blurred: each tile takes its game's colors */
 .browse-tile-tint { position: absolute; inset: -30%; z-index: -1; width: 160%; height: 160%; object-fit: cover; filter: blur(22px) saturate(1.25); opacity: .26; transition: opacity .16s ease; }
 .browse-tile-art { flex: none; width: 46px; height: 62px; object-fit: cover; }
-.browse-tile-all .browse-tile-art { display: inline-flex; align-items: center; justify-content: center; color: var(--m-muted, #9aa5b4); background: color-mix(in srgb, var(--m-text) 6%, transparent); }
+.browse-tile-all { background: var(--m-surface-2, #1c222c); gap: 10px; padding: 0 8px; }
+.browse-tile-four { flex: none; display: grid; grid-template: repeat(2, 22px) / repeat(2, 22px); gap: 3px; }
+.browse-tile-four img { display: block; width: 22px; height: 22px; object-fit: cover; border-radius: 5px; }
+.browse-tile-all .browse-tile-name { white-space: nowrap; }
+.browse-tile-sub { font-size: 12px; color: color-mix(in srgb, var(--m-text) 68%, transparent); white-space: nowrap; }
 .browse-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .browse-tile-name { font-size: 13.5px; font-weight: 700; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance; }
 .browse-tile-viewers { display: flex; align-items: center; gap: 6px; font-size: 12px; color: color-mix(in srgb, var(--m-text) 68%, transparent); font-variant-numeric: tabular-nums; }
@@ -12324,7 +12333,6 @@ body.no-mv-add .mv-add { display: none; }
 .browse-tile:hover .browse-tile-tint, .browse-tile.is-active .browse-tile-tint { opacity: .5; }
 .browse-tile:hover::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-text) 28%, transparent); }
 .browse-tile.is-active::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--m-text) 80%, transparent); }
-.browse-tile.is-active .browse-tile-art { color: var(--m-text); }
 .browse-tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--m-bg), 0 0 0 4px color-mix(in srgb, var(--m-text) 75%, transparent); }
 @media (prefers-reduced-motion: reduce) { .browse-tile { transition: none; } .browse-tile:hover { transform: none; } }
 
@@ -12345,11 +12353,8 @@ body.no-mv-add .mv-add { display: none; }
   background: var(--m-surface, #161b22); border: 1px solid var(--m-border-soft, #212832); border-radius: 14px;
 }
 .browse-featured-game .browse-game-name { font-size: 17px; font-weight: 750; }
-/* one row of cards, as many as fit: the ones that would wrap get no height */
-.browse-featured-streams {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); grid-template-rows: auto; grid-auto-rows: 0;
-  column-gap: 14px; overflow: hidden; align-content: start; min-height: 232px;
-}
+/* one row of cards, as many as fit (fitFullRows). nothing is cut off here: a hype train's glow goes past the card */
+.browse-featured-streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); column-gap: 16px; align-content: start; min-height: 232px; }
 /* the card is a button, which centers what's in it: one with a shorter title sat lower than its neighbours */
 .home-grid-card { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
 body.mobile .mv-add { display: none; } /* no MultiView on phones */
