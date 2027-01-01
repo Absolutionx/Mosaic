@@ -77,6 +77,7 @@ import { formatViewerCount } from "./format.js";
 import { checkStreamDeps } from "./deps-banner.js";
 import { checkForUpdate } from "./update-banner.js";
 import { MultiView } from "./multiview.js";
+import { setMvAdd, setMvChannels } from "./mv-add.js";
 import { initLurkMode, lurkNow, lurkActive, isAway } from "./lurk-mode.js";
 import { configureLurkRecap, hideLurkRecap } from "./lurk-recap.js";
 import { updateDropsBanner, hideDropsBanner, resetDropsDismissal, configureDropsBanner } from "./drops-banner.js";
@@ -741,6 +742,9 @@ const multiviewHooks = {
     // connected (drawing the grid's focused chat a second time) for as long as the grid was open
     try { stopPlayback({ returnToPage: true }); } catch {}
   },
+  onChannels: setMvChannels,
+  // you went on to browse: closing the bar later shouldn't start what played before MultiView
+  onMinimize: () => { _multiviewResume = null; },
   onClose: () => {
     // restart whatever was playing before, if anything
     const r = _multiviewResume;
@@ -760,6 +764,8 @@ function closeMultiviewForTray() {
   if (multiview.isOpen) multiview.close();
 }
 document.getElementById("multiview-tab")?.addEventListener("click", () => {
+  if (multiview.isMini) { multiview.restore(); return; }
+  if (multiview.isWindowed) { multiview.setWindowed(false); return; } // its own tab, with the header showing
   if (multiview.isOpen) { multiview.close(); return; }
   const seed = [];
   // only a live Twitch stream can be a tile (not a VOD, not Kick)
@@ -785,10 +791,35 @@ function openMultiViewWith(channels, { layout = "grid", audio = null } = {}) {
   if (audio) multiview.focus(String(audio).toLowerCase());
 }
 
-// navigating to Home/Browse closes the grid, so those tabs work even with the overlay up (it previously trapped the user, escapable only via the close button)
-homeTab.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
-browseTab.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
-document.getElementById("videos-tab")?.addEventListener("click", () => { if (multiview.isOpen) multiview.close(); });
+// going to another page with the grid up: its streams carry on in the bar at the bottom (Settings > Home & MultiView >
+// Keep playing while you browse), or close
+function leaveMultiview() {
+  if (!multiview.isOpen || multiview.isMini) return;
+  if (getSetting("multiviewKeep")) multiview.minimize(); else multiview.close();
+}
+for (const tab of [homeTab, browseTab, document.getElementById("videos-tab")]) tab?.addEventListener("click", leaveMultiview);
+// turned off while the bar is up: back to the grid rather than losing the streams
+onSettingChange((id) => { if (id === "multiviewKeep" && !getSetting(id) && multiview.isMini) multiview.restore(); });
+
+// the + on a stream card (mv-add.js): into MultiView, or out of it. none open yet: it starts as the bar
+setMvAdd((channel) => {
+  if (multiview.tiles.has(channel)) { multiview.removeChannel(channel); return; }
+  if (multiview.isOpen) {
+    if (multiview.tiles.size >= 9) showAppToast("MultiView is full (9 streams)");
+    else multiview.addChannel(channel);
+    return;
+  }
+  openMultiViewWith([channel], { layout: getSetting("multiviewLayout") === "grid" ? "grid" : "spotlight" });
+  multiview.minimize();
+});
+
+// one stream opened from a page while the bar is up, or from the sidebar beside MultiView: it makes way, or you'd hear both. one click brings it back
+function closeMultiviewBar() {
+  if (!multiview.isMini && !multiview.isWindowed) return;
+  const channels = [...multiview.tiles.keys()], audio = multiview.focusedChannel, layout = multiview._spotlight ? "spotlight" : "grid";
+  multiview.close();
+  showAppToast("MultiView closed", { ms: 8000, action: { label: "Reopen", run: () => openMultiViewWith(channels, { layout, audio }) } });
+}
 
 // auto-PiP on tab-out (opt-in via the settings toggle): when the window loses focus and something
 // plays, pop into PiP; re-focusing closes it. uses Tauri's focus event (fires only for real OS focus
@@ -2246,6 +2277,7 @@ function watchForGoingLive(channel, firstCheckMs = OFFLINE_LIVE_CHECK_MS, announ
 // instead of reconnecting, which would clear it
 async function watchChannel(channel, stream, { keepChat = false } = {}) {
   if (!channel) return;
+  closeMultiviewBar();
   watchSeq++;
   hideRaidBanner(); // a raid banner belongs to the stream you were on
   hideLurkRecap(); // so does "while you lurked"
@@ -2521,6 +2553,7 @@ function handleRaid(payload) {
 // play a Twitch VOD via HLS.js pointed at the Twitch CDN M3U8 (from streamlink --stream-url). replaces the old relay approach, instant seeking, correct buffering, no timestamp overflow
 async function watchVod(videoId, vodTotalSeconds = 0, broadcastLogin = "", startPositionSecs) {
   if (!videoId) return;
+  closeMultiviewBar();
   const seq = ++watchSeq;
   hideRaidBanner(); // a raid banner belongs to the stream you were on
   hideLurkRecap(); // so does "while you lurked"
@@ -2643,6 +2676,7 @@ async function watchKickVod(videoId, vodTotalSeconds = 0, startPositionSecs) {
   hideRaidBanner();
   hideLurkRecap();
   if (!videoId) return;
+  closeMultiviewBar();
   const seq = ++watchSeq;
 
   // same resume rules as watchVod: only a plain card click consults saved progress; an explicit number (even 0) always wins
@@ -2732,6 +2766,7 @@ async function watchKickChannel(channel) {
   hideRaidBanner();
   channel = (channel || "").trim().toLowerCase();
   if (!channel) return;
+  closeMultiviewBar();
   watchSeq++;
   session.intendedChannel = channel;
   if (session.kickFailover) invoke("stop_kick_chat").catch(() => {});

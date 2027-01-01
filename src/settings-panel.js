@@ -215,6 +215,7 @@ const SECTIONS = [
       options: [{ value: "spotlight", label: "Focus" }, { value: "grid", label: "Grid" }] },
     { kind: "segmented", id: "multiviewQuality", title: "Quality", desc: "Auto plays each stream at the quality that fits its size. That's much easier on your graphics card and connection. You can still pick one per stream.",
       options: [{ value: "auto", label: "Auto" }, { value: "best", label: "Source" }] },
+    { kind: "toggle", id: "multiviewKeep", title: "Keep playing while you browse", desc: "MultiView's Browse button shrinks your streams into a bar at the bottom, and stream cards get a + that adds to it. They play at low quality while they're small." },
     { kind: "segmented", id: "multiviewSound", title: "Sound when opening", desc: "Which stream you hear when MultiView opens.",
       options: [{ value: "first", label: "First stream" }, { value: "muted", label: "All muted" }] },
   ]},

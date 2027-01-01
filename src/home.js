@@ -12,6 +12,7 @@ import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { followedGames, recommendedGames, recommendedStreams } from "./personal.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
+import { attachMvAdd, mvMenuItems } from "./mv-add.js";
 import { attachLivePreview, attachVodPreview, livePreviewActive, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
 import { session, onSessionViewChange } from "./session.js";
@@ -916,7 +917,7 @@ export class HomeFeed {
     card.addEventListener("click", () => this.onChannelSelect(s.user_login, s));
     card.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login);
+      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login, mvMenuItems(s.user_login));
     });
 
     const thumb = document.createElement("img");
@@ -926,6 +927,7 @@ export class HomeFeed {
     thumb.alt = "";
     card.appendChild(thumb);
     attachLivePreview(card, { host: card, login: s.user_login, after: thumb }); // live video on hover
+    attachMvAdd(card, s.user_login);
 
     // hype trains are shown as a glow on the card (see hype-badges.js), no badge
 
@@ -1043,7 +1045,7 @@ export class HomeFeed {
     card.addEventListener("click", () => this.onChannelSelect(s.user_login, s));
     card.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login);
+      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login, mvMenuItems(s.user_login));
     });
 
     const thumbWrap = document.createElement("div");
@@ -1056,6 +1058,7 @@ export class HomeFeed {
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover
+    attachMvAdd(thumbWrap, s.user_login);
 
     // hype trains are shown as a glow on the card (see hype-badges.js), no badge
 

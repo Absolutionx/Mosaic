@@ -10,6 +10,7 @@ import { getSetting, onSettingChange } from "./settings.js";
 import { FollowingTab } from "./browse-following.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
 import { filterHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
+import { attachMvAdd, mvMenuItems } from "./mv-add.js";
 import { attachLivePreview } from "./live-preview.js";
 import { browseLanguages, inBrowseLanguages, languageFilterButton } from "./language-filter.js";
 
@@ -981,7 +982,7 @@ export class BrowsePage {
     card.addEventListener("click", () => this.onChannelSelect(s.user_login, s));
     card.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login);
+      showHideChannelMenu(e.clientX, e.clientY, s.user_login, s.user_name || s.user_login, mvMenuItems(s.user_login));
     });
 
     const thumbWrap = document.createElement("div");
@@ -994,6 +995,7 @@ export class BrowsePage {
     thumb.alt = "";
     thumbWrap.appendChild(thumb);
     attachLivePreview(card, { host: thumbWrap, login: s.user_login, after: thumb }); // live video on hover
+    attachMvAdd(thumbWrap, s.user_login);
 
     // hype trains are shown as a glow on the card (see hype-badges.js), no badge
 
