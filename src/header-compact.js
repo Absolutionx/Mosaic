@@ -20,6 +20,7 @@ const ICONS = {
   crown: '<path d="M3 18h18"/><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 10H5Z"/>',
   swap: '<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
   out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
   in: '<path d="M14 4h5v16h-5M10 8l4 4-4 4M14 12H4"/>',
 };
 
@@ -139,6 +140,7 @@ function initProfileMenu({ account, openSettings, openChannel }) {
       menu.append(el("div", "profile-menu-name", me.name));
       add("person", "Your channel", () => openChannel(me));
     }
+    if (me.link) add("link", "Link account", me.link, { dot: true });
     add("gear", "Settings", openSettings, { hint: "Ctrl ," });
     if (getSetting("lunaButton")) add("crown", "Luna benefits", () => openLunaPanel(), { dot: lunaDot?.style.display !== "none" });
     add("swap", isKick() ? "Switch to Twitch" : "Switch to Kick", () => togglePlatform());

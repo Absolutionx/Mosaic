@@ -7,6 +7,9 @@ import { getSetting, setSetting, notificationAllowed, notificationOptions } from
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
+import { accountLinked } from "./pin-auth.js";
+import { isAndroid } from "./mobile.js";
+import { followedGames, forgetPersonal, recommendedGames, recommendedStreams } from "./personal.js";
 import { getKickFollows, onKickFollowsChange } from "./kick-follows.js";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { streamHasDropsEnabled } from "./drops.js";
@@ -33,8 +36,9 @@ function previewUptime(startedAt) {
 }
 
 export class ChannelsSidebar {
-  constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect, onOpenVideos }) {
+  constructor({ followedListEl, showMoreBtn, loginPromptEl, topLiveListEl, onChannelSelect, onOpenVideos, onOpenCategory, onLinkAccount }) {
     this.onOpenVideos = onOpenVideos || null;
+    this.onOpenCategory = onOpenCategory || (() => {});
     // an offline channel's newest past broadcast for its hover card: login -> { at, vod (null = none) }
     this._latestVod = new Map();
     this.followedListEl = followedListEl;
@@ -69,6 +73,19 @@ export class ChannelsSidebar {
       this.renderFollowed();
     });
 
+    document.getElementById("link-card-btn")?.addEventListener("click", () => onLinkAccount?.());
+    document.getElementById("link-card-close")?.addEventListener("click", () => {
+      try { localStorage.setItem("linkCardClosed", "1"); } catch { /* back next time */ }
+      this._linkCardClosed = true;
+      this.updateLinkCard();
+    });
+
+    this.topLiveMoreBtn = document.getElementById("top-live-more-btn");
+    this.topLiveMoreBtn?.addEventListener("click", () => {
+      this._allTopLive = !this._allTopLive;
+      if (this._lastTopLiveRows) this.renderTopLive(this._lastTopLiveRows);
+    });
+
     this._initCollapse();
 
     // when a channel is hidden/unhidden, re-render both sidebar lists so it disappears/reappears live
@@ -85,6 +102,7 @@ export class ChannelsSidebar {
 
   onLogin() {
     this.loggedIn = true;
+    this.updateLinkCard();
     this.loginPromptEl.style.display = "none";
     this.refresh();
     if (!this.refreshTimer) {
@@ -95,13 +113,16 @@ export class ChannelsSidebar {
   // signing out of Twitch: the followed list was that account's
   onLogout() {
     this.loggedIn = false;
+    this.updateLinkCard();
     if (isKick()) return; // Kick's Following list is local and needs no login
     this.followed = [];
+    forgetPersonal();
     this.renderFollowed();
     this.loginPromptEl.style.display = "";
     // Live Channels comes from Twitch's public listing logged out (anon_feed.rs): reload it now, so what the
     // signed-in session last fetched doesn't stay up
     this.refreshTopLive();
+    this.refreshCategories(true);
   }
 
   // call unconditionally at startup. also restores the notification opt-in set (a local file, independent of login).
@@ -129,6 +150,7 @@ export class ChannelsSidebar {
     await loginSettled;
     if (!this.loggedIn) {
       this.loginPromptEl.style.display = ""; // as before (Kick mode styles it away itself, if at all)
+      this.refreshCategories();
       await this.refreshTopLive(); // signed in: onLogin's refresh() already loaded it
     }
     // Live Channels refreshes every minute logged out too (it used to start only on login, so a logged-out
@@ -153,13 +175,14 @@ export class ChannelsSidebar {
           this._stale = false;
           this.refreshFollowed();
           this.refreshTopLive();
+          this.refreshCategories();
         });
       }
       this._stale = true;
       if (getSetting("hypeTrainNotify") || getSetting("preloadFavorites")) jobs.push(this.refreshFollowed());
     } else {
       this._stale = false;
-      jobs.push(this.refreshFollowed(), this.refreshTopLive());
+      jobs.push(this.refreshFollowed(), this.refreshTopLive(), this.refreshCategories());
     }
     await Promise.all(jobs);
   }
@@ -438,23 +461,114 @@ export class ChannelsSidebar {
   }
 
   async refreshTopLive() {
+    if (isAndroid) return; // the phone has no sidebar: only its followed list is used (mobile.js)
     // "None" (-1): the section goes and nothing is fetched, for people who only want who they follow (issue #5)
     const none = Number(getSetting("liveChannelsCount")) === -1;
     document.getElementById("top-live-section-title")?.toggleAttribute("hidden", none);
     if (none) {
       this._hidePreview();
+      this._lastTopLiveRows = null;
       this.topLiveListEl.innerHTML = "";
+      if (this.topLiveMoreBtn) this.topLiveMoreBtn.style.display = "none";
       return;
     }
-    let rows = [];
+    const turn = this._topLiveTurn = (this._topLiveTurn || 0) + 1;
+    const source = isKick() ? "top" : getSetting("liveChannelsSource");
+    let rows = null;
     try {
-      rows = JSON.parse(await feedInvoke("get_top_live_streams"));
+      if (source === "recommended" || source === "categories") rows = await this._personalLive(source);
     } catch (err) {
-      console.error("Failed to load top live channels:", err);
-      this.topLiveListEl.innerHTML = "";
-      return;
+      console.warn("[sidebar] couldn't load what Live Channels should show, listing top channels:", err);
+    }
+    if (turn !== this._topLiveTurn) return; // the setting or the platform changed meanwhile
+    if (!rows?.length) {
+      try {
+        rows = JSON.parse(await feedInvoke("get_top_live_streams"));
+      } catch (err) {
+        console.error("Failed to load top live channels:", err);
+        this.topLiveListEl.innerHTML = "";
+        return;
+      }
+      if (turn !== this._topLiveTurn) return;
     }
     await this.renderTopLive(rows);
+  }
+
+  // Settings > Sidebar > Live Channels shows: Twitch's recommendations, or who's live in the categories you follow
+  // (without the channels you follow, which are right above). null: no linked account, so top channels
+  async _personalLive(source) {
+    if (source === "recommended") return recommendedStreams();
+    const games = await followedGames();
+    if (!games) return null;
+    const live = games.filter((g) => g.viewer_count > 0);
+    if (!live.length) return null;
+    const rows = JSON.parse(await invoke("get_streams_for_game_ids", { gameIds: live.map((g) => g.id) }));
+    if (!this.followed.length && this.loggedIn) await this._followLiveFetch?.catch(() => {}); // starting up: both load at once
+    const mine = new Set(this.followed.map((ch) => ch.login));
+    return rows.filter((s) => !mine.has(s.user_login));
+  }
+
+  // the categories under Live Channels (Settings > Sidebar > Categories): Twitch's recommendations or the ones you
+  // follow. asked for every 5 minutes: which ones they are hardly changes. force: the setting or the account changed
+  async refreshCategories(force = false) {
+    if (isAndroid) return;
+    const box = document.getElementById("sidebar-games");
+    if (!box) return;
+    const source = isKick() ? "off" : getSetting("sidebarCategories");
+    if (source === "off") { this._games = null; box.hidden = true; return; }
+    if (!force && this._games?.source === source && Date.now() - this._games.at < 5 * 60_000) { box.hidden = !this._games.rows.length; return; }
+    const turn = this._gamesTurn = (this._gamesTurn || 0) + 1;
+    let rows;
+    try {
+      rows = (await (source === "followed" ? followedGames() : recommendedGames())) || []; // null: no linked account
+    } catch (err) {
+      console.warn("[sidebar] couldn't load the categories:", err);
+      if (turn === this._gamesTurn && this._games?.source !== source) box.hidden = true; // not the other setting's list
+      return; // what was there stays, and the next refresh tries again
+    }
+    if (turn !== this._gamesTurn || isKick() || getSetting("sidebarCategories") !== source) return;
+    this._games = { source, at: rows.length ? Date.now() : 0, rows: rows.filter((g) => g.viewer_count > 0) };
+    this.renderCategories();
+  }
+
+  renderCategories() {
+    const box = document.getElementById("sidebar-games");
+    const { source, rows } = this._games;
+    box.hidden = !rows.length;
+    box.querySelector(".sidebar-section-title").textContent = source === "followed" ? "Followed Categories" : "Recommended Categories";
+    const more = box.querySelector(".sidebar-show-more");
+    more.style.display = rows.length > 5 ? "" : "none";
+    more.textContent = this._allGames ? "Show Less" : "Show More";
+    more.onclick = () => { this._allGames = !this._allGames; this.renderCategories(); };
+    box.querySelector(".sidebar-games-list").replaceChildren(...rows.slice(0, this._allGames ? Infinity : 5).map((g) => {
+      const btn = document.createElement("button");
+      btn.className = "sidebar-channel sidebar-game";
+      btn.title = g.name;
+      btn.addEventListener("click", () => this.onOpenCategory(g));
+      const wrap = document.createElement("div");
+      wrap.className = "sidebar-channel-avatar-wrap";
+      const art = document.createElement("img");
+      art.className = "sidebar-channel-avatar";
+      art.loading = "lazy"; art.decoding = "async"; art.alt = "";
+      art.src = (g.box_art_url || "").replace("{width}", "60").replace("{height}", "80") || blankAvatarDataUri();
+      wrap.appendChild(art);
+      const info = document.createElement("div");
+      info.className = "sidebar-channel-info";
+      const name = document.createElement("div");
+      name.className = "sidebar-channel-name";
+      name.textContent = g.name;
+      info.appendChild(name);
+      const status = document.createElement("div");
+      status.className = "sidebar-channel-status live";
+      const row = document.createElement("div");
+      row.className = "sidebar-channel-viewer-row";
+      const dot = document.createElement("span");
+      dot.className = "sidebar-live-dot";
+      row.append(dot, formatViewerCount(g.viewer_count));
+      status.appendChild(row);
+      btn.append(wrap, info, status);
+      return btn;
+    }));
   }
 
   renderFollowed() {
@@ -704,11 +818,14 @@ export class ChannelsSidebar {
 
     this._hidePreview();
     this.topLiveListEl.innerHTML = "";
-    let shown = 0;
-    for (const s of rows) {
-      if (shown >= (Number(getSetting("liveChannelsCount")) || Infinity)) break; // Settings > Sidebar (0 = all); counted after hidden-filtering
-      if (isHidden(s.user_login)) continue; // user hid this channel
-      shown++;
+    const visible = rows.filter((s) => !isHidden(s.user_login)); // without the channels the user hid
+    const count = Number(getSetting("liveChannelsCount")) || Infinity; // Settings > Sidebar (0 = all)
+    const most = Math.min(visible.length, Math.max(count, 20)); // Show More goes up to 20: Browse has the rest
+    if (this.topLiveMoreBtn) {
+      this.topLiveMoreBtn.style.display = most > count ? "" : "none";
+      this.topLiveMoreBtn.textContent = this._allTopLive ? "Show Less" : "Show More";
+    }
+    for (const s of visible.slice(0, this._allTopLive ? most : count)) {
       const ch = {
         id: s.user_id,
         login: s.user_login,
@@ -730,6 +847,15 @@ export class ChannelsSidebar {
   // remembered between launches. not on the phone, whose sidebar is a different layout
   isCollapsed() {
     return document.getElementById("app")?.classList.contains("sidebar-collapsed") || false;
+  }
+
+  // "See channels picked for you": while you're signed in without a linked account, until it's closed
+  updateLinkCard() {
+    const card = document.getElementById("link-card");
+    if (!card) return;
+    let closed = this._linkCardClosed;
+    try { closed ||= localStorage.getItem("linkCardClosed") === "1"; } catch { /* storage off */ }
+    card.hidden = isKick() || !this.loggedIn || accountLinked() !== false || !!closed;
   }
 
   _initCollapse() {

@@ -155,8 +155,8 @@ export class FollowingTab {
 
   _categories() {
     if (this.gamesState === "unlinked") {
-      return this._note("To show the categories you follow, Mosaic needs your Twitch account linked, the same link drops and channel points use.",
-        { label: "Link Twitch", run: () => openPinAuthModal(() => this.loadGames(true)) });
+      return this._note("Link your Twitch account to see the categories you follow.",
+        { label: "Link account", run: () => openPinAuthModal(() => this.loadGames(true)) });
     }
     if (this.gamesState === "error" && !this.games) {
       return this._note("Couldn't load the categories you follow.", { label: "Try again", run: () => this.loadGames(true) });

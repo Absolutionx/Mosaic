@@ -116,8 +116,11 @@ export const DEFAULTS = {
   quietHours: false,
   quietStart: 23,            // hour (0-23)
   quietEnd: 8,
+  phoneRecommended: true,    // Android: Twitch's picks for you on the Following page (mobile.js)
   // sidebar
-  liveChannelsCount: 10,     // 0 = all, -1 = none (the section is hidden)
+  liveChannelsCount: 5,      // before Show More. 0 = all, -1 = none (the section is hidden)
+  liveChannelsSource: "recommended", // "recommended" (Twitch's, for you; "top" without a linked account) | "top" | "categories" (live in the ones you follow)
+  sidebarCategories: "recommended", // the section under Live Channels: "off" | "recommended" (Twitch's, for you) | "followed"
   showOfflineFollowed: true,
   followedSort: "viewers",   // "viewers" | "name"
   favoritesOrder: "live",    // "live" (live first, most viewers first) | "custom" (the order you dragged them into)
@@ -132,6 +135,7 @@ export const DEFAULTS = {
   homeContinueRow: true,     // "Continue where you left off"
   homeFollowedOnly: false,   // Home shows only channels you follow (no carousel, recommended or category rows)
   homeRecommendedRow: true,  // "Live channels we think you'll like"
+  homeCategoryRows: true,    // who's live in your categories
   livePreviews: true,        // hovering a live stream or VOD card plays it, muted (live-preview.js)
   multiviewLayout: "spotlight", // "spotlight" (focus layout once there are 3+ streams, as before) | "grid"
   multiviewQuality: "auto",  // new tiles: "auto" (the quality that fits the tile) | "best" (Source)

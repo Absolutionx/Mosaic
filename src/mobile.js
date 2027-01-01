@@ -21,6 +21,9 @@ import { escapeCount, onEscapeChange, closeTopEscape, pushEscape } from "./escap
 import { getSetting, setSetting } from "./settings.js";
 import { initPhoneUpdate } from "./phone-update.js";
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
+import { accountLinked, onLinkChange } from "./pin-auth.js";
+import { recommendedStreams } from "./personal.js";
+import { isHidden } from "./hidden-channels.js";
 
 export const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
@@ -527,6 +530,63 @@ function offlineRow(c) {
   return row;
 }
 
+// ---- Following's "Recommended": Twitch's picks for you (personal.js), or the offer to link the account they need ----
+const PICKS_SHOWN = 5;
+let picks = []; // as liveRow draws them
+let picksOpen = false;
+let picksAsked = 0;
+async function loadPicks() {
+  if (!getSetting("phoneRecommended") || Date.now() - picksAsked < 5000) return; // this page redraws in bursts
+  picksAsked = Date.now();
+  let rows;
+  try { rows = (await recommendedStreams()) || []; } catch (err) { console.warn("[following] couldn't load the recommendations:", err); return; }
+  const next = rows.map((s) => ({
+    id: s.user_id, login: s.user_login, name: s.user_name, avatar: s.profile_image_url, live: true, viewers: s.viewer_count,
+    game: s.game_name, title: s.title, thumbnail: s.thumbnail_url, startedAt: s.started_at,
+  }));
+  if (JSON.stringify(next) === JSON.stringify(picks)) return;
+  picks = next;
+  renderFollowing();
+}
+
+function linkCard() {
+  const box = el("div", "link-card m-link-card");
+  const x = el("button", "link-card-close", "\u2715");
+  x.type = "button";
+  x.setAttribute("aria-label", "Don't show this again");
+  x.addEventListener("click", () => {
+    try { localStorage.setItem("linkCardClosed", "1"); } catch { /* back next time */ }
+    box.remove();
+  });
+  const go = el("button", "link-card-btn", "Link account");
+  go.type = "button";
+  go.addEventListener("click", () => deps.linkAccount?.());
+  box.append(x, el("div", "link-card-title", "Channels picked for you"),
+    el("div", "link-card-text", "Link your account to get recommendations, drops and channel points."), go);
+  return box;
+}
+const linkCardClosed = () => { try { return localStorage.getItem("linkCardClosed") === "1"; } catch { return false; } };
+onLinkChange((linked) => { if (!linked) picks = []; picksAsked = 0; renderFollowing(); });
+
+function appendPicks() {
+  if (accountLinked() === false) { if (!linkCardClosed()) followingEl.appendChild(linkCard()); return; }
+  if (!getSetting("phoneRecommended")) return;
+  loadPicks();
+  const followed = new Set((deps.getFollowed?.() || []).map((c) => c.login));
+  const list = picks.filter((c) => !followed.has(c.login) && !isHidden(c.login));
+  if (!list.length) return;
+  followingEl.appendChild(el("div", "m-section", "Recommended"));
+  const box = el("div", "m-list");
+  list.slice(0, picksOpen ? undefined : PICKS_SHOWN).forEach((c) => box.appendChild(liveRow(c)));
+  followingEl.appendChild(box);
+  if (list.length > PICKS_SHOWN) {
+    const more = el("button", "m-show-more", picksOpen ? "Show less" : "Show more");
+    more.type = "button";
+    more.addEventListener("click", () => { picksOpen = !picksOpen; renderFollowing(); });
+    followingEl.appendChild(more);
+  }
+}
+
 let offlineOpen = false; // Frosty keeps Offline folded until you open it
 function renderFollowing() {
   if (!followingEl || document.body.dataset.mtab !== "following") return;
@@ -562,6 +622,7 @@ function renderFollowing() {
   if (pinned.length) section("Pinned", pinned);
   if (rest.length) section(pinned.length ? "All" : "Live", rest);
   if (!live.length) followingEl.appendChild(el("div", "m-empty-text m-pad", "None of the channels you follow are live right now."));
+  appendPicks();
   if (offline.length) {
     const head = el("button", "m-section m-section-toggle" + (offlineOpen ? " open" : ""));
     head.type = "button";

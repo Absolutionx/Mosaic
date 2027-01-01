@@ -1,4 +1,4 @@
-// The Twitch connection: a one-time Twitch device-login that drops, channel points, pinned messages,
+// "Link account": a one-time Twitch device-login that drops, channel points, recommendations, pinned messages,
 // predictions and polls use. The main web login's token is rejected by those GQL ops (integrity gating), so
 // this authorizes the app's Android client id on the same account via Twitch's device-code flow. See
 // twitch_device_auth.rs. opts.reconnect (from the "Drops aren't counting" bar) skips straight to a fresh
@@ -6,6 +6,28 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { pushEscape } from "./escape-stack.js";
+
+// (not imported from mobile.js, which needs this file first)
+const isAndroid = /Android/i.test(navigator.userAgent);
+
+// whether an account is linked: true, false, or null while it isn't known yet. what offers to link one (the sidebar's
+// card, the profile menu, the welcome) follows it; body.account-unlinked is for the parts that only need CSS
+let linked = null;
+const linkListeners = new Set();
+export const accountLinked = () => linked;
+export function onLinkChange(fn) { linkListeners.add(fn); return () => linkListeners.delete(fn); }
+export async function checkAccountLinked() {
+  try { setLinked(!!await invoke("twitch_device_connected")); } catch { /* not known: nothing is offered */ }
+  return linked;
+}
+function setLinked(v) {
+  if (linked === v) return;
+  const before = linked;
+  linked = v;
+  document.body.classList.toggle("account-unlinked", v === false);
+  for (const fn of [...linkListeners]) { try { fn(v, before); } catch (err) { console.error("[link account]", err); } }
+}
 
 // Twitch's activation page with the code filled in. The login's code comes back as a link that already carries
 // it (twitch.tv/activate?device-code=...), but the connection's (another Twitch client) comes back as the bare
@@ -21,8 +43,10 @@ export function activateUrl(uri, code) {
 }
 
 let overlay = null;
+let popEscape = null;
 
 function close() {
+  popEscape?.(); popEscape = null;
   if (overlay) {
     overlay.remove();
     overlay = null;
@@ -34,7 +58,7 @@ export async function openPinAuthModal(onConnected, opts = {}) {
   if (overlay) close();
 
   overlay = document.createElement("div");
-  overlay.className = "chat-filter-overlay";
+  overlay.className = "chat-filter-overlay pin-auth-overlay";
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) close();
   });
@@ -44,18 +68,10 @@ export async function openPinAuthModal(onConnected, opts = {}) {
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
 
-  const esc = (e) => {
-    if (e.key === "Escape") {
-      close();
-      document.removeEventListener("keydown", esc);
-    }
-  };
-  document.addEventListener("keydown", esc);
+  popEscape = pushEscape(close); // only this, not what it was opened from
 
-  let connected = false;
-  try {
-    connected = await invoke("twitch_device_connected");
-  } catch {}
+  const connected = await checkAccountLinked();
+  if (!modal.isConnected) return; // closed meanwhile
 
   if (opts.reconnect) {
     renderReconnect(modal, onConnected);
@@ -80,20 +96,21 @@ function header(modal, title) {
 
 function renderConnected(modal, onConnected) {
   modal.replaceChildren();
-  header(modal, "Twitch connection");
+  header(modal, "Linked account");
   const p = document.createElement("div");
   p.className = "chat-filter-intro";
-  p.textContent = "Connected. Drops, channel points, pinned messages, predictions and polls use this connection.";
+  p.textContent = "Your Twitch account is linked. Drops, channel points, recommendations, pinned messages, predictions and polls use it.";
   modal.appendChild(p);
 
   const row = document.createElement("div");
   row.className = "pin-auth-actions";
   const disconnect = document.createElement("button");
   disconnect.className = "pin-auth-btn ghost";
-  disconnect.textContent = "Disconnect";
+  disconnect.textContent = "Unlink";
   disconnect.addEventListener("click", async () => {
     try {
       await invoke("twitch_device_logout");
+      setLinked(false);
     } catch {}
     renderIntro(modal, onConnected);
   });
@@ -103,36 +120,50 @@ function renderConnected(modal, onConnected) {
 
 function renderReconnect(modal, onConnected) {
   modal.replaceChildren();
-  header(modal, "Reconnect Twitch");
+  header(modal, "Link your account again");
   const p = document.createElement("div");
   p.className = "chat-filter-intro";
   p.textContent =
-    "Twitch stopped accepting Mosaic's Twitch connection, so drops and channel points aren't counting. Reconnect with a one-time code at twitch.tv/activate, on the same Twitch account.";
+    "Twitch stopped accepting the link to your account, so drops and channel points aren't counting. Link it again, with the same Twitch account.";
   modal.appendChild(p);
   const row = document.createElement("div");
   row.className = "pin-auth-actions";
   const connect = document.createElement("button");
   connect.className = "pin-auth-btn primary";
-  connect.textContent = "Reconnect";
+  connect.textContent = "Link again";
   connect.addEventListener("click", () => startFlow(modal, onConnected));
   row.appendChild(connect);
   modal.appendChild(row);
 }
 
+const LINK_GETS = [
+  "Drops and channel points",
+  "Channels and categories picked for you",
+  "Pinned messages, predictions and polls",
+  "Your Twitch notifications and followed categories",
+];
+
 function renderIntro(modal, onConnected) {
   modal.replaceChildren();
-  header(modal, "Twitch connection");
+  header(modal, "Link your account");
   const p = document.createElement("div");
   p.className = "chat-filter-intro";
-  p.textContent =
-    "Drops, channel points, pinned messages, predictions and polls need a one-time extra authorization on your same Twitch account, because Twitch doesn't accept a normal login for them. You'll get a code to enter at twitch.tv/activate.";
+  p.textContent = "Twitch keeps some features separate from the normal login, so they need your OK once more, with the same account. You approve it on twitch.tv, with a code that's filled in for you.";
   modal.appendChild(p);
+  const list = document.createElement("ul");
+  list.className = "pin-auth-list";
+  for (const text of LINK_GETS) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.appendChild(li);
+  }
+  modal.appendChild(list);
 
   const row = document.createElement("div");
   row.className = "pin-auth-actions";
   const connect = document.createElement("button");
   connect.className = "pin-auth-btn primary";
-  connect.textContent = "Connect";
+  connect.textContent = "Link account";
   connect.addEventListener("click", () => startFlow(modal, onConnected));
   row.appendChild(connect);
   modal.appendChild(row);
@@ -140,7 +171,7 @@ function renderIntro(modal, onConnected) {
 
 async function startFlow(modal, onConnected) {
   modal.replaceChildren();
-  header(modal, "Twitch connection");
+  header(modal, "Link your account");
   const status = document.createElement("div");
   status.className = "chat-filter-intro";
   status.textContent = "Starting\u2026";
@@ -156,17 +187,17 @@ async function startFlow(modal, onConnected) {
 
   // show the code + activation link
   modal.replaceChildren();
-  header(modal, "Twitch connection");
+  header(modal, "Link your account");
   const steps = document.createElement("div");
   steps.className = "pin-auth-steps";
   steps.innerHTML = `
-    <div class="chat-filter-intro">1. Open the activation page and sign in if asked.</div>
+    <div class="chat-filter-intro">Open Twitch in your browser and approve this code. It's filled in for you, so just check that it matches${isAndroid ? ", then come back here" : ""}:</div>
     <div class="pin-auth-code" id="pin-auth-code"></div>
-    <div class="chat-filter-intro">2. Check that Twitch shows the code above (enter it if it doesn't), authorize, then come back here.</div>
+    <div class="pin-auth-note">Twitch will call it <b>Twitch for TV</b>, not Mosaic. That's expected: Twitch only shares these features with its own apps, so Mosaic links through that one.</div>
     <div class="pin-auth-actions">
-      <button class="pin-auth-btn primary" id="pin-auth-open">Open twitch.tv/activate</button>
+      <button class="pin-auth-btn primary" id="pin-auth-open">Open Twitch</button>
     </div>
-    <div class="pin-auth-waiting" id="pin-auth-waiting"><span class="track-id-spinner"></span>Waiting for authorization\u2026</div>`;
+    <div class="pin-auth-waiting" id="pin-auth-waiting"><span class="track-id-spinner"></span>Waiting for you to approve it\u2026</div>`;
   modal.appendChild(steps);
   steps.querySelector("#pin-auth-code").textContent = info.user_code;
   steps.querySelector("#pin-auth-open").addEventListener("click", () => {
@@ -181,6 +212,7 @@ async function startFlow(modal, onConnected) {
       expiresIn: info.expires_in,
     });
     if (ok) {
+      setLinked(true);
       if (typeof onConnected === "function") onConnected();
       renderSuccess(modal);
     }
@@ -199,10 +231,10 @@ async function startFlow(modal, onConnected) {
 function renderSuccess(modal) {
   if (!overlay) return;
   modal.replaceChildren();
-  header(modal, "Twitch connection");
+  header(modal, "Link your account");
   const p = document.createElement("div");
   p.className = "chat-filter-intro";
-  p.textContent = "Connected! Drops and channel points count again, and pinned messages show at the top of chat.";
+  p.textContent = "Your account is linked. Drops and channel points count while you watch, and the sidebar shows channels picked for you.";
   modal.appendChild(p);
   const row = document.createElement("div");
   row.className = "pin-auth-actions";

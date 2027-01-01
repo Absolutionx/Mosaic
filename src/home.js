@@ -3,16 +3,18 @@ import { sizeThumb } from "./thumb-size.js";
 import { getSetting } from "./settings.js";
 import { fitFullRows, MAX_FIT } from "./grid-rows.js";
 // home feed (in #video-column when nothing plays): carousel, recommended grid, category
-// rows, all via Rust-proxied Helix. Helix has no recommendation/genre endpoint, so this
-// fakes it with top-viewed streams and a hand-picked RPG list
+// rows. with the account linked they're Twitch's picks for you and your categories (personal.js);
+// Helix has nothing like that, so without it they're the top-viewed streams and a hand-picked RPG list
 
 import { invoke } from "@tauri-apps/api/core";
 import { feedInvoke, isKick } from "./platform.js";
 import { streamHasDropsEnabled, tagsWithoutDrops } from "./drops.js";
+import { followedGames, recommendedGames, recommendedStreams } from "./personal.js";
 import { filterHidden, isHidden, onHiddenChange, showHideChannelMenu } from "./hidden-channels.js";
 import { relativeDate } from "./format.js";
 import { attachLivePreview, attachVodPreview, livePreviewActive, vodPreviewStart } from "./live-preview.js";
 import { isAway } from "./lurk-mode.js";
+import { isAndroid } from "./mobile.js";
 import { session, onSessionViewChange } from "./session.js";
 
 const REFRESH_INTERVAL_MS = 60_000;
@@ -29,6 +31,7 @@ const CAROUSEL_SIZE = 15;
 const GRID_COLLAPSED_COUNT = 8;
 // "Continue where you left off": two rows of five before "Show more" (fixed 5-column grid, see CSS)
 const KICK_CATEGORY_ROW_COUNT = 6;
+const MY_CATEGORY_ROWS = 3;
 const RPG_GAME_NAMES = [
   "Path of Exile 2",
   "Elden Ring",
@@ -43,9 +46,10 @@ const RPG_GAME_NAMES = [
 const followedOnly = () => !!getSetting("homeFollowedOnly") && !isKick();
 
 export class HomeFeed {
-  constructor({ containerEl, onChannelSelect, onVodResume, getLiveFavorites, getLiveFollowed, getLiveLogins, onOpenMultiView }) {
+  constructor({ containerEl, onOpenCategory, onChannelSelect, onVodResume, getLiveFavorites, getLiveFollowed, getLiveLogins, onOpenMultiView }) {
     this.containerEl = containerEl;
     this.onChannelSelect = onChannelSelect || (() => {});
+    this.onOpenCategory = onOpenCategory || (() => {});
     this.onVodResume = onVodResume || (() => {});
     // MultiView launcher (top of Home, replaces the carousel when favorites are live), see buildMultiViewLauncher
     this.getLiveFavorites = getLiveFavorites || (() => []);
@@ -122,6 +126,7 @@ export class HomeFeed {
   // refetch now if the feed is showing, else mark stale for the next show()
   reloadForPlatformChange() {
     this.topLive = [];
+    this.picks = [];
     this.extraRows = [];
     if (this.containerEl.style.display !== "none" && this.loaded) {
       this.refresh();
@@ -135,6 +140,7 @@ export class HomeFeed {
   waitingForLogin() { return !!this._loginGate; }
 
   async refresh() {
+    if (isAndroid) return; // the phone has no Home page (mobile.js): nothing to fetch for it
     if (this._loginGate) {
       const gate = this._loginGate;
       await gate;
@@ -143,25 +149,31 @@ export class HomeFeed {
     // only the newest refresh draws: one still running when you switch Twitch / Kick could otherwise land
     // after the new platform's and put the old platform's streams back
     const seq = (this._refreshSeq = (this._refreshSeq || 0) + 1);
-    // rows below the grid are platform-shaped: Twitch keeps its hand-picked RPGs row (exact
-    // Helix names), Kick builds rows from whatever's biggest now (a Twitch game list resolved
-    // to nothing on Kick)
+    // rows below the grid: on Twitch your categories, or the hand-picked RPGs row (exact Helix names) without a
+    // linked account. Kick builds rows from whatever's biggest now
     // Settings > Home > Only channels you follow: none of the recommended streams are shown, so none are fetched
-    const [topLive, extraRows] = followedOnly() ? [[], []] : await Promise.all([
+    const wantRows = getSetting("homeCategoryRows");
+    const [topLive, extraRows, picks] = followedOnly() ? [[], [], []] : await Promise.all([
       this.fetchTopLive(),
-      isKick()
+      !wantRows ? [] : isKick()
         ? this.fetchKickCategoryRows()
-        : this.fetchRpgs().then((rpgs) =>
+        : this.fetchMyCategoryRows().then((mine) => mine || this.fetchRpgs().then((rpgs) =>
             rpgs.length > 0 ? [{ key: "rpgs", title: "RPGs", streams: rpgs }] : []
-          ),
+          )),
+      isKick() || !getSetting("homeRecommendedRow") ? [] : recommendedStreams().catch((err) => {
+        console.warn("[home] couldn't load Twitch's recommendations, showing popular streams:", err);
+        return [];
+      }),
     ]);
     if (seq !== this._refreshSeq) return;
     await this.hydrateAvatars([
       ...topLive,
+      ...(picks || []),
       ...extraRows.flatMap((r) => r.streams),
     ]);
     if (seq !== this._refreshSeq) return;
     this.topLive = topLive;
+    this.picks = picks || [];
     this.extraRows = extraRows;
     await this._loadContinue();
     this.render();
@@ -369,6 +381,34 @@ export class HomeFeed {
     return rows.filter((r) => r.streams.length > 0);
   }
 
+  // who's live in your categories: the ones you follow (busiest first), then ones Twitch recommends. null without a
+  // linked account
+  async fetchMyCategoryRows() {
+    let games;
+    try {
+      const [mine, more] = await Promise.all([followedGames(), recommendedGames().catch(() => [])]);
+      if (!mine) return null;
+      const seen = new Set();
+      games = [...mine, ...(more || [])]
+        .filter((g) => g.viewer_count > 0 && !seen.has(g.id) && seen.add(g.id))
+        .slice(0, MY_CATEGORY_ROWS);
+    } catch (err) {
+      console.warn("[home] couldn't load your categories:", err);
+      return null;
+    }
+    const rows = await Promise.all(games.map(async (game) => {
+      try {
+        const streams = JSON.parse(await invoke("get_streams_for_game_id", { gameId: game.id, first: 30 }));
+        return { key: `cat-${game.id}`, title: game.name, streams, game };
+      } catch (err) {
+        console.error(`Failed to load the "${game.name}" row:`, err);
+        return null;
+      }
+    }));
+    const live = rows.filter((r) => r?.streams.length);
+    return live.length ? live : null;
+  }
+
   async fetchTopLive() {
     try {
       return JSON.parse(await feedInvoke("get_top_live_streams"));
@@ -434,8 +474,8 @@ export class HomeFeed {
     if (getSetting("homeRecommendedRow")) {
       this.containerEl.appendChild(
         this.buildSection(
-          "Live channels we think you'll like",
-          this.topLive || [],
+          this.picks?.length ? "Live channels we think you'll like" : "Popular live channels",
+          this.picks?.length ? this.picks : this.topLive || [],
           GRID_COLLAPSED_COUNT,
           "grid-expanded-likely"
         )
@@ -444,7 +484,7 @@ export class HomeFeed {
     for (const row of this.extraRows || []) {
       if (!row.streams.length) continue;
       this.containerEl.appendChild(
-        this.buildSection(row.title, row.streams, GRID_COLLAPSED_COUNT, `grid-expanded-${row.key}`)
+        this.buildSection(row.title, row.streams, row.game ? 4 : GRID_COLLAPSED_COUNT, `grid-expanded-${row.key}`, row.game)
       );
     }
   }
@@ -947,14 +987,23 @@ export class HomeFeed {
     return card;
   }
 
-  buildSection(title, streams, collapsedCount, key) {
+  // game: the title opens that category
+  buildSection(title, streams, collapsedCount, key, game = null) {
     streams = filterHidden(streams);
     const section = document.createElement("div");
     section.className = "home-section";
 
     const heading = document.createElement("div");
     heading.className = "home-section-title";
-    heading.textContent = title;
+    if (game) {
+      const open = document.createElement("button");
+      open.className = "home-section-link";
+      open.title = `All ${title} streams`;
+      open.append(title);
+      open.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>');
+      open.addEventListener("click", () => this.onOpenCategory(game));
+      heading.appendChild(open);
+    } else heading.textContent = title;
     section.appendChild(heading);
 
     const grid = document.createElement("div");

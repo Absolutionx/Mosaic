@@ -183,8 +183,12 @@ const SECTIONS = [
   ]},
   { id: "sidebar", label: "Sidebar", icon: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>', rows: [
     { kind: "group", title: "Channels" },
-    { kind: "segmented", id: "liveChannelsCount", title: "Live Channels count", desc: "How many recommended live channels to list.",
+    { kind: "select", id: "liveChannelsSource", title: "Live Channels shows", desc: "The list under the channels you follow. Everything but Top channels needs your account linked.",
+      options: [{ value: "recommended", label: "Recommended for you" }, { value: "top", label: "Top channels" }, { value: "categories", label: "Channels in categories you follow" }] },
+    { kind: "segmented", id: "liveChannelsCount", title: "Live Channels count", desc: "How many to list before Show More.",
       options: [{ value: -1, label: "None" }, { value: 5, label: "5" }, { value: 10, label: "10" }, { value: 15, label: "15" }, { value: 20, label: "20" }, { value: 0, label: "All" }] },
+    { kind: "segmented", id: "sidebarCategories", title: "Categories", desc: "A list of categories under Live Channels. Click one to open it. Needs your account linked.",
+      options: [{ value: "recommended", label: "Recommended" }, { value: "followed", label: "Followed" }, { value: "off", label: "Off" }] },
     { kind: "segmented", id: "followedShown", title: "Followed channels shown", desc: "How many followed channels to list before Show More.",
       options: [{ value: 8, label: "8" }, { value: 15, label: "15" }, { value: 25, label: "25" }, { value: 0, label: "All" }] },
     { kind: "toggle", id: "showOfflineFollowed", title: "Show offline channels", desc: "List followed channels that aren't live." },
@@ -206,7 +210,8 @@ const SECTIONS = [
     { kind: "toggle", id: "homeLauncher", title: "MultiView launcher", desc: "Live favorites at the top of Home, ready to watch together. Channels with their bell on count too. Off, Home always starts with the top streams." },
     { kind: "toggle", id: "homeFollowedOnly", title: "Only channels you follow", desc: "Home shows the live channels you follow and nothing else. No top streams, recommended or category rows. Twitch only." },
     { kind: "toggle", id: "homeContinueRow", title: "Continue where you left off", desc: "The row of VODs you were partway through." },
-    { kind: "toggle", id: "homeRecommendedRow", title: "Live channels we think you'll like", desc: "The recommended streams row." },
+    { kind: "toggle", id: "homeRecommendedRow", title: "Live channels we think you'll like", desc: "Twitch's picks for you once your account is linked, popular streams until then." },
+    { kind: "toggle", id: "homeCategoryRows", title: "Category rows", desc: "Who's live in the categories you follow, or that Twitch recommends." },
     { kind: "toggle", id: "livePreviews", title: "Video on hover", desc: "Hovering a stream or VOD plays it there, muted. On Home, Browse, a channel's Videos and the sidebar's preview card." },
     { kind: "group", title: "MultiView" },
     { kind: "segmented", id: "multiviewLayout", title: "Default layout", desc: "Focus puts one stream big once there are 3 or more. The Home launcher uses its own choice.",
@@ -217,7 +222,7 @@ const SECTIONS = [
       options: [{ value: "first", label: "First stream" }, { value: "muted", label: "All muted" }] },
   ]},
   { id: "twitch", label: "Twitch account", icon: '<path d="M4 3h16v11l-4 4h-4l-3 3H7v-3H4z"/><path d="M11 7v5M16 7v5"/>', rows: [
-    { kind: "action", title: "Twitch connection", desc: "The extra Twitch login for pinned messages, predictions and drops. It's also used for polls, badges and following.", button: "Manage…", run: () => { closeSettingsPanel(); actions.openTwitchConnection?.(); } },
+    { kind: "action", title: "Link account", desc: "Twitch asks for this once more, for drops, channel points, recommendations, pinned messages, predictions and polls.", button: "Manage…", run: () => { closeSettingsPanel(); actions.openTwitchConnection?.(); } },
     { kind: "toggle", id: "autoClaimDrops", title: "Auto-claim drops", desc: "Claim Twitch Drops as soon as they're ready." },
     { kind: "segmented", id: "dropsAutopilot", title: "Drops autopilot", desc: "When your drops stream ends, find another with the same campaign. Automatically switches after a 10-second countdown you can cancel.",
       options: [{ value: "ask", label: "Ask" }, { value: "auto", label: "Automatically" }, { value: "off", label: "Off" }] },
@@ -268,7 +273,7 @@ const SECTIONS = [
     { kind: "toggle", id: "showMultiViewTab", title: "MultiView tab", desc: "Watch several streams at once. Still opens from the command palette (Ctrl+K) when hidden." },
     { kind: "toggle", id: "showDropsTab", title: "Drops tab", desc: "Your Twitch Drops progress and campaigns." },
     { kind: "toggle", id: "lunaButton", title: "Amazon Luna button", desc: "The crown with the games and loot you can claim with Prime." },
-    { kind: "toggle", id: "notificationsButton", title: "Notifications button", desc: "The bell with your Twitch notifications. Uses the Twitch connection for drops and points." },
+    { kind: "toggle", id: "notificationsButton", title: "Notifications button", desc: "The bell with your Twitch notifications. Needs your account linked." },
     { kind: "group", title: "Display" },
     { kind: "segmented", id: "uiZoom", title: "Interface zoom", desc: "Scale the whole app, for small or high-resolution screens.",
       options: [0.9, 1, 1.1, 1.25].map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })) },
@@ -344,6 +349,8 @@ if (isAndroid) {
   for (let i = SECTIONS.length - 1; i >= 0; i--) if (SECTIONS[i].id === "sidebar" || SECTIONS[i].id === "home") SECTIONS.splice(i, 1);
   for (const sec of SECTIONS) {
     sec.rows = sec.rows.filter((r) => !desktopOnly.has(r.id) && !desktopTitles.has(r.title));
+    const followed = sec.rows.findIndex((r) => r.id === "followingTab");
+    if (followed >= 0) sec.rows.splice(followed + 1, 0, { kind: "toggle", id: "phoneRecommended", title: "Recommended channels", desc: "Twitch's picks for you, on the Following page. Needs your account linked." });
     for (const r of sec.rows) {
       const key = r.id || r.title;
       if (phoneDesc[key]) r.desc = phoneDesc[key];

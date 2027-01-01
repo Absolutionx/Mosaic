@@ -39,7 +39,7 @@ async fn gql(query: &str, variables: Value) -> Result<Value, String> {
 }
 
 // a GQL stream node as a Helix /streams row (plus profile_image_url, which Home and the sidebar read when present)
-fn stream_row(node: &Value) -> Option<Value> {
+pub(crate) fn stream_row(node: &Value) -> Option<Value> {
     let b = &node["broadcaster"];
     let login = b["login"].as_str()?;
     Some(json!({
