@@ -12115,3 +12115,6 @@ body.account-unlinked #user-menu-link { display: flex; align-items: center; just
 .welcome-account-link[hidden] { display: none; }
 .welcome-account-link .welcome-account-btn { white-space: nowrap; flex: none; }
 .welcome-account-link .welcome-account-logo { background: rgba(255, 255, 255, .1); }
+
+/* the card is a button, which centers what's in it: one with a shorter title sat lower than its neighbours */
+.home-grid-card { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
