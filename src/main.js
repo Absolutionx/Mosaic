@@ -18,7 +18,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { TwitchChat } from "./chat.js";
 import { openChatFilterModal } from "./chat-filter.js";
 import { openPinAuthModal, accountLinked, checkAccountLinked, onLinkChange } from "./pin-auth.js";
-import { openRewardsModal } from "./rewards.js";
+import { openRewardsModal, preloadRewards } from "./rewards.js";
 import { initChannelYou, resetChannelYou } from "./channel-you.js";
 import { startSubExpiryReminders, resetSubExpiry } from "./sub-expiry.js";
 import { initModLog, openModLogModal } from "./mod-log.js";
@@ -540,6 +540,7 @@ function openPointsPanel(tab) {
   });
 }
 document.getElementById("rewards-btn")?.addEventListener("click", () => openPointsPanel("rewards"));
+document.getElementById("rewards-btn")?.addEventListener("pointerenter", () => preloadRewards(chat.channel));
 configureLurkRecap({ openLedger: () => openPointsPanel("ledger") });
 // Mod action log (fills in only on channels you moderate; see mod-log.js + channel.moderate in eventsub.rs)
 initModLog(chat);

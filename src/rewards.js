@@ -204,7 +204,7 @@ export async function openRewardsModal(channelLogin, channelId, onNeedDeviceLogi
       ledgerCleanup = renderLedger(body, { login: channelLogin, points: L.points, rewards: L.rewards, watching: L.watching,
         onRedeem: () => tabs.querySelector('.rw-tab[data-tab="rewards"]')?.click() });
     } else {
-      await render(body, channelLogin, channelId);
+      await renderFirst(body, channelLogin, channelId, () => current === tab);
     }
   };
   tabs.addEventListener("click", (e) => {
@@ -226,39 +226,97 @@ function header(modal, title) {
   modal.appendChild(h);
 }
 
+// Everything the Rewards tab asks Twitch for, as [balance, drops, streak, rewards, hidden drops, what's playing].
+// each part loads on its own: one that fails (a channel's points, say) shows a note in its place instead of
+// blanking the whole panel
+const PARTS = (login) => [
+  login ? invoke("get_channel_points", { channelLogin: login }) : Promise.resolve(null),
+  invoke("get_drops_inventory"),
+  login ? invoke("get_watch_streak", { channelLogin: login }) : Promise.resolve(null),
+  login ? invoke("get_channel_rewards", { channelLogin: login }) : Promise.resolve([]),
+  invoke("get_hidden_drops"),
+  // which campaign the stream on screen is earning (drops-hub.js does the same); optional
+  invoke("heartbeat_watching"),
+];
+const DROPS = 1;
+const LOADING = { status: "loading" };
+const settle = (p) => p.then((value) => ({ status: "fulfilled", value }), (reason) => ({ status: "rejected", reason }));
+let early = null;    // { login, at, parts }: asked for when the mouse reached the button
+let paintTurn = 0;
+let lastShown = null; // { login, parts }: what the panel showed last, for an instant start next time
+
+// the mouse is on the button: start asking now, a click usually follows
+export function preloadRewards(channelLogin) {
+  const login = channelLogin || "";
+  if (overlay || (early && early.login === login && Date.now() - early.at < 10_000)) return;
+  early = { login, at: Date.now(), parts: PARTS(login).map(settle) };
+}
+
+const remember = (login, parts) => { if (parts.every((p) => p.status === "fulfilled")) lastShown = { login, parts }; };
+
+// the first look at the panel: last time's numbers right away, else each side as soon as it's in.
+// here: whether the panel is still on this tab
+async function renderFirst(body, channelLogin, channelId, here) {
+  const login = channelLogin || "";
+  const asked = early && early.login === login && Date.now() - early.at < 10_000 ? early.parts : PARTS(login).map(settle);
+  early = null;
+  const turn = ++paintTurn; // a claim or redeem loads the panel again itself: this one is old news then
+  const mine = () => turn === paintTurn && body.isConnected && here();
+  // writing a message for a reward, picking an emote, or an action on its way: nothing is swapped out under it
+  const busy = () => body.querySelector(".rw-composer, .rewards-emote-grid, button:disabled");
+  const now = asked.map(() => LOADING);
+  asked.forEach((p, i) => p.then((v) => { now[i] = v; }));
+  let shown = "";
+  const show = async (parts) => {
+    const key = JSON.stringify(parts);
+    while (mine() && busy()) await new Promise((done) => setTimeout(done, 400));
+    if (!mine() || key === shown) return;
+    shown = key;
+    paint(body, channelLogin, channelId, parts);
+  };
+  if (lastShown && lastShown.login === login) await show(lastShown.parts);
+  else {
+    await Promise.race([Promise.all(asked.filter((_, i) => i !== DROPS)), Promise.all([asked[DROPS], asked[4], asked[5]])]);
+    await show(now.slice());
+  }
+  const all = await Promise.all(asked);
+  if (turn === paintTurn) remember(login, all);
+  await show(all);
+}
+
+// after a claim, a redeem, hiding a campaign: everything again. what's on screen stays until the new content is
+// ready, then it's swapped in place at the same scroll position, instead of blanking the panel to "Loading…" and
+// back (the flash)
 async function render(body, channelLogin, channelId, flash) {
-  // the first load shows a spinner; a refresh (after a claim, a redeem, hiding a campaign) keeps what's on screen
-  // until the new content is ready, then swaps it in place at the same scroll position, instead of blanking the
-  // panel to "Loading…" and back (the flash)
+  const turn = ++paintTurn;
+  const parts = await Promise.all(PARTS(channelLogin).map(settle));
+  if (turn === paintTurn) remember(channelLogin || "", parts);
+  if (body.isConnected) paint(body, channelLogin, channelId, parts, flash);
+}
+
+function paint(body, channelLogin, channelId, settled, flash) {
   const refreshing = !!body.querySelector(".rw-cols");
-  if (!refreshing) body.innerHTML = `<div class="chat-filter-intro"><span class="track-id-spinner"></span> Loading…</div>`;
-  // each part loads on its own: one that fails (a channel's points, say) shows a note in its place
-  // instead of blanking the whole panel
-  const settled = await Promise.allSettled([
-    channelLogin ? invoke("get_channel_points", { channelLogin }) : Promise.resolve(null),
-    invoke("get_drops_inventory"),
-    channelLogin ? invoke("get_watch_streak", { channelLogin }) : Promise.resolve(null),
-    channelLogin ? invoke("get_channel_rewards", { channelLogin }) : Promise.resolve([]),
-    invoke("get_hidden_drops"),
-    // which campaign the stream on screen is earning (drops-hub.js does the same); optional
-    invoke("heartbeat_watching"),
-  ]);
+  // still on its way: the balance side needs all of its parts, the drops side its own
+  const pointsLoading = [0, 2, 3].some((i) => settled[i].status === "loading");
+  const dropsLoading = settled[DROPS].status === "loading";
+  const wait = (what) => `<div class="rewards-empty">Loading ${what}…</div>`;
   const val = (i, fallback) => (settled[i].status === "fulfilled" ? settled[i].value : fallback);
   const errOf = (i) => (settled[i].status === "rejected" ? String(settled[i].reason) : null);
   let points = val(0, null), drops = val(1, []), streak = val(2, null), rewards = val(3, []), hidden = val(4, []);
   const watching = val(5, null);
   const pointsErr = errOf(0), dropsErr = errOf(1);
-  if (!body.isConnected) return;
   drops = Array.isArray(drops) ? drops : [];
   rewards = Array.isArray(rewards) ? rewards : [];
   const hiddenSet = new Set(Array.isArray(hidden) ? hidden : []);
-  lastLoaded = { login: channelLogin, points: pointsErr ? null : points, rewards, watching: watching?.playing ? watching.login : null };
+  if (!pointsLoading) lastLoaded = { login: channelLogin, points: pointsErr ? null : points, rewards, watching: watching?.playing ? watching.login : null };
 
   // two columns: points (balance + rewards) on the left, drops on the right; the wide layout puts them side
   // by side like the Drops hub
   // ---- summary: balance first and large, watch streak beside it ----
   let html = `<div class="rw-cols"><div class="rw-col rw-col-points"><div class="rw-summary">`;
-  if (pointsErr) {
+  if (pointsLoading) {
+    html += wait("points");
+  } else if (pointsErr) {
     html += `<div class="rw-balance muted">Couldn't load your points (${esc(pointsErr)}).</div>`;
   } else if (points == null) {
     html += `<div class="rw-balance muted">${channelLogin ? "No balance for this channel." : "Open a channel to see its points."}</div>`;
@@ -266,7 +324,7 @@ async function render(body, channelLogin, channelId, flash) {
     html += `<div class="rw-balance"><span class="rw-coin">◈</span><span class="rw-balance-num">${Number(points).toLocaleString()}</span></div>
       <div class="rw-balance-sub">channel points on <b>${esc(channelLogin)}</b></div>`;
   }
-  if (streak && streak.count) {
+  if (!pointsLoading && streak && streak.count) {
     const canShare = streak.share_status === "CAN_SHARE";
     html += `<div class="rw-chips"><span class="rw-chip"><span class="rw-chip-icon">🔥</span>${Number(streak.count).toLocaleString()} stream${streak.count === 1 ? "" : "s"} in a row</span>`;
     if (canShare) html += `<button class="rewards-claim rewards-share rw-chip-btn" data-mid="${esc(streak.milestone_id)}" title="Post your watch streak in chat">Share</button>`;
@@ -276,7 +334,7 @@ async function render(body, channelLogin, channelId, flash) {
   html += `</div>`;
 
   // ---- rewards: what you can afford first (cheapest first), then the rest with how far off they are ----
-  const redeemable = rewards.filter((r) => r.available);
+  const redeemable = pointsLoading ? [] : rewards.filter((r) => r.available);
   if (redeemable.length) {
     const bal = points == null ? -1 : Number(points);
     const sorted = [...redeemable].sort((a, b) => (Number(b.cost <= bal) - Number(a.cost <= bal)) || a.cost - b.cost);
@@ -312,7 +370,9 @@ async function render(body, channelLogin, channelId, flash) {
   const earning = (c) => !!watching?.playing && (
     (watching.game_id && c.game_id && watching.game_id === c.game_id)
     || (watching.game_name && c.game && watching.game_name.toLowerCase() === String(c.game).toLowerCase()));
-  if (dropsErr) {
+  if (dropsLoading) {
+    html += wait("drops");
+  } else if (dropsErr) {
     html += `<div class="rewards-empty">Couldn't load your drops (${esc(dropsErr)}).</div>`;
   } else if (!visibleDrops.length && !hiddenDrops.length) {
     html += `<div class="rewards-empty">No active drops. Progress accrues while you watch a drops-enabled stream.</div>`;
@@ -380,7 +440,7 @@ async function render(body, channelLogin, channelId, flash) {
   html += `</div></div>`; // .rw-col-drops, .rw-cols
   // claim notes for rewards that are no longer listed (claimed, expired) aren't needed any more
   const listed = new Set(drops.flatMap((c) => (c.drops || []).map((d) => d.drop_instance_id)).filter(Boolean));
-  for (const id of [...claimNotes.keys()]) if (!listed.has(id)) claimNotes.delete(id);
+  if (!dropsLoading) for (const id of [...claimNotes.keys()]) if (!listed.has(id)) claimNotes.delete(id);
   const scrollers = [body, ...body.querySelectorAll(".rw-col, .rw-cols")];
   const kept = scrollers.map((el) => [el.className, el.scrollTop]);
   const openMore = [...body.querySelectorAll(".rw-more-btn[aria-expanded=\"true\"]")].map((b) => b.closest(".rw-camp")?.dataset.cid);
