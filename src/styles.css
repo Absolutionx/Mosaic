@@ -6508,57 +6508,6 @@ button:active { transform: translateY(1px); }
 }
 .pin-auth-error { color: color-mix(in srgb, #ff6b6b, #000 var(--m-shade, 0%)); }
 
-/* Twitch hype train bar (top of chat pane, stacks above the pinned banner) — see _renderHype in chat.js */
-.hype-train-banner {
-  position: relative;
-  margin: 6px 8px 2px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--m-surface-2, #1c222c);
-  border: 1px solid var(--m-border, #29313d);
-  user-select: none;
-}
-.hype-train-banner .hype-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  transition: width 0.5s ease-out;
-  background: linear-gradient(90deg, #9147ff, #ff4dd2, #ff9147, #9147ff);
-  background-size: 300% 100%;
-  animation: hype-flow 6s linear infinite;
-  opacity: 0.9;
-}
-.hype-train-banner.golden .hype-fill {
-  background: linear-gradient(90deg, #ffb300, #ffe066, #ffb300);
-  background-size: 200% 100%;
-}
-@keyframes hype-flow {
-  to { background-position: 300% 0; }
-}
-.hype-train-banner .hype-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
-}
-.hype-train-banner .hype-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.hype-train-banner .hype-pct {
-  font-variant-numeric: tabular-nums;
-}
-.hype-train-banner .hype-countdown {
-  font-family: var(--font-mono, "Space Grotesk", monospace);
-  font-variant-numeric: tabular-nums;
-  opacity: 0.9;
-}
 .hype-train-banner.level-up { animation: hype-levelup-flash 0.6s ease-out; }
 .hype-train-banner.level-up .hype-pct { color: #fff; }
 @keyframes hype-levelup-flash {
@@ -7172,7 +7121,6 @@ body:not(.rich-glow) .hype-active::before,
 body:not(.rich-glow) .hype-active::after { animation: none; will-change: auto; }
 body:not(.rich-glow) .hype-active::before { opacity: 1; }
 body:not(.rich-glow) .hype-active::after { opacity: 0; }
-body:not(.rich-glow) .hype-train-banner .hype-fill { animation: none; }
 body:not(.rich-glow) .channel-launcher.playing::before { animation: none; box-shadow: 0 0 0 2px rgba(235, 4, 0, 0.25); }
 @keyframes hype-glow-dim    { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes hype-glow-bright { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
@@ -10271,58 +10219,120 @@ body.kick-mode #drops-tab { display: none; }
 
 
 /* ==== Hype train, full version (hype-train.js) ==== */
-/* the compact 34px strip stays at the top; the banner grows downward when expanded */
-.hype-train-banner { height: auto; min-height: 34px; cursor: pointer; }
-.hype-train-banner .hype-fill { bottom: auto; height: 34px; }
-.hype-train-banner .hype-row { position: relative; inset: auto; height: 34px; }
-.hype-train-banner .hype-right { display: inline-flex; align-items: center; gap: 8px; }
-.hype-train-banner .hype-clock-wrap { display: inline-flex; align-items: center; gap: 4px; }
-.hype-train-banner .hype-clock { font-variant-numeric: tabular-nums; }
-.hype-ring { transform: rotate(-90deg); }
-.hype-ring circle { fill: none; stroke-width: 4; }
-.hype-ring-bg { stroke: color-mix(in srgb, var(--m-text) 25%, transparent); }
-.hype-ring-fill { stroke: #fff; stroke-dasharray: 100; stroke-dashoffset: 0; transition: stroke-dashoffset 1s linear; }
-.hype-chevron { font-size: 10px; opacity: .8; }
+/* a dark night-time card in every theme, so the train and its lights always read. --ht-a / --ht-b are the two
+   ends of the bar: purple to light purple, the streamer's own train color when they set one, gold for Golden Kappa */
+.hype-train-banner {
+  --ht-a: #9b3dff; --ht-b: #b98cff; --ht-bg: #170b2e; --ht-dim: #b3b0cf;
+  --ht-line: rgba(190, 180, 255, .2);
+  position: relative; margin: 6px 8px 2px; border-radius: 10px; overflow: hidden; cursor: pointer; user-select: none;
+  color: #fff; border: 1px solid color-mix(in srgb, var(--ht-a) 80%, #fff 12%);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--ht-bg), var(--ht-a) 12%), #100d20 70%);
+}
+.hype-train-banner[style*="--hype-color"] {
+  --ht-a: var(--hype-color); --ht-b: color-mix(in srgb, var(--hype-color) 45%, #fff);
+  --ht-bg: color-mix(in srgb, var(--hype-color) 14%, #0c0b14);
+}
+.hype-train-banner.golden { --ht-a: #ffb300; --ht-b: #fff0a3; --ht-bg: #2a1c05; --ht-line: rgba(255, 214, 120, .2); --ht-dim: #cbbf9f; }
+.hype-train-banner .hype-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 40px; padding: 0 10px 0 8px; font-size: 13px; font-weight: 700; }
+.hype-train-banner .hype-left { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.hype-train-banner .hype-right { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.hype-row .hype-level { font-size: 14px; font-weight: 800; white-space: nowrap; }
+.hype-lines { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.hype-lines .hype-level { font-size: 12.5px; }
+.hype-line2 { font-size: 11px; font-weight: 500; color: var(--ht-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hype-train-banner .hype-pct { color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+.hype-clock-wrap { display: inline-flex; align-items: center; gap: 4px; color: #fff; font-weight: 700; }
+.hype-clock { font-variant-numeric: tabular-nums; }
+.hype-ring circle { fill: none; stroke-width: 3.6; transform: rotate(-90deg); transform-origin: center; }
+.hype-ring-bg { stroke: color-mix(in srgb, currentColor 30%, transparent); }
+.hype-ring-fill { stroke: currentColor; stroke-dasharray: 100; stroke-dashoffset: 0; }
+.hype-ring-hands { fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.hype-chevron { display: inline-flex; color: color-mix(in srgb, var(--ht-a) 45%, #fff); }
+.hype-chevron path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hype-train-banner.expanded .hype-chevron { transform: scaleY(-1); }
 .hype-record {
-  margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 900; letter-spacing: .04em;
-  color: #1a1200; background: #ffd34d; text-shadow: none; animation: hype-record-pulse 1.4s ease-in-out infinite;
+  font-size: 11px; font-weight: 700; white-space: nowrap; color: #ffd34d;
 }
-@keyframes hype-record-pulse { 50% { transform: scale(1.08); } }
-/* the streamer's own train color, when they set one (golden keeps its gold) */
-.hype-train-banner[style*="--hype-color"] .hype-fill {
-  background: linear-gradient(90deg, var(--hype-color), color-mix(in srgb, var(--hype-color) 55%, #fff), var(--hype-color));
-  background-size: 300% 100%;
+/* the engine and its headlight */
+.hype-art { position: relative; flex: 0 0 auto; display: block; height: 34px; }
+.hype-train-img { display: block; height: 100%; width: auto; aspect-ratio: 302 / 240; }
+.hype-beam {
+  position: absolute; left: 84%; top: 32%; width: 46%; height: 44%; pointer-events: none;
+  clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 62%); background: linear-gradient(90deg, rgba(255, 196, 84, .6), transparent);
 }
-/* details */
-.hype-details { padding: 10px 10px 12px; cursor: default; color: var(--m-text, #e7ebf2); background: var(--m-surface, #161b22); border-top: 1px solid var(--m-border-soft, #212832); }
-.hype-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; }
-.hype-stat { padding: 7px 8px; border-radius: 8px; background: var(--m-bg, #0e1116); border: 1px solid var(--m-border-soft, #212832); }
-.hype-stat-value { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.hype-stat-label { font-size: 10.5px; color: var(--m-muted, #9aa5b4); }
-.hype-sub { margin: 10px 0 5px; font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--m-muted, #9aa5b4); }
-.hype-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.hype-chip { padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--m-bg, #0e1116); border: 1px solid var(--m-border, #29313d); }
-.hype-chip.bits { color: color-mix(in srgb, #c9a5ff, #000 var(--m-shade, 0%)); } .hype-chip.subs { color: color-mix(in srgb, #7cc4ff, #000 var(--m-shade, 0%)); } .hype-chip.gifts { color: color-mix(in srgb, #5fe3a8, #000 var(--m-shade, 0%)); }
-.hype-conductor { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.hype-av { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center;
-  background: var(--m-raised, #232b36); font-size: 11px; font-weight: 800; box-shadow: 0 0 0 2px #ffd34d; }
+/* progress */
+.hype-bar { position: relative; height: 4px; margin: 0 10px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ht-a) 18%, #37354f); }
+.hype-fill {
+  position: relative; height: 100%; min-width: 4px; border-radius: inherit; transition: width .5s ease-out;
+  background: linear-gradient(90deg, var(--ht-a), var(--ht-b));
+}
+.hype-fill::after {
+  content: ""; position: absolute; right: -4px; top: 50%; width: 8px; height: 8px; margin-top: -4px; box-sizing: border-box; border-radius: 50%;
+  background: #fff;
+}
+/* opened */
+.hype-head { position: relative; height: 84px; padding: 14px 12px 0; overflow: hidden; }
+.hype-head::before { /* a few still stars, clear of the text (one over the "i" in Train looked like an accent), and a glow that fades out before the bar */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent);
+  background:
+    radial-gradient(circle at 56% 9%, #ffd98a 0 1px, transparent 1.6px), radial-gradient(circle at 86% 12%, #ffe6b0 0 1.3px, transparent 2px),
+    radial-gradient(circle at 57% 62%, #cdb4ff 0 .8px, transparent 1.4px), radial-gradient(circle at 90% 78%, #cdb4ff 0 .8px, transparent 1.4px),
+    radial-gradient(60% 90% at 74% 70%, color-mix(in srgb, var(--ht-a) 34%, transparent), transparent);
+}
+.hype-art.big { position: absolute; right: 42px; top: 5px; height: 76px; }
+.hype-title { position: relative; font-size: 18px; font-weight: 800; line-height: 1.2; }
+.golden .hype-title { font-size: 15.5px; line-height: 1.4; } /* "Golden Kappa Train" has to fit beside the engine */
+.hype-head-sub { position: relative; display: flex; align-items: center; margin-top: 4px; font-size: 13.5px; }
+.hype-head-sub .hype-level { font-weight: 800; }
+.hype-head-sub .hype-clock-wrap { margin-left: 9px; padding-left: 9px; border-left: 1px solid var(--ht-line); }
+.hype-head .hype-record { position: absolute; left: 12px; bottom: 3px; }
+.hype-head .hype-chevron { position: absolute; right: 12px; top: 14px; }
+.hype-train-banner.expanded .hype-bar { height: 6px; margin: 4px 12px 0; }
+.hype-train-banner.expanded .hype-fill::after { width: 10px; height: 10px; margin-top: -5px; }
+.hype-next { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 8px 12px 0; font-size: 12.5px; }
+.hype-next-to { color: var(--ht-dim); }
+.hype-next-to b { color: #fff; font-weight: 800; }
+.hype-details { max-height: 48vh; overflow-y: auto; margin: 0 12px; padding-bottom: 10px; cursor: default; }
+.hype-stats, .hype-chips { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--ht-line); text-align: center; }
+.hype-chips { padding: 9px 0; }
+.hype-stat, .hype-chip { flex: 1 1 0; min-width: 0; }
+.hype-stat + .hype-stat, .hype-chip + .hype-chip { border-left: 1px solid var(--ht-line); }
+.hype-stat-value { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.hype-stat-label { font-size: 11.5px; color: var(--ht-dim); }
+.hype-chip { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.hype-chip svg { flex: 0 0 auto; }
+.hype-chip b { font-weight: 800; }
+.hype-sub { margin: 9px 0 6px; font-size: 11.5px; font-weight: 700; color: var(--ht-dim); }
+.hype-conductors { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 6px 8px; padding-bottom: 9px; border-bottom: 1px solid var(--ht-line); }
+.hype-conductor { display: flex; align-items: center; gap: 9px; min-width: 0; padding-left: 2px; }
+.hype-av { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  background: #2b2545; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 2px #ffd34d; }
 .hype-av img { width: 100%; height: 100%; object-fit: cover; }
 .hype-conductor-text { display: flex; flex-direction: column; min-width: 0; }
-.hype-conductor-name { font-size: 12.5px; font-weight: 800; }
-.hype-conductor-what { font-size: 11px; color: var(--m-muted, #9aa5b4); }
-.hype-rewards { display: flex; flex-wrap: wrap; gap: 6px; }
-.hype-reward { width: 32px; height: 32px; object-fit: contain; padding: 3px; border-radius: 7px; background: var(--m-bg, #0e1116); border: 1px solid var(--m-border-soft, #212832); }
+.hype-conductor-name { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hype-conductor-what { font-size: 11px; color: var(--ht-dim); }
+.hype-rewards { display: flex; flex-wrap: wrap; gap: 8px; }
+.hype-reward { width: 30px; height: 30px; object-fit: contain; }
+.hype-rewards + .hype-sub { padding-top: 9px; border-top: 1px solid var(--ht-line); }
 .hype-feed-row { display: flex; gap: 6px; padding: 2px 0; font-size: 12px; }
-.hype-feed-who { font-weight: 800; }
-.hype-feed-what { color: var(--m-muted, #9aa5b4); }
+.hype-feed-who { font-weight: 700; white-space: nowrap; }
+.hype-feed-what { color: var(--ht-dim); min-width: 0; }
+/* a narrow chat */
+.hype-train-banner { container-type: inline-size; }
+@container (max-width: 285px) {
+  .hype-art.big { right: 22px; top: 22px; height: 54px; }
+  .hype-title { font-size: 16px; }
+  .hype-head-sub { font-size: 12.5px; }
+  .hype-head-sub .hype-clock-wrap { margin-left: 6px; padding-left: 6px; }
+  .hype-chips { flex-wrap: wrap; gap: 4px 12px; justify-content: flex-start; }
+  .hype-chip { flex: 0 0 auto; border: 0 !important; }
+}
 /* approaching + ended */
-.hype-train-banner.hype-approaching { background: linear-gradient(90deg, color-mix(in srgb, var(--m-accent) 35%, transparent), rgba(255, 77, 210, 0.25)); cursor: default; }
-.hype-train-banner.hype-approaching.golden { background: linear-gradient(90deg, rgba(255, 179, 0, 0.4), rgba(255, 224, 102, 0.25)); }
+.hype-train-banner.hype-approaching, .hype-train-banner.hype-ended { cursor: default; }
 .hype-dots { display: inline-flex; gap: 3px; }
-.hype-dot { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--m-text) 30%, transparent); }
-.hype-dot.on { background: #fff; box-shadow: 0 0 6px color-mix(in srgb, var(--m-text) 80%, transparent); }
-.hype-train-banner.hype-ended { cursor: default; background: var(--m-surface-2, #1c222c); }
-.hype-ended-extra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 10px 8px; font-size: 11.5px; color: var(--m-muted, #9aa5b4); }
+.hype-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .25); }
+.hype-dot.on { background: var(--ht-b); }
 /* level-up celebration over the video */
 .hype-burst { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .hype-burst-text {
