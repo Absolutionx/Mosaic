@@ -1963,9 +1963,9 @@ export class TwitchChat {
       return;
     }
     el.innerHTML =
-      '<svg class="pinned-icon" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M14 2l6 6-4 1-3 3-1 5-3-3-4.5 4.5-1.4-1.4L11 15.6 8 12.6l5-1 3-3z"/></svg>' +
+      '<svg class="pinned-icon" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M5 1.5h6v1.300l-1 .7v3.700l2.200 2v1.300H8.700V15L8 15.700 7.300 15v-4.500H3.800V9.200l2.200-2V3.500l-1-.7z"/></svg>' +
       '<div class="pinned-body"><span class="pinned-user"></span> <span class="pinned-text"></span></div>' +
-      '<button class="pinned-dismiss" aria-label="Dismiss pinned message">\u2715</button>';
+      '<button class="pinned-dismiss" aria-label="Dismiss pinned message"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" aria-hidden="true"><path d="m2 2 8 8M10 2l-8 8"/></svg></button>';
     const userEl = el.querySelector(".pinned-user");
     const textEl = el.querySelector(".pinned-text");
     userEl.textContent = pin.sender_name || "";

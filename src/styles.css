@@ -6401,49 +6401,26 @@ button:active { transform: translateY(1px); }
 }
 
 /* Twitch pinned message banner (atop the chat pane) — see _renderPin in chat.js */
+/* same look as the MultiView mini bar: a soft rounded card with the pin in its own small tile */
 .pinned-message {
-  display: none;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
-  margin: 6px 8px 4px;
-  background: var(--m-surface-2, #1c222c);
-  border: 1px solid var(--m-border, #29313d);
-  border-left: 3px solid var(--m-accent, #9147ff);
-  border-radius: 6px;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--m-text, #e7ebf2);
+  display: none; align-items: flex-start; gap: 10px; margin: 6px 8px 4px; padding: 9px 10px; border-radius: 14px;
+  background: linear-gradient(180deg, var(--m-surface, #161b22), color-mix(in srgb, var(--m-surface, #161b22) 55%, var(--m-bg, #0e1116)));
+  border: 1px solid color-mix(in srgb, var(--m-text, #e7ebf2) 13%, transparent); color: var(--m-text, #e7ebf2);
+  font-size: 12.5px; line-height: 1.45;
 }
 .pinned-message .pinned-icon {
-  color: var(--m-accent, #9147ff);
-  flex: 0 0 auto;
-  margin-top: 2px;
+  flex: 0 0 auto; box-sizing: border-box; width: 28px; height: 28px; padding: 7px; border-radius: 8px;
+  color: var(--m-text, #e7ebf2); background: var(--m-surface-2, #1c222c);
 }
-.pinned-message .pinned-body {
-  flex: 1;
-  min-width: 0;
-  word-break: break-word;
-}
-.pinned-message .pinned-user {
-  font-weight: 700;
-}
-.pinned-message .pinned-text {
-  color: var(--m-muted, #adadb8);
-}
+.pinned-message .pinned-body { flex: 1; min-width: 0; align-self: center; overflow-wrap: anywhere; }
+.pinned-message .pinned-user { font-weight: 700; }
+.pinned-message .pinned-text { color: color-mix(in srgb, var(--m-text, #e7ebf2) 82%, transparent); }
+.pinned-message .pinned-text a { word-break: normal; overflow-wrap: anywhere; display: inline-block; max-width: 100%; vertical-align: top; } /* a link that fits on one line stays whole */
 .pinned-message .pinned-dismiss {
-  flex: 0 0 auto;
-  background: none;
-  border: none;
-  color: var(--m-faint, #697386);
-  cursor: pointer;
-  font-size: 11px;
-  padding: 0 2px;
-  line-height: 1.4;
+  flex: 0 0 auto; display: inline-flex; padding: 5px; margin: 0 -3px; border: 0; border-radius: 6px; background: none;
+  color: var(--m-muted, #9aa5b4); cursor: pointer;
 }
-.pinned-message .pinned-dismiss:hover {
-  color: var(--m-text, #e7ebf2);
-}
+.pinned-message .pinned-dismiss:hover { color: var(--m-text, #e7ebf2); background: var(--m-surface-2, #1c222c); }
 
 /* Settings > Player > Channels to preload (preload.js; reuses the .chat-filter-overlay/.chat-filter-modal shell) */
 .preload-picker { width: 400px; }
