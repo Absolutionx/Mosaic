@@ -239,18 +239,31 @@ output { color: #64f6ca }
 }
 @media(max-width:600px) { .hero p a { display: block; width: fit-content; margin: 3px auto 0 } }
 
-.cost,.limits { display: grid; grid-template-columns: repeat(2,1fr); gap: 24px }
+.cost,.player-highlights { display: grid; grid-template-columns: repeat(2,1fr); gap: 24px }
 .cost { width: min(570px,100%); margin: auto; gap: 0; background: linear-gradient(100deg,#18152d,#10272c); border-radius: 18px; border: 1px solid #ffffff24; padding: 18px 0 }
 .cost div + div { border-left: 1px solid #ffffff30; color: #63f6cd }
-.cost span,.limits b { display: block; font-weight: 650 }
+.cost span { display: block; font-weight: 650 }
 .cost b { font-size: clamp(26px,3vw,40px); letter-spacing: -.04em }
 .cost small { font-size: 14px; font-weight: 500; text-transform: none; color: #c2c5da; letter-spacing: normal }
 .pricing { margin: 12px auto 32px }
 .pricing a { text-decoration: underline }
-.limits { text-align: left; gap: 5%; margin-top: 12px }
-.limits b { font-size: 19px; color: white; margin-bottom: 5px }
+.player-highlights { text-align: left; margin-top: 24px; gap: 18px }
+.player-highlights > div {
+  --accent: #c7a4ff;
+  background: radial-gradient(ellipse at top left,#39206499,transparent 85%),#121222;
+  border: 1px solid #a880ff50; border-radius: 18px; padding: clamp(20px,2.2vw,30px);
+}
+.player-highlights > div + div {
+  --accent: #65f3ce;
+  background: radial-gradient(ellipse at top left,#10504c99,transparent 85%),#0d171f;
+  border-color: #4bdcb64d;
+}
+.player-highlights h3 { display: flex; gap: 13px; align-items: center; font-size: 24px }
+.player-highlights svg { color: var(--accent); width: 30px; height: 30px }
+.player-highlights strong { color: var(--accent) }
+.player-highlights p { color: #d6d6e8; font-size: 16px; margin-top: 14px }
 @media(max-width:600px) {
-  .limits { grid-template-columns: 1fr; gap: 2px }
+  .player-highlights { grid-template-columns: 1fr; gap: 14px; margin-top: 16px }
   .cost small { display: block }
   .cost span { font-size: 14px }
   .hero p b { display: block }

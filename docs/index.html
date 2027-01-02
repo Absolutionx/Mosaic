@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#060620">
   <meta property="og:image" content="https://raw.githubusercontent.com/Absolutionx/Mosaic/main/assets/mosaic-banner.png">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="style.css?v=seek-feedback">
+  <link rel="stylesheet" href="style.css?v=dvr-highlights">
   <script defer src="site.js"></script>
   <script defer src="demo.js?v=seek-feedback"></script>
 </head>
@@ -74,14 +74,14 @@
     <section id="features" class="live">
       <small>Twitch ad blocking + Live DVR</small>
       <h2>Rewind to the start.<br><span>Watch for free.</span></h2>
-      <p class="intro">Mosaic filters Twitch ads and lets you rewind through the entire available recording while the stream is live. Replay a moment, start from the beginning or jump straight back to live.</p>
+      <p class="intro">Mosaic filters Twitch ads automatically. With VODs enabled, you can rewind to any point in a live stream, all the way back to the beginning.</p>
       <div class="cost">
         <div><span>Twitch Turbo</span><b>$11.99<small> / month</small></b></div>
         <div><span>Mosaic</span><b>$0<small> / month</small></b></div>
       </div>
       <div class="hint pricing">Comparison for ad filtering and live rewind. <a href="https://help.twitch.tv/s/article/turbo-pricing-by-country?language=en_US">Turbo web pricing</a> varies by region.</div>
       <div class="live-demo" tabindex="0" role="group" aria-label="Live DVR demo" aria-describedby="dvr-keys">
-        <div class="choice"><label><input type="checkbox" id="recording" checked> Recording available</label><span>Race demo</span></div>
+        <div class="choice"><label><input type="checkbox" id="recording" checked> VODs enabled</label><span>Race demo</span></div>
         <div class="live-scene">
           <canvas id="race" aria-hidden="true"></canvas>
           <b id="behind">3 hours behind live</b>
@@ -102,9 +102,15 @@
           <div id="dvr-keys">← / → 5s · Shift + ← / → or J / L 10s · Space or K to play or pause · Home to start · End to go live</div>
         </div>
       </div>
-      <div class="limits">
-        <p><b>Live DVR</b>Turn off “Recording available” to try the rolling buffer. You can still replay recent moments even when the channel has no recording.</p>
-        <p><b>Ad blocking</b>Mosaic automatically filters Twitch ads to keep your stream playing through ad breaks. No extra setup or subscription required.</p>
+      <div class="player-highlights">
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v6l3 2"/></svg>Live DVR</h3>
+          <p>With <strong>VODs enabled</strong>, rewind the full stream. Turn the setting off above to see how you can still replay recent moments.</p>
+        </div>
+        <div>
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/></svg>Ad blocking</h3>
+          <p>Mosaic filters Twitch ads automatically as you watch. <strong>No extra setup or subscription</strong> required.</p>
+        </div>
       </div>
     </section>
     <section id="rewards">
