@@ -1396,7 +1396,7 @@ async fn device_gql_as(
         .post("https://gql.twitch.tv/gql")
         .header("Client-Id", crate::twitch_device_auth::device_client_id());
     if let Some(d) = device {
-        req = req.header("X-Device-Id", d);
+        req = req.header("X-Device-Id", d).header("Accept-Language", "en-US"); // a list's title needs a language, see anon_gql
     }
     let resp = req
         .header("Authorization", format!("OAuth {token}"))
@@ -1469,6 +1469,44 @@ pub async fn get_recommended_streams(app: tauri::AppHandle) -> Result<Option<Vec
         return Ok(None);
     };
     recommended_rows(&json).map(Some)
+}
+
+// "X Viewers Also Watch", as twitch.tv's sidebar shows while you watch a channel (Settings > Sidebar > Viewers also
+// watch): the same request with the channel in it. { name: how X is written, streams: Helix-shaped, in Twitch's order }.
+// needs no account, but a device id: without one Twitch quietly sends its Popular Channels instead
+#[tauri::command]
+pub async fn get_similar_streams(app: tauri::AppHandle, channel: String) -> Result<serde_json::Value, String> {
+    if !crate::stream_relay::valid_twitch_login(&channel) {
+        return Err("not a channel name".into());
+    }
+    let query = format!(
+        "query PersonalSections {{ personalSections(input: {{ sectionInputs: [SIMILAR_SECTION], contextChannelName: \"{}\", \
+         recommendationContext: {{ platform: \"web\" }} }}) {{ type title {{ localizedTokens {{ ... on User {{ displayName }} }} }} \
+         items {{ ... on PersonalSectionChannel {{ content {{ ... on Stream {{ \
+         id title viewersCount createdAt type language freeformTags {{ name }} \
+         broadcaster {{ id login displayName profileImageURL(width: 70) }} game {{ id name }} }} }} }} }} }} }}",
+        channel.to_lowercase()
+    );
+    let device = recommendations_device();
+    if let Ok(Some(json)) = device_gql_as(&app, "PersonalSections", &query, serde_json::json!({}), Some(device)).await {
+        if let Ok(found) = similar_rows(&json, &channel) {
+            if found["streams"].as_array().is_some_and(|s| !s.is_empty()) {
+                return Ok(found);
+            }
+        }
+    }
+    similar_rows(&anon_gql(&query, Some(device), Vec::new()).await?, &channel)
+}
+
+fn similar_rows(json: &serde_json::Value, channel: &str) -> Result<serde_json::Value, String> {
+    let kind = json.pointer("/data/personalSections/0/type").and_then(|t| t.as_str()).unwrap_or("SIMILAR_SECTION");
+    if kind != "SIMILAR_SECTION" {
+        return Ok(serde_json::json!({ "name": channel, "streams": [] })); // some other list: show nothing rather than that
+    }
+    let name = json.pointer("/data/personalSections/0/title/localizedTokens").and_then(|t| t.as_array())
+        .and_then(|t| t.iter().find_map(|x| x["displayName"].as_str()))
+        .unwrap_or(channel);
+    Ok(serde_json::json!({ "name": name, "streams": recommended_rows(json)? }))
 }
 
 fn recommendations_device() -> &'static String {
@@ -2267,9 +2305,14 @@ async fn public_gql(app: &tauri::AppHandle, query: &str) -> Result<serde_json::V
         Ok(None) => why.push("connection: not connected".into()),
         Err(e) => why.push(format!("connection: {e}")),
     }
+    anon_gql(query, None, why).await
+}
+
+// without an account. device_id: for the answers that depend on one. why: what was tried before
+async fn anon_gql(query: &str, device_id: Option<&str>, mut why: Vec<String>) -> Result<serde_json::Value, String> {
     let mut rnd = [0u8; 16];
     let _ = getrandom::getrandom(&mut rnd);
-    let device: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
+    let device: String = device_id.map(str::to_string).unwrap_or_else(|| rnd.iter().map(|b| format!("{b:02x}")).collect());
     let attempts: [(&str, &[(&str, &str)]); 2] = [
         ("plain", &[("User-Agent", "curl/8.13.0"), ("Accept", "*/*")]),
         ("browser", &[
@@ -2288,6 +2331,13 @@ async fn public_gql(app: &tauri::AppHandle, query: &str) -> Result<serde_json::V
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
+        if let Some(id) = device_id {
+            if name == "plain" {
+                req = req.header("X-Device-Id", id);
+            }
+            // the title of "X Viewers Also Watch" is translated text: with no language Twitch says "server error"
+            req = req.header("Accept-Language", "en-US");
+        }
         let json: serde_json::Value = match req.send().await {
             Ok(r) if r.status().is_success() => match r.json().await { Ok(j) => j, Err(e) => { why.push(format!("{name}: {e}")); continue } },
             Ok(r) => { why.push(format!("{name}: HTTP {}", r.status())); continue }
@@ -2297,7 +2347,7 @@ async fn public_gql(app: &tauri::AppHandle, query: &str) -> Result<serde_json::V
         match err {
             Some(m) => why.push(format!("{name}: {m}")),
             None => {
-                eprintln!("[drops] public list via {name} (after: {})", why.join("; "));
+                eprintln!("[gql] public answer via {name} (after: {})", why.join("; "));
                 return Ok(json);
             }
         }
@@ -4116,6 +4166,15 @@ mod followed_games_tests {
         assert_eq!(rows.iter().map(|r| r["user_login"].as_str().unwrap()).collect::<Vec<_>>(), ["small", "big"]);
         assert_eq!(rows[0]["viewer_count"], 229);
         assert!(super::recommended_rows(&serde_json::json!({ "data": null })).is_err());
+        // "X Viewers Also Watch": X as Twitch writes it
+        let mut json = json;
+        assert_eq!(super::similar_rows(&json, "x").unwrap()["name"], "x");
+        json["data"]["personalSections"][0]["title"] = serde_json::json!({ "localizedTokens": [{ "displayName": "TheX" }, {}] });
+        let s = super::similar_rows(&json, "thex").unwrap();
+        assert_eq!((s["name"].as_str(), s["streams"].as_array().unwrap().len()), (Some("TheX"), 2));
+        // Twitch's answer when it has no "also watch" list: everyone's popular channels
+        json["data"]["personalSections"][0]["type"] = "POPULAR_SECTION".into();
+        assert!(super::similar_rows(&json, "thex").unwrap()["streams"].as_array().unwrap().is_empty());
     }
 
     #[test]

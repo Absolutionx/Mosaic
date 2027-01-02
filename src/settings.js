@@ -119,6 +119,7 @@ export const DEFAULTS = {
   liveChannelsCount: 5,      // before Show More. 0 = all, -1 = none (the section is hidden)
   liveChannelsSource: "recommended", // "recommended" (Twitch's, for you; "top" without a linked account) | "top" | "categories" (live in the ones you follow)
   sidebarCategories: "recommended", // the section under Live Channels: "off" | "recommended" (Twitch's, for you) | "followed"
+  sidebarSimilar: true,      // while you watch a Twitch stream: what its viewers also watch, in place of the categories
   showOfflineFollowed: true,
   followedSort: "viewers",   // "viewers" | "name"
   favoritesOrder: "live",    // "live" (live first, most viewers first) | "custom" (the order you dragged them into)

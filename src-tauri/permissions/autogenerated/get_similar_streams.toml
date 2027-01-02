@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-similar-streams"
+description = "Enables the get_similar_streams command without any pre-configured scope."
+commands.allow = ["get_similar_streams"]
+
+[[permission]]
+identifier = "deny-get-similar-streams"
+description = "Denies the get_similar_streams command without any pre-configured scope."
+commands.deny = ["get_similar_streams"]

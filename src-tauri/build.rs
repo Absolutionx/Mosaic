@@ -103,6 +103,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_channel_prediction",
     "get_followed_games",
     "get_recommended_streams",
+    "get_similar_streams",
     "get_recommended_games",
     "get_streams_for_game_ids",
     "live_source",

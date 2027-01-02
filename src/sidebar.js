@@ -175,13 +175,14 @@ export class ChannelsSidebar {
           this.refreshFollowed();
           this.refreshTopLive();
           this.refreshCategories();
+          this.refreshSimilar();
         });
       }
       this._stale = true;
       if (getSetting("hypeTrainNotify") || getSetting("preloadFavorites")) jobs.push(this.refreshFollowed());
     } else {
       this._stale = false;
-      jobs.push(this.refreshFollowed(), this.refreshTopLive(), this.refreshCategories());
+      jobs.push(this.refreshFollowed(), this.refreshTopLive(), this.refreshCategories(), this.refreshSimilar());
     }
     await Promise.all(jobs);
   }
@@ -818,28 +819,83 @@ export class ChannelsSidebar {
     this._hidePreview();
     this.topLiveListEl.innerHTML = "";
     const visible = rows.filter((s) => !isHidden(s.user_login)); // without the channels the user hid
+    this.renderSimilar(); // hidden channels may have changed
     const count = Number(getSetting("liveChannelsCount")) || Infinity; // Settings > Sidebar (0 = all)
     const most = Math.min(visible.length, Math.max(count, 20)); // Show More goes up to 20: Browse has the rest
     if (this.topLiveMoreBtn) {
       this.topLiveMoreBtn.style.display = most > count ? "" : "none";
       this.topLiveMoreBtn.textContent = this._allTopLive ? "Show Less" : "Show More";
     }
-    for (const s of visible.slice(0, this._allTopLive ? most : count)) {
-      const ch = {
-        id: s.user_id,
-        login: s.user_login,
-        name: s.user_name,
-        avatar: this.avatars.get(s.user_id) || "",
-        live: true,
-        viewers: s.viewer_count,
-        title: s.title,
-        game: s.game_name,
-        dropsEnabled: streamHasDropsEnabled(s),
-        thumbnail: s.thumbnail_url || "",
-        startedAt: s.started_at || "",
-      };
-      this.topLiveListEl.appendChild(this.buildChannelRow(ch));
+    for (const s of visible.slice(0, this._allTopLive ? most : count)) this.topLiveListEl.appendChild(this._streamRow(s));
+  }
+
+  // a Helix /streams row as a sidebar row
+  _streamRow(s) {
+    return this.buildChannelRow({
+      id: s.user_id,
+      login: s.user_login,
+      name: s.user_name,
+      avatar: this.avatars.get(s.user_id) || s.profile_image_url || "",
+      live: true,
+      viewers: s.viewer_count,
+      title: s.title,
+      game: s.game_name,
+      dropsEnabled: streamHasDropsEnabled(s),
+      thumbnail: s.thumbnail_url || "",
+      startedAt: s.started_at || "",
+    });
+  }
+
+  // the Twitch channel you're watching live ("" for none), from main.js
+  setWatching(login, now = false) {
+    login = String(login || "").toLowerCase();
+    clearTimeout(this._watchingTimer);
+    if (login === (this._watching || "")) return;
+    // switching streams stops the old one first: the list waits for the new one rather than going and coming back
+    if (!login && !now) { this._watchingTimer = setTimeout(() => this.setWatching("", true), 2500); return; }
+    this._watching = login;
+    this._allSimilar = false;
+    this.refreshSimilar();
+  }
+
+  // "X Viewers Also Watch" in place of the categories while you watch X, as on twitch.tv (Settings > Sidebar > Viewers
+  // also watch). asked for again every 5 minutes. until the answer is in, and when there's nothing in it, the
+  // categories stay
+  async refreshSimilar(force = false) {
+    const login = getSetting("sidebarSimilar") && !isKick() ? this._watching : "";
+    if (!login) { this._similarTurn = (this._similarTurn || 0) + 1; this._similar = null; this.renderSimilar(); return; }
+    if (!force && this._similar?.login === login && Date.now() - this._similar.at < 5 * 60_000) return;
+    const turn = this._similarTurn = (this._similarTurn || 0) + 1;
+    let answer;
+    try {
+      answer = await invoke("get_similar_streams", { channel: login });
+    } catch (err) {
+      console.warn("[sidebar] couldn't load what its viewers also watch:", err);
+      if (turn === this._similarTurn && this._similar?.login !== login) { this._similar = null; this.renderSimilar(); }
+      return;
     }
+    if (turn !== this._similarTurn) return; // another stream, or none, meanwhile
+    this._similar = { login, at: Date.now(), name: answer?.name || login, rows: answer?.streams || [] };
+    this.renderSimilar();
+  }
+
+  renderSimilar() {
+    const box = document.getElementById("sidebar-similar");
+    if (!box) return;
+    const { login, name, rows } = this._similar || { rows: [] };
+    const mine = new Set(this.followed.map((ch) => ch.login)); // the ones you follow are right above
+    const visible = rows.filter((s) => s.user_login !== login && !mine.has(s.user_login) && !isHidden(s.user_login));
+    this._hidePreview();
+    box.hidden = !visible.length;
+    document.getElementById("sidebar-games")?.classList.toggle("replaced", !box.hidden);
+    const list = box.querySelector(".sidebar-similar-list");
+    if (!visible.length) { list.replaceChildren(); return; }
+    box.querySelector(".sidebar-section-title").textContent = `${name} Viewers Also Watch`;
+    const more = box.querySelector(".sidebar-show-more");
+    more.style.display = visible.length > 5 ? "" : "none";
+    more.textContent = this._allSimilar ? "Show Less" : "Show More";
+    more.onclick = () => { this._allSimilar = !this._allSimilar; this.renderSimilar(); };
+    list.replaceChildren(...visible.slice(0, this._allSimilar ? Infinity : 5).map((s) => this._streamRow(s)));
   }
 
   // ---- collapsed sidebar: a strip of live channels' avatars (GitHub issue #1, like Twitch's) ----

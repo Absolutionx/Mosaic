@@ -103,6 +103,7 @@ permissions = [
   "allow-get-channel-prediction",
   "allow-get-followed-games",
   "allow-get-recommended-streams",
+  "allow-get-similar-streams",
   "allow-get-recommended-games",
   "allow-get-streams-for-game-ids",
   "allow-live-source",

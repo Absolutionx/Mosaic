@@ -1381,6 +1381,9 @@ onSettingChange((id, v) => {
       if (id === "sidebarCategories") sidebar.refreshCategories(true);
       else sidebar.refreshTopLive();
       break;
+    case "sidebarSimilar":
+      sidebar.refreshSimilar(true);
+      break;
     case "liveChannelsCount":
       sidebar.refreshTopLive?.();
       break;
@@ -1921,6 +1924,7 @@ async function resolveKickDvr(channel, info) {
 const endRelay = () => { invoke("stop_stream").catch((err) => console.warn("[main] failed to stop relay:", err)); };
 
 async function attachKickStream(channel, info, statusText) {
+  sidebar.setWatching(""); // a stream that carries on on Kick: nothing on Twitch to compare with
   endRelay();
   session.kickFailover = { channel };
   // we're on Kick now, so a reload should resume Kick, not retry the ended Twitch channel. `channel` is the Kick slug the failover resolved to
@@ -2381,6 +2385,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
         // go through start() (not attachHlsLive directly) so every control it sets up (PiP, overlay, cursor auto-hide, seek bar, quality menu, poller) is initialized. the nativeHlsLive opt just swaps the MSE attach for hls.js inside attachStream
         playbackControls.start(channel, m3u8Url, session.currentQuality, 0, 0, { nativeHlsLive: true });
         if (!playbackStarted()) return;
+        sidebar.setWatching(channel); // "X Viewers Also Watch" in the sidebar
         resyncChannelInfoBarVisibility();
 
         // same background live-DVR + info-bar refresh the MSE path sets up, so DVR seeking and the viewer count work here too
@@ -2428,6 +2433,7 @@ async function watchChannel(channel, stream, { keepChat = false } = {}) {
     videoPlaceholder.style.display = "none";
     playbackControls.start(channel, relayUrl, session.currentQuality);
     if (!playbackStarted()) return;
+    sidebar.setWatching(channel); // "X Viewers Also Watch" in the sidebar
     resyncChannelInfoBarVisibility();
 
     // fetch live VOD info in the background so live-DVR is ready the moment the user seeks past the buffer. fire-and-forget: on failure live-DVR stays unavailable and seeking clamps
@@ -3056,6 +3062,7 @@ for (const ev of ["pause", "emptied"]) document.addEventListener(ev, () => { if 
 }
 
 function syncWatchBtn() {
+  if (!session.playing) sidebar.setWatching("");
   watchBtn.textContent = session.playing ? "Stop" : "Watch";
   watchBtn.closest(".channel-launcher").classList.toggle("idle", !session.playing); // no Watch button on Twitch: it's a search
 }

@@ -383,6 +383,7 @@ fn main() {
             helix::get_channel_prediction,
             helix::get_followed_games,
             helix::get_recommended_streams,
+            helix::get_similar_streams,
             helix::get_recommended_games,
             helix::get_streams_for_game_ids,
             helix::get_channel_poll,
