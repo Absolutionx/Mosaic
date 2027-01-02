@@ -80,13 +80,20 @@
         <div><span>Mosaic</span><b>$0<small> / month</small></b></div>
       </div>
       <div class="hint pricing">Comparison for ad filtering and live rewind. <a href="https://help.twitch.tv/s/article/turbo-pricing-by-country?language=en_US">Turbo web pricing</a> varies by region.</div>
-      <div class="live-demo">
+      <div class="live-demo" tabindex="0" role="group" aria-label="Live DVR demo" aria-describedby="dvr-keys">
         <div class="choice"><label><input type="checkbox" id="recording" checked> Recording available</label><span>Race demo</span></div>
         <div class="live-scene"><canvas id="race" aria-hidden="true"></canvas><b id="behind">3 hours behind live</b><span id="live-title">Sunrise circuit</span><span id="mph"></span></div>
         <div class="deck">
           <div class="track"><div id="peek" hidden><canvas width="192" height="100"></canvas><b></b></div><input type="range" id="scrub" aria-label="Live stream position" min="0" max="10800" value="0"></div>
-          <div class="readout"><span id="start">00:00:00</span><output id="elapsed">00:00:00</output><span>03:00:00</span></div>
-          <div class="moments"><button id="playRace">Play</button><button id="begin">3 hours back</button><button id="back">5 seconds back</button><button id="edge">● Go live</button></div>
+          <div class="readout"><span id="elapsed">00:00:00</span><span>Live · <span id="live-time">03:00:00</span></span></div>
+          <div class="moments">
+            <button id="begin">Start</button>
+            <button id="back" aria-label="Back 5 seconds">−5s</button>
+            <button id="playRace">Play</button>
+            <button id="forward" aria-label="Forward 5 seconds">+5s</button>
+            <button id="edge">● Go live</button>
+          </div>
+          <div id="dvr-keys">Click the player to use shortcuts · ← / → 5s · J / L 10s · Space or K to play or pause · Home to start · End to go live</div>
         </div>
       </div>
       <div class="limits">

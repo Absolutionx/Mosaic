@@ -215,6 +215,18 @@ output { color: #64f6ca }
 #scrub { appearance: none; cursor: pointer; width: 100%; height: 8px; margin: 8px 0 14px; border-radius: 5px; background: linear-gradient(90deg,#ae78ff,#fe729c var(--played),#474358 var(--played)) }
 #scrub::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; background: white; border-radius: 50%; box-shadow: 0 0 14px #f084ff }
 #edge { background: #ac1846; color: white }
+.live-demo:focus-visible { outline: 2px solid #83e7da; outline-offset: 4px }
+.live-demo .moments { display:flex; gap:clamp(4px,1vw,12px) }
+.live-demo .moments button { padding-inline:clamp(5px,1.2vw,16px); font-variant-numeric:tabular-nums }
+#playRace { min-width: 5em }
+#elapsed { color:#64f6ca }
+#dvr-keys { margin-top:16px; font-size:13px; color:#babbd6 }
+@media(max-width: 480px) {
+  .live-demo .moments button { font-size:12px; min-width:0 }
+  #playRace { width:52px }
+  #edge { white-space:nowrap }
+  #dvr-keys { display:none }
+}
 .moments button:disabled { opacity: .55; cursor: default }
 
 

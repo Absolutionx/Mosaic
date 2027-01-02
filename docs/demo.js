@@ -81,43 +81,60 @@ function race(canvas,t,shot=tracks[stage(t)][1]){
 }
 
 const raceView=$('race'),play=$('playRace'),peek=$('peek');
-let playing=!reduced,position=0,liveTime=0,scrubbing=false;
+const player=raceView.closest('.live-demo');
+let playing=!reduced,position=0,liveEdge=Number(scrub.max),scrubbing=false;
 function resizeCanvas(canvas) {
   const scale=Math.min(2,devicePixelRatio);
   canvas.width=Math.round(canvas.clientWidth*scale);
   canvas.height=Math.round(canvas.clientHeight*scale);
 }
 function renderRace(){
-  const seconds=floor(position),lag=10800-seconds;
+  const seconds=floor(position),lag=liveEdge-seconds;
+  scrub.max=liveEdge;
+  scrub.min=recording.checked?0:liveEdge-120;
   const label=lag===10800?'3 hours behind live':lag===5?'5 seconds behind live':lag?time(lag)+' behind live':'● LIVE';
   scrub.value=seconds;
-  scrub.setAttribute('aria-valuetext',label);
-  scrub.style.setProperty('--played',(seconds-scrub.min)/(10800-scrub.min)*100+'%');
+  scrub.setAttribute('aria-valuetext',time(seconds)+' · '+label);
+  scrub.style.setProperty('--played',(seconds-scrub.min)/(liveEdge-scrub.min)*100+'%');
   $('behind').textContent=label;
   $('elapsed').textContent=time(seconds);
+  $('live-time').textContent=time(liveEdge);
   $('live-title').textContent=tracks[stage(position)][0];
-  $('mph').textContent=speed(position+liveTime)+' km/h';
-  $('edge').disabled=!lag&&playing;
+  $('mph').textContent=speed(position)+' km/h';
+  for(const [id,disabled] of [['back',seconds<=Number(scrub.min)],['forward',!lag],['edge',!lag&&playing]]){
+    if(disabled && document.activeElement===$(id))player.focus({preventScroll:true});
+    $(id).disabled=disabled;
+  }
   play.textContent=playing?'Pause':'Play';
-  race(raceView,position+liveTime);
+  race(raceView,position);
 }
 function seekTo(value){
-  position=Math.max(Number(scrub.min),Math.min(10800,value));
-  if(position<10680)liveTime=0;
+  position=Math.max(Number(scrub.min),Math.min(liveEdge,value));
   renderRace();
 }
 function togglePlay(){playing=!playing;renderRace()}
 play.onclick=togglePlay;
-raceView.onclick=togglePlay;
+raceView.onclick=()=>{player.focus({preventScroll:true});togglePlay()};
 $('begin').onclick=()=>seekTo(Number(scrub.min));
-$('back').onclick=()=>seekTo(10795);
-$('edge').onclick=()=>{playing=true;seekTo(10800)};
+$('back').onclick=()=>seekTo(position-5);
+$('forward').onclick=()=>seekTo(position+5);
+$('edge').onclick=()=>{playing=true;seekTo(liveEdge)};
 recording.onchange=()=>{
-  scrub.min=recording.checked?0:10680;
-  $('start').textContent=time(scrub.min);
-  $('begin').textContent=recording.checked?'3 hours back':'2 minutes back';
+  scrub.min=recording.checked?0:liveEdge-120;
   seekTo(position);
 };
+player.addEventListener('keydown',event=>{
+  if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.target===recording)return;
+  const key=event.key.toLowerCase();
+  const step={arrowleft:-5,arrowright:5,j:-10,l:10}[key];
+  if(step)seekTo(position+step);
+  else if(key==='home')seekTo(Number(scrub.min));
+  else if(key==='end')$('edge').click();
+  else if(key==='k'||key===' '){
+    if(!event.repeat)togglePlay();
+  }else return;
+  event.preventDefault();
+});
 scrub.oninput=()=>seekTo(scrub.valueAsNumber);
 scrub.onpointerdown=()=>{scrubbing=true};
 window.addEventListener('pointerup',()=>{scrubbing=false});
@@ -126,7 +143,7 @@ scrub.onpointermove=e=>{
   if(e.pointerType==='touch')return;
   const r=scrub.getBoundingClientRect();
   const pct=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
-  const t=Number(scrub.min)+(10800-scrub.min)*pct;
+  const t=Number(scrub.min)+(liveEdge-scrub.min)*pct;
   peek.hidden=false;
   peek.style.left=Math.max(99,Math.min(r.width-99,pct*r.width))+'px';
   peek.querySelector('b').textContent=time(t)+' · '+tracks[stage(t)][0];
@@ -270,8 +287,8 @@ function tick(now){
   if(now-last<33)return;
   const dt=Math.min(.1,(now-last)/1000);last=now;
   if(visible.has(raceView)&&playing&&!scrubbing){
-    if(position===10800)liveTime+=dt;
-    else position=Math.min(10800,position+dt);
+    position+=dt;
+    liveEdge=Math.max(liveEdge,floor(position));
     renderRace();
   }
   if(visible.has(streams)&&moving){
