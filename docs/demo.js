@@ -82,6 +82,8 @@ function race(canvas,t,shot=tracks[stage(t)][1]){
 
 const raceView=$('race'),play=$('playRace'),peek=$('peek');
 const player=raceView.closest('.live-demo');
+const bufferSeconds=120;
+const earliest=()=>recording.checked?0:liveEdge-bufferSeconds;
 let playing=!reduced,position=0,liveEdge=Number(scrub.max),scrubbing=false;
 function resizeCanvas(canvas) {
   const scale=Math.min(2,devicePixelRatio);
@@ -91,7 +93,7 @@ function resizeCanvas(canvas) {
 function renderRace(){
   const seconds=floor(position),lag=liveEdge-seconds;
   scrub.max=liveEdge;
-  scrub.min=recording.checked?0:liveEdge-120;
+  scrub.min=earliest();
   const label=lag===10800?'3 hours behind live':lag===5?'5 seconds behind live':lag?time(lag)+' behind live':'● LIVE';
   scrub.value=seconds;
   scrub.setAttribute('aria-valuetext',time(seconds)+' · '+label);
@@ -109,7 +111,7 @@ function renderRace(){
   race(raceView,position);
 }
 function seekTo(value){
-  position=Math.max(Number(scrub.min),Math.min(liveEdge,value));
+  position=Math.max(earliest(),Math.min(liveEdge,value));
   renderRace();
 }
 let feedbackTimer;
@@ -131,10 +133,19 @@ $('begin').onclick=()=>seekTo(Number(scrub.min));
 $('back').onclick=()=>skip(-5);
 $('forward').onclick=()=>skip(5);
 $('edge').onclick=()=>{playing=true;seekTo(liveEdge)};
-recording.onchange=()=>{
-  scrub.min=recording.checked?0:liveEdge-120;
-  seekTo(position);
-};
+function updateWindow(){
+  const full=recording.checked;
+  player.classList.toggle('buffer-only',!full);
+  $('dvr-mode').textContent=full?'Full stream':'2-minute buffer';
+  $('range-label').textContent=full?'From start':'Last 2 min';
+  $('begin').textContent=full?'Start':'−2 min';
+  $('begin').setAttribute('aria-label',full?'Jump to stream start':'Jump to buffer start');
+  clearTimeout(feedbackTimer);
+  $('seek-feedback').textContent='';
+  peek.hidden=true;
+  seekTo(earliest());
+}
+recording.onchange=updateWindow;
 const replay=seek.closest('.vod');
 function shortcutPlayer(target){
   if(target.isContentEditable || target.closest('textarea,select,[role="textbox"]'))return null;
@@ -199,7 +210,7 @@ scrub.onpointermove=e=>{
 };
 scrub.onpointerleave=()=>{peek.hidden=true};
 new ResizeObserver(()=>{resizeCanvas(raceView);renderRace()}).observe(raceView);
-renderRace();
+updateWindow();
 
 // Independent motion layers for the four sample channels.
 let moving=!reduced,seconds=0,dragged;
