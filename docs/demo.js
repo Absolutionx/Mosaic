@@ -123,18 +123,50 @@ recording.onchange=()=>{
   scrub.min=recording.checked?0:liveEdge-120;
   seekTo(position);
 };
-player.addEventListener('keydown',event=>{
-  if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.target===recording)return;
+const replay=seek.closest('.vod');
+function shortcutPlayer(target){
+  if(target.isContentEditable || target.closest('textarea,select,[role="textbox"]') ||
+     (target.matches('input') && ![recording,scrub,seek].includes(target)))return null;
+  // A click on the artwork or page background can leave focus on the body.
+  // Prefer focused controls while visible, then the player nearest the viewport center.
+  let closest=null, distance=Infinity;
+  for(const panel of [player,replay]){
+    const rect=panel.getBoundingClientRect();
+    const visibleHeight=Math.min(rect.bottom,innerHeight)-Math.max(0,rect.top);
+    if(visibleHeight<=0)continue;
+    if(panel.contains(target))return panel;
+    const offset=Math.abs((rect.top+rect.bottom-innerHeight)/2);
+    if(visibleHeight>=Math.min(rect.height,innerHeight)*.45 && offset<distance){
+      closest=panel;
+      distance=offset;
+    }
+  }
+  return closest;
+}
+document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.isComposing)return;
   const key=event.key.toLowerCase();
-  const step={arrowleft:-5,arrowright:5,j:-10,l:10}[key];
-  if(step)seekTo(position+step);
+  const arrow=event.shiftKey?10:5;
+  const onTimeline=event.target===scrub||event.target===seek;
+  const step={arrowleft:-arrow,arrowright:arrow,j:-10,l:10}[key] ||
+    (onTimeline && {arrowup:arrow,arrowdown:-arrow}[key]);
+  if(!step&&!['home','end','k',' '].includes(key))return;
+  const panel=shortcutPlayer(event.target);
+  if(!panel)return;
+  if(!step && (!panel.contains(event.target)||event.target===recording))return;
+  if(panel===replay){
+    if(!step)return;
+    seek.value=seek.valueAsNumber+step;
+    updateReplay();
+  }
+  else if(step)seekTo(position+step);
   else if(key==='home')seekTo(Number(scrub.min));
   else if(key==='end')$('edge').click();
   else if(key==='k'||key===' '){
     if(!event.repeat)togglePlay();
   }else return;
   event.preventDefault();
-});
+},{capture:true});
 scrub.oninput=()=>seekTo(scrub.valueAsNumber);
 scrub.onpointerdown=()=>{scrubbing=true};
 window.addEventListener('pointerup',()=>{scrubbing=false});
