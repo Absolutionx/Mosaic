@@ -15,7 +15,7 @@
 ![Illustrated MultiView demo with four Twitch streams and chat for the selected channel](assets/multiview.png)
 
 - **MultiView** — Watch Twitch streams side by side or spotlight one above the rest. Choose which stream you hear and follow its chat.
-- **Live DVR** — Go back five seconds or three hours when a recording is available. Without one, rewind about two minutes.
+- **Live DVR** — Rewind to any point in the live stream, right back to the beginning, when the full recording is available. Without a recording, you can still rewind through the recent playback buffer.
 - **Drops and Channel Points** — Sign in once with Twitch’s device login to auto-claim earned Drops and bonus points. Redeem rewards and see redemptions in chat.
 - **Clips and recordings** — Press `Alt + S` on desktop to save the last two minutes of a live Twitch stream. Find highlights in recordings with the chat heatmap.
 

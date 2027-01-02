@@ -112,12 +112,24 @@ function seekTo(value){
   position=Math.max(Number(scrub.min),Math.min(liveEdge,value));
   renderRace();
 }
+let feedbackTimer;
+function skip(seconds){
+  const before=floor(position);
+  seekTo(position+seconds);
+  const delta=floor(position)-before;
+  const feedback=$('seek-feedback');
+  const action=delta ? (delta>0?'+' : '−')+abs(delta)+'s' :
+    seconds>0?'Live':recording.checked?'Start':'Buffer start';
+  feedback.textContent=action+'  ·  '+time(position);
+  clearTimeout(feedbackTimer);
+  feedbackTimer=setTimeout(()=>{feedback.textContent=''},950);
+}
 function togglePlay(){playing=!playing;renderRace()}
 play.onclick=togglePlay;
 raceView.onclick=()=>{player.focus({preventScroll:true});togglePlay()};
 $('begin').onclick=()=>seekTo(Number(scrub.min));
-$('back').onclick=()=>seekTo(position-5);
-$('forward').onclick=()=>seekTo(position+5);
+$('back').onclick=()=>skip(-5);
+$('forward').onclick=()=>skip(5);
 $('edge').onclick=()=>{playing=true;seekTo(liveEdge)};
 recording.onchange=()=>{
   scrub.min=recording.checked?0:liveEdge-120;
@@ -125,8 +137,11 @@ recording.onchange=()=>{
 };
 const replay=seek.closest('.vod');
 function shortcutPlayer(target){
-  if(target.isContentEditable || target.closest('textarea,select,[role="textbox"]') ||
-     (target.matches('input') && ![recording,scrub,seek].includes(target)))return null;
+  if(target.isContentEditable || target.closest('textarea,select,[role="textbox"]'))return null;
+  if(target.matches('input') && ![recording,scrub,seek].includes(target)){
+    const rect=target.getBoundingClientRect();
+    if(target.type!=='range'||(rect.bottom>0 && rect.top<innerHeight))return null;
+  }
   // A click on the artwork or page background can leave focus on the body.
   // Prefer focused controls while visible, then the player nearest the viewport center.
   let closest=null, distance=Infinity;
@@ -134,6 +149,7 @@ function shortcutPlayer(target){
     const rect=panel.getBoundingClientRect();
     const visibleHeight=Math.min(rect.bottom,innerHeight)-Math.max(0,rect.top);
     if(visibleHeight<=0)continue;
+    if(panel.matches(':hover'))return panel;
     if(panel.contains(target))return panel;
     const offset=Math.abs((rect.top+rect.bottom-innerHeight)/2);
     if(visibleHeight>=Math.min(rect.height,innerHeight)*.45 && offset<distance){
@@ -159,7 +175,7 @@ document.addEventListener('keydown',event=>{
     seek.value=seek.valueAsNumber+step;
     updateReplay();
   }
-  else if(step)seekTo(position+step);
+  else if(step)skip(step);
   else if(key==='home')seekTo(Number(scrub.min));
   else if(key==='end')$('edge').click();
   else if(key==='k'||key===' '){
