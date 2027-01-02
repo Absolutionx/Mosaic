@@ -4,7 +4,6 @@
 
 <p align="center">
   <a href="https://github.com/Absolutionx/Mosaic/releases/latest"><strong>Download Mosaic ↓</strong></a> &nbsp; · &nbsp;
-  <a href="https://absolutionx.github.io/Mosaic/">Live demos</a> &nbsp; · &nbsp;
   <a href="guides/viewing.md">Viewer guide</a> &nbsp; · &nbsp;
   <a href="guides/viewing.md#keyboard-shortcuts">Shortcuts</a> &nbsp; · &nbsp;
   <a href="guides/development.md">Build from source</a>
@@ -15,7 +14,7 @@
 ![Illustrated MultiView demo with four Twitch streams and chat for the selected channel](assets/multiview.png)
 
 - **MultiView** — Watch Twitch streams side by side or spotlight one above the rest. Choose which stream you hear and follow its chat.
-- **Live DVR** — Rewind to any point in the live stream, right back to the beginning, when the full recording is available. Without a recording, you can still rewind through the recent playback buffer.
+- **Live DVR** — When VODs are enabled, rewind to any point in the live stream, all the way back to the beginning. With VODs disabled, you can still replay recent moments.
 - **Drops and Channel Points** — Sign in once with Twitch’s device login to auto-claim earned Drops and bonus points. Redeem rewards and see redemptions in chat.
 - **Clips and recordings** — Press `Alt + S` on desktop to save the last two minutes of a live Twitch stream. Find highlights in recordings with the chat heatmap.
 
