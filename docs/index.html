@@ -31,9 +31,9 @@
     <div class="hero">
       <a class="release" href="https://github.com/Absolutionx/Mosaic/releases/latest"><i></i><span id="version">Latest release</span> <b>›</b></a>
       <h1>Skip Twitch ads.<br><span>Rewind live.</span></h1>
-      <p><b>Ad blocking + Live DVR. Free with Mosaic.</b><br>No Twitch Turbo required.</p>
+      <p><b>Ad blocking + Live DVR. Free with Mosaic.</b><br>Made for Twitch and Kick.</p>
       <div class="actions">
-        <a class="button primary" data-platform="windows" href="https://github.com/Absolutionx/Mosaic/releases/latest">
+        <a class="button primary" id="main-download" data-platform="windows" href="https://github.com/Absolutionx/Mosaic/releases/latest">
           <svg viewBox="0 0 24 24" class="filled"><path d="M1 4l9-1.3V11H1zm10.5-1.5L23 1v10H11.5zM1 12.5h9v8.8L1 20zm10.5 0H23V23l-11.5-1.5z"/></svg>Download for Windows</a>
         <a class="button" href="https://github.com/Absolutionx/Mosaic">
           <svg class="filled" viewBox="0 0 24 24"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.26.8-.58v-2.2c-3.34.73-4.04-1.41-4.04-1.41-.55-1.4-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.85 1.24 1.85 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.31-5.47-1.34-5.47-5.94 0-1.31.47-2.39 1.24-3.23-.12-.31-.54-1.53.12-3.19 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.3-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.19a4.65 4.65 0 0 1 1.24 3.23c0 4.61-2.81 5.63-5.49 5.93.43.37.82 1.11.82 2.24v3.24c0 .32.22.69.82.57A12 12 0 0 0 12 .5Z"/></svg>View on GitHub</a>
@@ -75,11 +75,6 @@
       <small>Twitch ad blocking + Live DVR</small>
       <h2>Rewind to the start.<br><span>Watch for free.</span></h2>
       <p class="intro">Mosaic filters Twitch ads automatically. With VODs enabled, you can rewind to any point in a live stream, all the way back to the beginning.</p>
-      <div class="cost">
-        <div><span>Twitch Turbo</span><b>$11.99<small> / month</small></b></div>
-        <div><span>Mosaic</span><b>$0<small> / month</small></b></div>
-      </div>
-      <div class="hint pricing">Comparison for ad filtering and live rewind. <a href="https://help.twitch.tv/s/article/turbo-pricing-by-country?language=en_US">Turbo web pricing</a> varies by region.</div>
       <div class="live-demo" tabindex="0" role="group" aria-label="Live DVR demo" aria-describedby="dvr-keys">
         <div class="choice"><label><input type="checkbox" id="recording" checked> VODs enabled</label><span id="dvr-mode" role="status">Full stream</span></div>
         <div class="live-scene">
@@ -208,8 +203,8 @@
     <section class="columns" id="faq">
       <div><small>FAQ</small><h2>Before you <br>tune in.</h2></div>
       <div>
-        <details><summary>How does ad blocking work?</summary><p>Mosaic’s built-in player automatically filters Twitch ads to keep your stream playing through ad breaks. Just open a stream. No extensions, extra setup or Turbo subscription required.</p></details>
-        <details><summary>Does Mosaic include Twitch Turbo?</summary><p>Mosaic offers ad filtering and Live DVR for free in its own player. Twitch also offers <a href="https://help.twitch.tv/s/article/stream-rewind?language=en_US">Stream Rewind</a> to channel subscribers. It doesn’t grant a Turbo subscription, account perks or ad filtering on other devices. <a href="https://www.twitch.tv/turbo">See Twitch Turbo benefits</a>.</p></details>
+        <details><summary>How does ad blocking work?</summary><p>Mosaic’s built-in player automatically filters Twitch ads to keep your stream playing through ad breaks. Just open a stream. No extensions or extra setup required.</p></details>
+        <details><summary>Can I rewind any live stream?</summary><p>If the channel has VODs enabled on Twitch, you can go back to any point, right to the start of the stream. If it doesn’t, you can still replay the last few moments.</p></details>
         <details><summary>Is Mosaic free?</summary><p>Yes. Mosaic is open source under the MIT license. You can <a href="https://github.com/Absolutionx/Mosaic">read the code on GitHub</a> or build it yourself.</p></details>
         <details><summary>Can I choose which stream I hear?</summary><p>Yes. Twitch MultiView lets you focus audio on one stream or adjust each tile separately. Turn on Sound in the demo to hear simulated ambient effects. Choose a stream to hear it and adjust its volume.</p></details>
         <details><summary>Do I need Streamlink or FFmpeg?</summary><p>Mosaic has a built-in Twitch player. You can also select Streamlink and FFmpeg in the player settings.</p></details>

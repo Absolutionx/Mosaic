@@ -9,7 +9,7 @@
   <a href="guides/development.md">Build from source</a>
 </p>
 
-**Mosaic** is a free, open-source app for Twitch and Kick. The built-in player filters Twitch ads and lets you rewind live streams without a Twitch Turbo subscription.
+**Mosaic** is a free, open-source app for Twitch and Kick. The built-in player filters Twitch ads and lets you rewind live streams, all for free.
 
 ![Illustrated MultiView demo with four Twitch streams and chat for the selected channel](assets/multiview.png)
 

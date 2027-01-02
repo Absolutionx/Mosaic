@@ -47,6 +47,27 @@ toggle.addEventListener('click', () => {
   toggle.setAttribute('aria-pressed', !messages.hidden);
 });
 
+// The main button fits the visitor's device: the Android app on an Android phone, and the list of downloads where there
+// isn't one obvious file (a Mac can be either chip) or no app at all (iPhone).
+const agent = navigator.userAgent;
+const main = document.querySelector('#main-download');
+const icons = {
+  android: '<path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10.5 18.5h3"/>',
+  any: '<use href="#download"/>'
+};
+function setMain(icon, label, also) {
+  main.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[icon] + '</svg>' + label;
+  if (also) document.querySelector('.hero .other').textContent = also;
+}
+if (/Android/i.test(agent)) {
+  main.dataset.platform = 'android';
+  setMain('android', 'Download for Android', 'Also on Windows, macOS and Linux ↘');
+} else if (!/Windows/i.test(agent)) {
+  delete main.dataset.platform;
+  main.href = '#downloads';
+  setMain('any', 'See all downloads', 'For Windows, Android, macOS and Linux ↘');
+}
+
 // Keep the release page as a working fallback for missing assets or API limits.
 async function resolveDownloads() {
   const repo = 'Absolutionx/Mosaic';
