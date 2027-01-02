@@ -208,9 +208,6 @@ output { color: #64f6ca }
 .choice,.live-scene { display: flex; align-items: center; justify-content: space-between; padding: 16px 3%; font-weight: 600 }
 .choice span { font-size: 14px; color: #babbd6 }
 #dvr-mode { color: #68f4d5; background: #64f6ca12; padding: 4px 10px; border-radius: 8px }
-.buffer-only #dvr-mode { color: #ffd89a; background: #ffba581a }
-.buffer-only #range-label { color: #ffd89a }
-.buffer-only #scrub { background: linear-gradient(90deg,#ffac57,#ffdc94 var(--played),#504035 var(--played)) }
 .choice label { display: flex; gap: 9px; align-items: center; cursor: pointer }
 .choice input { accent-color: #8654ff; width: 19px; height: 19px; margin: 0 }
 .live-scene { background: linear-gradient(transparent 50%,#111221),url(drift.webp) center 54%/cover; height: clamp(210px,28vw,360px); align-items: start; flex-direction: column }

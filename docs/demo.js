@@ -135,7 +135,6 @@ $('forward').onclick=()=>skip(5);
 $('edge').onclick=()=>{playing=true;seekTo(liveEdge)};
 function updateWindow(){
   const full=recording.checked;
-  player.classList.toggle('buffer-only',!full);
   $('dvr-mode').textContent=full?'Full stream':'2-minute buffer';
   $('range-label').textContent=full?'From start':'Last 2 min';
   $('begin').textContent=full?'Start':'−2 min';
