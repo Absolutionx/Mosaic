@@ -632,6 +632,7 @@ export class PlaybackControls {
   async togglePip() {
     try {
       if (this.nativePipWindow) {
+        await this._unpark(); // the picture is back before the window goes
         // restoration lives in the tauri://destroyed handler, which fires for our button and the window's own X alike, one path for every close
         this._closeNativePip();
       } else if (this.docPipWindow) {
@@ -683,8 +684,8 @@ export class PlaybackControls {
 
   // the tier that works everywhere, being a real OS window rather than a webview API WebView2 fakes.
   // it plays its own copy of the source (live: second relay subscriber; VOD: own hls.js at the
-  // current position); the main video keeps playing MUTED underneath so live stays at the edge and
-  // closing is an instant unmute
+  // current position). underneath, a Twitch live stream is frozen but keeps loading (_park, so the stream
+  // isn't decoded twice); anything else keeps playing MUTED. either way closing picks up right where it is
   async enterNativePip() {
     if (!this._currentSourceUrl) {
       console.warn("PiP: no active stream source to hand to the PiP window.");
@@ -747,17 +748,33 @@ export class PlaybackControls {
     this.nativePipWindow = win;
     this._nativePipRestore = { muted: this.videoEl.muted };
     this.videoEl.muted = true;
+    this._park();
     this.applyPipUiState(true);
     // fires for every way the window can die, our button, its X, or the OS, so restoration lives in one place
-    win.once("tauri://destroyed", () => {
+    win.once("tauri://destroyed", async () => {
       if (this.nativePipWindow !== win) return; // a newer PiP already replaced this one
       this.nativePipWindow = null;
       if (this._nativePipRestore) {
         this.videoEl.muted = this._nativePipRestore.muted;
         this._nativePipRestore = null;
       }
-      this.applyPipUiState(false);
+      await this._unpark(); // the "popped out" panel covers the old picture until the new one is there
+      if (!this.nativePipWindow) this.applyPipUiState(false);
     });
+  }
+
+  // see park() in stream-player.js. only the built-in Twitch live player can be frozen: recordings have to
+  // keep their position moving, and Kick's player manages its own buffer
+  _park() {
+    if (this.mseController?.park?.()) this._catchUpRate = 1;
+  }
+
+  _unpark() {
+    return this.mseController?.unpark?.() ?? Promise.resolve();
+  }
+
+  _parkedBehind() {
+    return this.mseController?.parkedBehind?.() ?? null;
   }
 
   // safe any time; state restoration happens in the tauri://destroyed handler, not here
@@ -809,7 +826,7 @@ export class PlaybackControls {
 
   // closes whichever tier is open (the placeholder shows for all three), including a stray native window we lost the handle to
   async closePipAnyTier() {
-    if (this.nativePipWindow) { this._closeNativePip(); return; }
+    if (this.nativePipWindow) { await this._unpark(); this._closeNativePip(); return; }
     if (this.docPipWindow) { this.docPipWindow.close(); return; }
     if (document.pictureInPictureElement) {
       await document.exitPictureInPicture().catch(() => {});
@@ -1526,8 +1543,8 @@ export class PlaybackControls {
     clearTimeout(this._autoStallDebounce);
     this._autoStallDebounce = setTimeout(() => {
       if (!this.autoQualityMode) return;
-      // only act if the video is genuinely still buffering (readyState < 3)
-      if (this.videoEl.readyState < HTMLVideoElement.HAVE_FUTURE_DATA) {
+      // only act if the video is genuinely still buffering (readyState < 3), not frozen behind the pop-out
+      if (this._parkedBehind() === null && this.videoEl.readyState < HTMLVideoElement.HAVE_FUTURE_DATA) {
         this._autoStallCount++;
         // recorded whether or not this stall crosses the step-down threshold, _maybeStepUpAutoQuality() uses it alone to refuse a step-up shortly after ANY stall
         this._lastStallAt = Date.now();
@@ -1759,6 +1776,8 @@ export class PlaybackControls {
       if (!Number.isFinite(started)) return null;
       return Math.max(0, (Date.now() - started) / 1000 - v.currentTime);
     }
+    const parked = this._parkedBehind();
+    if (parked !== null) return parked;
     const r = this._getActualBufferedRange?.();
     return r ? Math.max(0, r.end - v.currentTime) : 0;
   }
@@ -2161,6 +2180,7 @@ export class PlaybackControls {
   }
 
   togglePause() {
+    this._unpark();
     if (this.videoEl.paused || this.videoEl.ended) {
       this.videoEl.play().catch((err) => console.error("play() failed:", err));
     } else {
@@ -2273,6 +2293,7 @@ export class PlaybackControls {
 
   // Twitch live is limited to what the MSE feeder buffered (one byte stream from the live edge, no on-demand segments, trimBuffered() evicts past TRAILING_WINDOW). Kick shares this branch but has a real server-side DVR window via hls.js, so it can seek anywhere in that window
   seekToClickPosition(event) {
+    this._unpark();
     const rect = this.seekBarTrack.getBoundingClientRect();
     const clickRatio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
 
@@ -2347,6 +2368,7 @@ export class PlaybackControls {
 
   // backs the ArrowLeft/Right shortcuts. mirrors seekToClickPosition() (same live/VOD branching and live-buffer limit), just driven by a relative delta instead of an absolute click-ratio
   seekRelative(deltaSeconds) {
+    this._unpark(); // a key pressed while popped out: work from the real position
     if (this.isVod || this._liveDvr) {
       // VOD or live-DVR: HLS.js handles arbitrary seeking
       const total = this._liveDvr
@@ -2540,6 +2562,7 @@ export class PlaybackControls {
   }
 
   jumpToLive() {
+    this._unpark();
     this._catchUpSuspended = false; // explicitly going live: catch-up applies again
     if (this._liveDvr) {
       // signal main.js to switch back to the live relay (0 = live edge)
@@ -2695,6 +2718,7 @@ export class PlaybackControls {
 
   pollProgress() {
     if (!this.active) return;
+    if (this._parkedBehind() !== null) return; // frozen behind the pop-out: nothing moves, and the bar is covered
     this._updateCatchUp();
 
     const position = this.videoEl.currentTime;

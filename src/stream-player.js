@@ -219,6 +219,9 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
   // tracks currentTime across checkForStall() calls to detect a genuine freeze despite data arriving
   let _lastStallCheckTime = performance.now();
   let _lastStallCheckPosition = -1;
+  // while the stream plays in the pop-out (see park() below): how many seconds behind the newest video this
+  // player was when it was frozen. null = not frozen
+  let _parkedBehind = null;
 
   // seek a fresh live stream to the live edge (MSE won't on its own, so it'd sit frozen at the
   // first timestamp). VODs start at 0. waits for MIN_BUFFER_BEFORE_START_SECONDS so it doesn't
@@ -344,8 +347,8 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
       });
       return;
     }
-    if (videoEl.paused || videoEl.ended) {
-      // user-paused (or ended), nothing to fix. reset the tracker so resuming starts a fresh measurement instead of looking stalled
+    if (videoEl.paused || videoEl.ended || _parkedBehind !== null) {
+      // user-paused (or ended, or frozen on purpose), nothing to fix. reset the tracker so resuming starts a fresh measurement instead of looking stalled
       _lastStallCheckPosition = videoEl.currentTime;
       _lastStallCheckTime = performance.now();
       return;
@@ -404,7 +407,8 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
     if (!sourceBuffer || sourceBuffer.updating) return;
     const buffered = sourceBuffer.buffered;
     if (buffered.length === 0) return;
-    const currentTime = videoEl.currentTime;
+    // frozen: the playhead stands still, so measure from where it will pick up again
+    const currentTime = _parkedBehind === null ? videoEl.currentTime : buffered.end(buffered.length - 1) - _parkedBehind;
 
     // keep TRAILING_WINDOW behind the playhead (for live rewinding, see seekRelative, clamped to this
     // range). Settings > Player > Live rewind: 120s by default, about 90 MB at 1080p; emergencyTrim() handles QuotaExceededError
@@ -439,7 +443,7 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
     if (!sourceBuffer || sourceBuffer.updating) return;
     const buffered = sourceBuffer.buffered;
     if (buffered.length === 0) return;
-    const currentTime = videoEl.currentTime;
+    const currentTime = _parkedBehind === null ? videoEl.currentTime : buffered.end(buffered.length - 1) - _parkedBehind;
 
     // prefer removing old data behind the playhead first
     const trailEnd = currentTime - 5;
@@ -732,7 +736,40 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
     pumpFetch();
   }, { once: true });
 
+  // Pop-out: the stream plays in its own window, so this hidden copy only has to be ready to come back.
+  // speed 0 stops it from decoding anything while it still counts as playing (a pause would stop the
+  // viewing stats and show the play button). new video keeps going into the buffer, so the rewind window stays
+  function park() {
+    if (stopped || isVod || !hasStartedPlayback || _parkedBehind !== null || videoEl.paused) return false;
+    const b = sourceBuffer?.buffered;
+    if (!b?.length) return false;
+    _parkedBehind = Math.max(0.5, b.end(b.length - 1) - videoEl.currentTime);
+    videoEl.playbackRate = 0;
+    return true;
+  }
+
+  // back to normal, as far behind live as before. resolves once the picture is there (or after a second)
+  function unpark() {
+    if (_parkedBehind === null) return Promise.resolve();
+    const behind = _parkedBehind;
+    _parkedBehind = null;
+    videoEl.playbackRate = 1;
+    const b = sourceBuffer?.buffered;
+    if (stopped || !b?.length) return Promise.resolve();
+    const shown = new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); videoEl.removeEventListener("seeked", done); resolve(); };
+      const timer = setTimeout(done, 1000);
+      videoEl.addEventListener("seeked", done);
+    });
+    videoEl.currentTime = Math.max(b.start(b.length - 1), b.end(b.length - 1) - behind);
+    return shown;
+  }
+
   return {
+    park,
+    unpark,
+    // seconds behind the newest video while frozen, else null
+    parkedBehind: () => _parkedBehind,
     // Stats for nerds: totals only; the caller turns them into rates
     stats() {
       return { bytesIn: _bytesIn, mimeType: _mimeType };
@@ -748,6 +785,7 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
     },
     stop() {
       stopped = true;
+      if (_parkedBehind !== null) { _parkedBehind = null; videoEl.playbackRate = 1; }
       clearInterval(trimInterval);
       videoEl.removeEventListener("seeking", onSeekResetStallBaseline);
       videoEl.removeEventListener("seeked", onSeekResetStallBaseline);
