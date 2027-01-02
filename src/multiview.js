@@ -245,17 +245,12 @@ export class MultiView {
         </div>
       </div>
       <div class="mv-mini-side">
-        <img class="mv-mini-avatar" alt="" hidden />
-        <div class="mv-mini-now"><div class="mv-mini-name"></div><div class="mv-mini-sub"></div></div>
-        <div class="mv-mini-sound">
-          <button class="mv-mini-mute" type="button"></button>
-          <input class="mv-mini-volume" type="range" min="0" max="1" step="0.05" value="0" aria-label="Volume" />
-        </div>
-        <button class="mv-mini-back" type="button" title="Back to MultiView">
+        <button class="mv-mini-mute" type="button"></button>
+        <button class="mv-mini-back" type="button" title="Back to MultiView" aria-label="Back to MultiView">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>MultiView</span>
         </button>
         <button class="mv-mini-close" type="button" title="Close MultiView" aria-label="Close MultiView">${MV_ICONS.close}</button>
+        <input class="mv-mini-volume" type="range" min="0" max="1" step="0.05" value="0" aria-label="Volume" />
       </div>
       <div class="win-controls mv-win-controls">
         <button class="win-btn" type="button" data-win="titlebar-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12" width="11" height="11"><rect x="2" y="5.5" width="8" height="1" fill="currentColor"/></svg></button>
@@ -1376,20 +1371,12 @@ export class MultiView {
     this.rootEl.style.setProperty("--mini-w", `${Math.round(r.width)}px`);
   }
 
-  // the bar's text and sound: the stream you hear
+  // the bar's sound: the stream you hear (its name is on its picture)
   _updateMini() {
     if (!this._mini) return;
     const rec = this.tiles.get(this.focusedChannel) || this.tiles.values().next().value;
     if (!rec) return;
-    const q = (s) => this.rootEl.querySelector(s);
-    const prof = this._profileCache?.get(rec.channel), info = this._streamInfoCache?.get(rec.channel)?.info;
-    q(".mv-mini-name").textContent = prof?.name || rec.displayName || rec.channel;
-    q(".mv-mini-sub").textContent = info?.type ? info.game_name || "Live" : "";
-    q(".mv-mini-now").title = info?.title || "";
-    const av = q(".mv-mini-avatar"), src = prof?.avatar ? smallAvatar(prof.avatar) : "";
-    av.hidden = !src;
-    if (src && av.getAttribute("src") !== src) av.src = src;
-    this._syncSound(q(".mv-mini-side"), rec);
+    this._syncSound(this.rootEl.querySelector(".mv-mini-side"), rec);
   }
 
   // a speaker and slider (the bar at the bottom, a picture's card) showing a stream's sound

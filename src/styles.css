@@ -12117,6 +12117,10 @@ body.multiview-minimized #video-column::after {
 .multiview-mini .multiview-tile-loading { font-size: 0; }
 .multiview-mini .multiview-tile-overlay { inset: 0; padding: 0; background: linear-gradient(to top, rgba(0, 0, 0, .78), transparent 62%); }
 .multiview-mini .multiview-tile.mv-tile-paused:not(:hover) .multiview-tile-overlay { opacity: 0; }
+/* the one you hear always shows its name; its x still waits for the mouse */
+.multiview-mini .multiview-tile.mv-tile-heard .multiview-tile-overlay,
+.multiview-mini .multiview-grid:not(:has(.mv-tile-heard)) .multiview-tile.multiview-tile-focused .multiview-tile-overlay { opacity: 1; }
+.multiview-mini .multiview-tile:not(:hover):not(:focus-within) .mv-tile-row { opacity: 0; }
 .multiview-mini .multiview-tile:focus-within .multiview-tile-overlay { opacity: 1; }
 .multiview-mini .multiview-tile-overlay::after {
   content: attr(data-name); position: absolute; left: 8px; right: 8px; bottom: 5px; color: #fff; font-size: 11.5px; font-weight: 650;
@@ -12125,13 +12129,10 @@ body.multiview-minimized #video-column::after {
 .multiview-mini .mv-tile-row { position: absolute; top: 4px; right: 4px; z-index: 1; }
 .multiview-mini .multiview-tile-remove { width: 20px; height: 20px; padding: 0; border-radius: 50%; background: rgba(0, 0, 0, .7); }
 .multiview-mini .multiview-tile-remove svg { width: 11px; height: 11px; }
-.multiview-mini .mv-mini-side { display: flex; align-items: center; gap: 10px; flex: none; padding-right: 3px; }
-.mv-mini-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
-/* one width whoever it is, so the bar doesn't shift when you switch streams */
-.mv-mini-now { width: 128px; min-width: 0; line-height: 1.3; }
-.mv-mini-name, .mv-mini-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mv-mini-name { font-size: 13.5px; font-weight: 700; color: var(--m-text, #e7ebf2); }
-.mv-mini-sub { font-size: 12px; color: var(--m-muted, #9aa5b4); }
+/* three buttons with the volume under them: as tall as the pictures and no wider than it has to be */
+.multiview-mini .mv-mini-side { display: grid; grid-template-columns: repeat(3, 28px); gap: 7px 2px; align-content: center; flex: none; padding-right: 2px; }
+.mv-mini-side .mv-mini-volume { grid-column: 1 / -1; width: auto; margin: 0 6px 4px; }
+.mv-mini-side:hover .mv-mini-volume::-webkit-slider-thumb { transform: none; }
 .mv-mini-sound { display: flex; align-items: center; gap: 4px; margin-right: 4px; }
 .mv-mini-volume {
   -webkit-appearance: none; appearance: none; width: 74px; height: 4px; margin: 0; border-radius: 2px; cursor: pointer;
@@ -12148,10 +12149,8 @@ body.multiview-minimized #video-column::after {
   color: var(--m-muted, #9aa5b4); background: none; border: 0; border-radius: 9px; transition: color .12s, background-color .12s;
 }
 .mv-mini-mute, .mv-mini-close { width: 32px; }
-.mv-mini-back { padding: 0 12px; font-size: 13px; font-weight: 650; white-space: nowrap; color: var(--m-text, #e7ebf2); background: color-mix(in srgb, var(--m-text) 8%, transparent); }
-.mv-mini-mute:hover, .mv-mini-close:hover { color: var(--m-text, #e7ebf2); background: color-mix(in srgb, var(--m-text) 8%, transparent); }
-.mv-mini-back:hover { background: color-mix(in srgb, var(--m-text) 15%, transparent); }
-.mv-mini-back + .mv-mini-close { margin-left: -6px; }
+.mv-mini-side button { width: 28px; height: 28px; }
+.mv-mini-mute:hover, .mv-mini-close:hover, .mv-mini-back:hover { color: var(--m-text, #e7ebf2); background: color-mix(in srgb, var(--m-text) 8%, transparent); }
 .mv-dock-mini {
   display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer; flex: none; font-family: inherit;
   height: 32px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; font-weight: 650; color: var(--m-text, #e7ebf2); background: none; border: 0;
@@ -12163,8 +12162,6 @@ body.multiview-minimized #video-column::after {
 /* room under the page for the bar, and messages above it */
 body.multiview-minimized :is(#home-feed, #browse-page, #videos-page, #vods-page) { padding-bottom: 130px; }
 body.multiview-minimized .app-toast { bottom: 112px; }
-@media (max-width: 1150px) { .mv-mini-volume, .mv-mini-avatar { display: none; } .mv-mini-now { width: 104px; } .mv-mini-sound { margin: 0; } }
-@media (max-width: 900px) { .mv-mini-now, .mv-mini-back span { display: none; } }
 @media (prefers-reduced-motion: reduce) { .multiview-overlay.multiview-mini { animation: none; } }
 
 /* out of full size (Esc): in the page's place, with the app's header and sidebar around it. under the header's menus */
