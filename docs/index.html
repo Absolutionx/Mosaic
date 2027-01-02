@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mosaic — Skip Twitch ads and rewind live for free</title>
+  <meta name="description" content="Get free Twitch ad filtering, live seeking and MultiView with Mosaic, an open-source desktop app for Twitch and Kick.">
+  <meta name="theme-color" content="#060620">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Absolutionx/Mosaic/main/assets/mosaic-banner.png">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="site.js"></script>
+  <script defer src="demo.js"></script>
+</head>
+<body>
+  <canvas id="weather" aria-hidden="true"></canvas>
+  <script defer src="sky.js"></script>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+    <symbol id="spot" viewBox="0 0 24 24"><path d="M2 3h20v11H2zM2 17h4v4H2zM10 17h4v4h-4zM18 17h4v4h-4z"/></symbol>
+    <symbol id="split" viewBox="0 0 24 24"><path d="M2 4h8v16H2zM14 4h8v16h-8z"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-5 4v-4H3zM8 10h.1m4 0h.1m4 0h.1"/></symbol>
+  </svg>
+  <header>
+    <a class="brand" href="./"><img src="icon.svg" alt="">Mosaic</a>
+    <nav><a href="#multiview">MultiView</a><a href="#features">Features</a><a href="#rewards">Rewards</a><a href="#shortcuts">Shortcuts</a><a href="#faq">FAQ</a></nav>
+    <a class="button small" href="#downloads"><svg><use href="#download"/></svg>Download</a>
+  </header>
+  <main>
+    <div class="hero">
+      <a class="release" href="https://github.com/Absolutionx/Mosaic/releases/latest"><i></i><span id="version">Latest release</span> <b>›</b></a>
+      <h1>Skip Twitch ads.<br><span>Rewind live.</span></h1>
+      <p><b>Ad blocking + Live DVR. Free with Mosaic.</b><br>No Twitch Turbo required. <a href="#features">Try Live DVR ↓</a></p>
+      <div class="actions">
+        <a class="button primary" data-platform="windows" href="https://github.com/Absolutionx/Mosaic/releases/latest">
+          <svg viewBox="0 0 24 24" class="filled"><path d="M1 4l9-1.3V11H1zm10.5-1.5L23 1v10H11.5zM1 12.5h9v8.8L1 20zm10.5 0H23V23l-11.5-1.5z"/></svg>Download for Windows</a>
+        <a class="button" href="https://github.com/Absolutionx/Mosaic">
+          <svg class="filled" viewBox="0 0 24 24"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.26.8-.58v-2.2c-3.34.73-4.04-1.41-4.04-1.41-.55-1.4-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.85 1.24 1.85 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.31-5.47-1.34-5.47-5.94 0-1.31.47-2.39 1.24-3.23-.12-.31-.54-1.53.12-3.19 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.3-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.19a4.65 4.65 0 0 1 1.24 3.23c0 4.61-2.81 5.63-5.49 5.93.43.37.82 1.11.82 2.24v3.24c0 .32.22.69.82.57A12 12 0 0 0 12 .5Z"/></svg>View on GitHub</a>
+      </div>
+      <a class="other" href="#downloads">Also on Android, macOS and Linux ↘</a>
+    </div>
+
+    <figure id="multiview" aria-label="Interactive MultiView demo">
+      <div class="window">
+        <div class="toolbar">
+          <b><img src="icon.svg" alt="">MultiView</b>
+          <div class="layouts" role="group" aria-label="Preview layout">
+            <button aria-label="Grid" aria-pressed="true" data-mode="grid"><svg><use href="#grid"/></svg><span>Grid</span></button>
+            <button aria-label="Spotlight" aria-pressed="false" data-mode="spot"><svg><use href="#spot"/></svg><span>Spotlight</span></button>
+            <button aria-label="Split" aria-pressed="false" data-mode="split"><svg><use href="#split"/></svg><span>Split</span></button>
+          </div>
+          <button id="toggle" aria-pressed="true" aria-controls="messages"><svg><use href="#chat"/></svg>Chat</button>
+        </div>
+        <div class="preview">
+          <div class="streams" data-layout="grid">
+            <button aria-pressed="true"><img src="quest.webp" alt=""><span>lunaquest</span></button>
+            <button aria-pressed="false"><img src="drift.webp" alt=""><span>nightshift</span></button>
+            <button aria-pressed="false"><img src="arena.webp" alt=""><span>clutchbyte</span></button>
+            <button aria-pressed="false"><img src="lofi.webp" alt=""><span>cozycat</span></button>
+          </div>
+          <aside id="messages" aria-label="Sample channel chat"></aside>
+        </div>
+        <div class="mixer">
+          <button id="motion">Pause streams</button>
+          <button id="sound" aria-pressed="false">Sound off</button>
+          <label><span id="listening">lunaquest</span><input type="range" min="0" max="100" value="45" id="volume" aria-label="Selected stream volume"></label>
+          <button id="solo" aria-pressed="false">Maximize</button>
+        </div>
+      </div>
+      <figcaption>Mosaic for Twitch and Kick · Twitch MultiView demo · Select a stream to follow its chat and sound. Drag tiles to rearrange them.</figcaption>
+    </figure>
+
+    <section id="features" class="live">
+      <small>Twitch ad blocking + Live DVR</small>
+      <h2>5 seconds or 3 hours.<br><span>Rewind for free.</span></h2>
+      <p class="intro">Mosaic filters Twitch ads and lets you jump back to any point in a live stream when the channel’s recording is available. Missed the winning move? Replay it, then jump straight back to live.</p>
+      <div class="cost">
+        <div><span>Twitch Turbo</span><b>$11.99<small> / month</small></b></div>
+        <div><span>Mosaic</span><b>$0<small> / month</small></b></div>
+      </div>
+      <div class="hint pricing">Comparison for ad filtering and live rewind. <a href="https://help.twitch.tv/s/article/turbo-pricing-by-country?language=en_US">Turbo web pricing</a> varies by region.</div>
+      <div class="live-demo">
+        <div class="choice"><label><input type="checkbox" id="recording" checked> Recording available</label><span>Race demo</span></div>
+        <div class="live-scene"><canvas id="race" aria-hidden="true"></canvas><b id="behind">3 hours behind live</b><span id="live-title">Sunrise circuit</span><span id="mph"></span></div>
+        <div class="deck">
+          <div class="track"><div id="peek" hidden><canvas width="192" height="100"></canvas><b></b></div><input type="range" id="scrub" aria-label="Live stream position" min="0" max="10800" value="0"></div>
+          <div class="readout"><span id="start">00:00:00</span><output id="elapsed">00:00:00</output><span>03:00:00</span></div>
+          <div class="moments"><button id="playRace">Play</button><button id="begin">3 hours back</button><button id="back">5 seconds back</button><button id="edge">● Go live</button></div>
+        </div>
+      </div>
+      <div class="limits">
+        <p><b>Live DVR</b>Turn off “Recording available” to try the rolling buffer. You can still rewind about two minutes without a recording.</p>
+        <p><b>Ad blocking</b>Mosaic automatically filters Twitch ads to keep your stream playing through ad breaks. No extra setup or subscription required.</p>
+      </div>
+    </section>
+    <section id="rewards">
+      <small>Twitch Drops · Channel Points · Redemptions</small>
+      <h2>Watch the stream.<br><span>Mosaic claims the rewards.</span></h2>
+      <p class="intro">Sign in once with Twitch’s device login. Mosaic can automatically claim earned Drops and bonus Channel Points while you watch. You choose when to spend them.</p>
+      <div class="duo">
+        <article class="rewards">
+          <small>Drops hub</small>
+          <h3>Track every campaign.<span>Claim every Drop.</span></h3>
+          <p>Find eligible streams, check your progress on each reward and let Mosaic claim your Drops as soon as they’re ready.</p>
+          <div class="sim">
+            <div class="prize"><img src="quest.webp" alt=""><div>Skybound cape<div role="status" id="claim">75% earned · Auto-claim on</div></div></div>
+            <div class="meter"><div></div></div>
+            <button id="earn">Simulate earning a Drop</button>
+          </div>
+        </article>
+        <article class="points">
+          <small>Channel Points</small>
+          <h3>Collect the bonus.<span>Redeem it in chat.</span></h3>
+          <p>Spend points on custom rewards, highlight a message or unlock an emote. See your balance and everyone’s redemptions update live in chat.</p>
+          <div class="sim">
+            <div class="wallet"><b>◆ <output id="balance">950</output> points</b><button id="bonus">Simulate bonus</button></div>
+            <div id="activity" role="status">#lunaquest · Bonus auto-claim on</div>
+            <div class="spend">
+              <button data-cost="100" data-reward="Hydrate">Hydrate <span>◆ 100</span></button>
+              <button data-cost="1000" data-reward="Pick the next game">Pick the next game <span>◆ 1,000</span></button>
+            </div>
+          </div>
+        </article>
+      </div>
+      <div class="hint">Try the bonus, then redeem a reward. This demo uses sample points and leaves your Twitch account untouched.</div>
+    </section>
+
+    <section id="recordings">
+      <small>Twitch recordings</small>
+      <h2>Find the moment <span>chat went wild.</span></h2>
+      <p class="intro">Spot the peaks on the chat heatmap, jump to a top clip and watch the reactions replay in sync. Bookmark the best bits with notes, or download just the part you want as MP4 or audio.</p>
+      <div class="vod">
+        <div class="frame">
+          <img id="still" src="quest.webp" alt="">
+          <b>VOD DEMO</b>
+          <div><span id="chapter">Midnight drift</span><span id="reaction">minty · HOW did that fit?!</span></div>
+        </div>
+        <div class="deck">
+          <div class="readout"><b>Chat activity</b><span><output id="stamp">01:18:00</output> / 02:00:00</span></div>
+          <div id="wave" aria-hidden="true"></div>
+          <input type="range" id="seek" aria-label="Seek within example recording" min="0" max="7200" value="1296">
+          <div class="moments">
+            <button data-time="1296">Castle reveal</button>
+            <button data-time="3168">Match point</button>
+            <button data-time="4680">Photo finish</button>
+            <button data-time="6408">Cat cameo</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint">Drag the playhead or pick a highlight to explore this sample recording.</div>
+    </section>
+
+    <section class="duo transfer">
+      <article class="handoff">
+        <small>Automatic handoff</small>
+        <h3>Twitch ends. <span>Kick keeps going.</span></h3>
+        <p>If a streamer is still live on Kick when their Twitch stream ends, Mosaic can switch over automatically. You can even match different channel names.</p>
+        <div class="sim">
+          <div class="switcher"><span>Twitch</span><em>⟶</em><span>Kick</span></div>
+          <div id="signal" role="status">Watching lunaquest on Twitch</div>
+          <button id="switch">Simulate Twitch going offline</button>
+        </div>
+      </article>
+    </section>
+
+    <section id="more">
+      <small>Player, chat &amp; community</small>
+      <h2>While you’re <span>watching.</span></h2>
+      <div class="cards">
+        <article><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v6l3 2"/></svg><h3>Instant clips</h3><p>Press Alt + X to clip a live Twitch moment. Play, edit and share the clip without leaving Mosaic.</p></article>
+        <article><svg><use href="#chat"/></svg><h3>Chat over video</h3><p>Move chat anywhere in fullscreen. Keep animated 7TV, BTTV and FFZ emotes, join polls and make predictions on Twitch.</p></article>
+        <article><svg viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/></svg><h3>Moderator tools</h3><p>Review AutoMod holds, filter for moderator chat and follow bans, timeouts and deletions in a live action log.</p></article>
+        <article><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg><h3>Song ID</h3><p>Hear a track you love? Identify it from the stream with Mosaic’s built-in audio fingerprinting.</p></article>
+        <article><svg viewBox="0 0 24 24"><path d="M2 4h20v16H2zM12 11h7v6h-7zM5 7l4 4M5 11h4V7"/></svg><h3>Picture-in-Picture</h3><p>Pop out a single MultiView tile or let the player float above your work automatically when you switch apps.</p></article>
+        <article><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg><h3>Private watch stats</h3><p>Check your streak, top channels and time spent live versus watching recordings. Your stats stay on your computer.</p></article>
+      </div>
+    </section>
+    <section class="columns" id="shortcuts">
+      <div><small>Shortcuts</small><h2>Save the last<br><span>two minutes.</span></h2><p>Press Alt + S during a live Twitch stream to save an MP4 directly to your computer.</p></div>
+      <div class="keys">
+        <div>Save last two minutes <kbd>Alt + S</kbd></div>
+        <div>Create a live clip <kbd>Alt + X</kbd></div>
+        <div>Bookmark a recording <kbd>B</kbd></div>
+        <div>Open command palette <kbd>Ctrl + K</kbd></div>
+        <div>Show all shortcuts <kbd>?</kbd></div>
+      </div>
+    </section>
+    <section class="columns" id="faq">
+      <div><small>FAQ</small><h2>Before you <br>tune in.</h2></div>
+      <div>
+        <details><summary>How does ad blocking work?</summary><p>Mosaic’s built-in player automatically filters Twitch ads to keep your stream playing through ad breaks. Just open a stream. No extensions, extra setup or Turbo subscription required.</p></details>
+        <details><summary>Does Mosaic include Twitch Turbo?</summary><p>Mosaic offers ad filtering and Live DVR for free in its own player. Twitch also offers <a href="https://help.twitch.tv/s/article/stream-rewind?language=en_US">Stream Rewind</a> to channel subscribers. It doesn’t grant a Turbo subscription, account perks or ad filtering on other devices. <a href="https://www.twitch.tv/turbo">See Twitch Turbo benefits</a>.</p></details>
+        <details><summary>Is Mosaic free?</summary><p>Yes. Mosaic is open source under the MIT license. You can <a href="https://github.com/Absolutionx/Mosaic">read the code on GitHub</a> or build it yourself.</p></details>
+        <details><summary>Can I choose which stream I hear?</summary><p>Yes. Twitch MultiView lets you focus audio on one stream or adjust each tile separately. Turn on Sound in the demo to hear simulated ambient effects. Choose a stream to hear it and adjust its volume.</p></details>
+        <details><summary>Do I need Streamlink or FFmpeg?</summary><p>Mosaic has a built-in Twitch player. You can also select Streamlink and FFmpeg in the player settings.</p></details>
+        <details><summary>How do I update Mosaic?</summary><p>Open Mosaic and look for the update banner. In-app updates are available for Windows, macOS and the Linux .deb package from version 1.18.0 onward.</p></details>
+      </div>
+    </section>
+    <section id="downloads">
+      <small>Downloads</small><h2>Get <span>Mosaic</span></h2>
+      <p>Windows is the primary desktop build. The Android APK is for ARM64 devices.<br>macOS and Linux builds are experimental. Kick playback is unsupported on macOS.</p>
+      <div class="actions">
+        <a class="button primary" data-platform="windows" href="https://github.com/Absolutionx/Mosaic/releases/latest">Windows x64</a>
+        <a class="button" data-platform="android" href="https://github.com/Absolutionx/Mosaic/releases/latest">Android · APK</a>
+        <a class="button" data-platform="arm" href="https://github.com/Absolutionx/Mosaic/releases/latest">Mac · Apple Silicon</a>
+        <a class="button" data-platform="intel" href="https://github.com/Absolutionx/Mosaic/releases/latest">Mac · Intel</a>
+        <a class="button" data-platform="linux" href="https://github.com/Absolutionx/Mosaic/releases/latest">Linux · .deb</a>
+      </div>
+      <a class="other" href="https://github.com/Absolutionx/Mosaic#download-and-install">Installation instructions ↗</a>
+    </section>
+  </main>
+  <footer><a class="brand" href="./"><img src="icon.svg" alt="">Mosaic</a>Independent project, unaffiliated with Twitch or Kick.<a href="https://github.com/Absolutionx/Mosaic/issues">Report an issue ↗</a></footer>
+</body>
+</html>
