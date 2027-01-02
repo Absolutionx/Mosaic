@@ -255,9 +255,17 @@ let _fsBusy = false;       // a toggle's window call is in flight
 let _fsGen = 0;            // bumped per toggle, so a state check that started earlier is discarded
 let _fsSnapTimer = null;
 
+// the same on <body>, for what sits outside #app (styles.css: the window's resize grips, MultiView's window buttons)
+function syncFullscreenClass() {
+  const c = appEl.classList, app = c.contains("app-fullscreen");
+  document.body.classList.toggle("app-fs", app);
+  document.body.classList.toggle("any-fs", app || c.contains("window-fullscreen"));
+}
+
 function applyFullscreenUi(on) {
   appEl.classList.add("fs-switching"); // styles.css: no grid transition while the window changes size
   appEl.classList.toggle("app-fullscreen", on);
+  syncFullscreenClass();
   fullscreenBtn.classList.toggle("is-fullscreen", on);
   fullscreenBtn.title = on ? "Exit Fullscreen (F)" : "Fullscreen (F)";
   clearTimeout(_fsSnapTimer);
@@ -316,6 +324,7 @@ export async function toggleWindowFullscreen() {
     applyFullscreenUi(false);
     windowFs = true;
     appEl.classList.add("window-fullscreen");
+    syncFullscreenClass();
     saveLayout({ windowFs: true });
     showAppToast("Press F11 to exit full screen", { ms: 3000 });
     return;
@@ -332,6 +341,7 @@ export async function toggleWindowFullscreen() {
     }
     windowFs = on;
     appEl.classList.toggle("window-fullscreen", on);
+    syncFullscreenClass();
     saveLayout({ windowFs: on });
   } catch (err) {
     console.error("Failed to toggle window fullscreen:", err);
@@ -444,7 +454,7 @@ appWindow.onResized(async () => {
     if (!actual && (isFullscreen || windowFs)) {
       // left full screen some other way (an OS shortcut): both fullscreens end with it
       _remaximizeOnExit = false;
-      if (windowFs) { windowFs = false; appEl.classList.remove("window-fullscreen"); saveLayout({ windowFs: false }); }
+      if (windowFs) { windowFs = false; appEl.classList.remove("window-fullscreen"); syncFullscreenClass(); saveLayout({ windowFs: false }); }
       if (isFullscreen) { isFullscreen = false; applyFullscreenUi(false); }
     } else if (actual && !isFullscreen && !windowFs) {
       isFullscreen = true;

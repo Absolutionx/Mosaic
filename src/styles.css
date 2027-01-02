@@ -198,7 +198,7 @@ body.chat-overlay-active #app.theater-mode #chat-pane *::after { animation-play-
 /* ...but with chat collapsed too they sit over the picture: there they come and go with the player controls,
    and still answer the pointer in that corner while faded */
 #app.theater-mode.header-collapsed.chat-collapsed .win-controls { transition: opacity 0.2s ease; }
-#app.theater-mode.header-collapsed.chat-collapsed:not(:has(#video-frame.controls-visible)) .win-controls:not(:hover):not(:focus-within) { opacity: 0; }
+#app.theater-mode.header-collapsed.chat-collapsed .win-controls:not(.controls-up):not(:hover):not(:focus-within) { opacity: 0; }
 /* Fullscreen: collapse all three grid dimensions to zero so the
    video fills the entire OS window. Unlike theater mode (sidebar
    only) or chat-collapsed/header-collapsed (one dimension each),
@@ -1967,7 +1967,8 @@ header #login-btn.logged-in { border-radius: 7px; }
    a small tab on the window's right edge, halfway down, so a collapsed chat can always come back. on the edge, it
    stays clear of the pages' own top-right buttons and of the mini-player in the bottom corner */
 .show-chat-fallback { display: none; }
-#app.chat-collapsed.chat-button-mode:not(.app-fullscreen):is(:not(:has(#video-frame.has-stream)), .mini-player-active) .show-chat-fallback {
+#app.chat-collapsed.chat-button-mode:not(.app-fullscreen) #video-frame:not(.has-stream) ~ .show-chat-fallback,
+#app.chat-collapsed.chat-button-mode:not(.app-fullscreen).mini-player-active .show-chat-fallback {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4620,7 +4621,6 @@ body.kick-mode .channel-info-follow-btn.is-following:hover {
   border: 1px solid var(--m-border);
   border-radius: 12px;
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
   flex-shrink: 0;
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
@@ -4981,8 +4981,8 @@ body.kick-mode .channel-info-follow-btn.is-following:hover {
    banners (update/deps) belong to the app underneath and would otherwise
    poke through / collide with MultiView's own bar. Hide them for the
    duration - they reappear when MultiView closes. */
-body:has(.multiview-overlay.multiview-open) .update-banner,
-body:has(.multiview-overlay.multiview-open) .deps-banner,
+/* (no :has() on body or #app in this file: with one, every text that changes anywhere on the page restyles the whole
+   page. a class set from JS says the same: multiview-active, app-fs, any-fs, controls-up) */
 body.multiview-active .update-banner,
 body.multiview-active .deps-banner {
   display: none !important;
@@ -7704,7 +7704,7 @@ header {
 .rg-se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
 .rg-sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
 /* full screen (F11's window or the player's) has no edges to drag: no grips while it lasts */
-body:has(#app.window-fullscreen, #app.app-fullscreen) .resize-grip { display: none; }
+body.any-fs .resize-grip { display: none; }
 body.window-maximized .resize-grip { display: none; } /* maximized: nothing to resize (titlebar.js) */
 
 
@@ -8593,8 +8593,7 @@ body.cards-sized .home-grid.home-continue-grid:not(.about-vods-grid) { grid-temp
   position: fixed; inset: 0; z-index: 13000;
   display: flex; align-items: center; justify-content: center;
   padding: 24px;
-  background: rgba(5, 7, 10, 0.72);
-  backdrop-filter: blur(2px);
+  background: rgba(5, 7, 10, 0.76);
 }
 .clip-player {
   width: min(900px, 100%);
@@ -8937,7 +8936,7 @@ body.chat-show-timestamps .chat-ts {
 .settings-backdrop {
   position: fixed; inset: 0; z-index: 11800;
   display: flex; align-items: center; justify-content: center; padding: 24px;
-  background: rgba(5, 7, 10, 0.66); backdrop-filter: blur(3px);
+  background: rgba(5, 7, 10, 0.72);
   animation: settings-fade .14s ease-out;
 }
 @keyframes settings-fade { from { opacity: 0; } }
@@ -9396,7 +9395,7 @@ body.reduce-motion *::after { animation: none !important; transition: none !impo
 }
 .cp-backdrop {
   position: fixed; inset: 0; z-index: 11950;
-  background: rgba(5, 7, 10, 0.55); backdrop-filter: blur(2px);
+  background: rgba(5, 7, 10, 0.62);
 }
 .cp {
   position: absolute; left: 50%; top: 12vh; transform: translateX(-50%);
@@ -9490,7 +9489,7 @@ body:not(.kick-mode) header .channel-launcher.idle input { padding-right: 14px; 
   display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px);
   padding: 10px 12px 10px 14px; overflow: hidden;
   background: color-mix(in srgb, var(--m-surface) 94%, transparent); border: 1px solid var(--m-border, #29313d); border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
   color: var(--m-text, #e7ebf2); animation: raid-in .2s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes raid-in { from { opacity: 0; transform: translate(-50%, -8px); } }
@@ -9740,7 +9739,7 @@ html[data-desktop-os="linux"] #app:not(.sidebar-collapsed) #channels-sidebar { p
   position: absolute; right: 16px; bottom: 76px; z-index: 6; display: flex; align-items: flex-start; gap: 12px;
   width: min(420px, calc(100% - 32px)); padding: 12px; box-sizing: border-box;
   background: rgba(22, 27, 34, 0.96); border: 1px solid var(--m-border, #29313d); border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px); color: var(--m-text, #e7ebf2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); color: var(--m-text, #e7ebf2);
   animation: clip-card-in .2s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes clip-card-in { from { opacity: 0; transform: translateY(8px); } }
@@ -9947,8 +9946,10 @@ body.chat-overlay-active #chat-overlay { display: flex; }
 #chat-overlay.composer-open .chat-input-wrapper,
 #chat-overlay .chat-input-wrapper:focus-within { opacity: 1; visibility: visible; }
 
+/* no blur on what lies over a playing stream (these shades, the banners and menus on the picture): it's worked out again
+   for every frame of the video, over the whole window for a shade like this one */
 /* ==== Hub panels: watch stats (watch-stats.js) + drops (drops-hub.js) ==== */
-.hub-backdrop { position: fixed; inset: 0; z-index: 11800; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(5, 7, 10, 0.66); backdrop-filter: blur(3px); }
+.hub-backdrop { position: fixed; inset: 0; z-index: 11800; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(5, 7, 10, 0.72); }
 .hub-panel {
   display: flex; flex-direction: column; width: min(820px, 100%); height: min(680px, 100%);
   background: var(--m-surface, #161b22); border: 1px solid var(--m-border, #29313d); border-radius: 16px;
@@ -10180,9 +10181,8 @@ body.chat-overlay-active #chat-overlay { display: flex; }
 .nerd-stats {
   position: absolute; left: 14px; top: 14px; z-index: 7; width: 330px; max-width: calc(100% - 28px);
   padding: 8px 10px 9px; border-radius: 10px;
-  background: rgba(8, 10, 14, 0.82); border: 1px solid color-mix(in srgb, var(--m-text) 12%, transparent);
+  background: rgba(8, 10, 14, 0.88); border: 1px solid color-mix(in srgb, var(--m-text) 12%, transparent);
   color: #e9edf2; font: 11.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
-  backdrop-filter: blur(4px);
 }
 .nerd-stats-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-weight: 700; font-family: inherit; }
 .nerd-stats-head span { flex: 1; }
@@ -10384,10 +10384,10 @@ body[data-ambient="strong"] { --amb-o: .95; --amb-blur: 32px; --amb-sat: 1.25; -
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 body:not(.ambient-glow) #ambient-glow-wrap::after { display: none; }
-/* Settings > Player > Animated glows off (the default): the glow's blur and color are done in its small canvas
-   instead (ambient-glow.js), so the column-sized CSS filter and the blended grain layer, recomputed every
+/* Settings > Player > Animated glows off (the default): the glow's blur, color and fade are done in its small canvas
+   instead (ambient-glow.js), so the column-sized CSS filter and mask and the blended grain layer, recomputed every
    update, are skipped. Upscaling the soft little canvas keeps it smooth */
-body:not(.rich-glow) #ambient-glow { filter: none; }
+body:not(.rich-glow) #ambient-glow { filter: none; -webkit-mask-image: none; mask-image: none; }
 body:not(.rich-glow) #ambient-glow-wrap::after { display: none; }
 
 /* ==== Themed dropdown (themed-select.js): the open list, in place of the OS-drawn native one ==== */
@@ -11005,7 +11005,7 @@ body.theme-light .lg { --lg-watch: #2a78d6; --lg-chest: #eb6834; --lg-other: #1b
 /* ---- "While you lurked" (lurk-recap.js): minimized like a poll card, click for the full card ---- */
 .lurk-recap { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 6; width: min(600px, calc(100% - 32px)); box-sizing: border-box;
   background: color-mix(in srgb, var(--m-surface) 94%, transparent); border: 1px solid var(--m-border); border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .5); backdrop-filter: blur(8px); color: var(--m-text); overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5); color: var(--m-text); overflow: hidden;
   animation: raid-in .2s cubic-bezier(.2, .8, .2, 1); transition: opacity .2s ease; }
 .lurk-recap.min { width: auto; max-width: calc(100% - 32px); }
 .lurk-recap.leaving { opacity: 0; }
@@ -12261,7 +12261,7 @@ body.multiview-active .nav-tab-active:not(#multiview-tab):not(:hover) { backgrou
 .multiview-chat-hidden:not(.multiview-no-streams) .mv-win-controls { background: rgba(0, 0, 0, .55); border-bottom-left-radius: 9px; overflow: hidden; }
 .multiview-chat-hidden:not(.multiview-no-streams) .mv-win-controls .win-btn { color: #fff; }
 .multiview-chat-hidden.multiview-bar-hidden:not(.multiview-no-streams) .mv-win-controls:not(:hover):not(:focus-within) { opacity: 0; }
-body:has(#app.app-fullscreen) .mv-win-controls { display: none; }
+body.app-fs .mv-win-controls { display: none; }
 
 /* + on a live stream's card: adds it to MultiView (mv-add.js) */
 .mv-add {

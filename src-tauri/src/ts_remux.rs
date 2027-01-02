@@ -649,7 +649,7 @@ pub(crate) async fn start(
     drop(raw);
     info.set_written(m.written);
     info.set_audio_moves(m.audio_moves);
-    let (mut tx, rx) = tokio::io::duplex(2 * 1024 * 1024);
+    let (mut tx, rx) = tokio::io::duplex(crate::native_live::PIPE);
     let task = tokio::spawn(async move {
         loop {
             let n = match input.read(&mut buf).await { Ok(n) => n, Err(_) => 0 };

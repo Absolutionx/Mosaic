@@ -189,14 +189,14 @@ pub async fn get_all_seventv_badges() -> Result<serde_json::Value, String> {
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    let j: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let mut j: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if let Some(errs) = j.get("errors").and_then(|v| v.as_array()) {
         if !errs.is_empty() {
             let msg = errs[0].pointer("/message").and_then(|v| v.as_str()).unwrap_or("GraphQL error");
             return Err(format!("AllBadges: {msg}"));
         }
     }
-    Ok(j.pointer("/data/badges/badges").cloned().unwrap_or(json!([])))
+    Ok(j.pointer_mut("/data/badges/badges").map(serde_json::Value::take).unwrap_or(json!([])))
 }
 
 // All 7TV paint definitions (gradients/colors/shadows), fetched once and cached by the frontend, then
@@ -211,12 +211,13 @@ pub async fn get_all_seventv_paints() -> Result<serde_json::Value, String> {
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    let j: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let mut j: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if let Some(errs) = j.get("errors").and_then(|v| v.as_array()) {
         if !errs.is_empty() {
             let msg = errs[0].pointer("/message").and_then(|v| v.as_str()).unwrap_or("GraphQL error");
             return Err(format!("AllPaints: {msg}"));
         }
     }
-    Ok(j.pointer("/data/paints/paints").cloned().unwrap_or(json!([])))
+    // taken out, not copied: as parsed JSON this list is over 10 MB
+    Ok(j.pointer_mut("/data/paints/paints").map(serde_json::Value::take).unwrap_or(json!([])))
 }

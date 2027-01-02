@@ -671,7 +671,7 @@ async fn pump_stdout_to_broadcast(
                 // one shared copy of the chunk: the cache and every viewer hold the same bytes (an Arc clone is a
                 // reference count, not a copy)
                 let chunk_arc: Arc<[u8]> = Arc::from(&buf[..n]);
-                if cache.init_bytes.len() < INIT_SEGMENT_CACHE_CAP {
+                if cache.init_bytes.len() < INIT_SEGMENT_CACHE_CAP && !cache.evicted_any {
                     // init_bytes still has room: fill it first
                     let space = INIT_SEGMENT_CACHE_CAP - cache.init_bytes.len();
                     let init_take = space.min(n);
@@ -715,16 +715,21 @@ fn evict_overflow_if_needed(cache: &mut CachedStream, incoming_bytes: usize) {
             None => break,
         }
     }
-    // past this size a new viewer only gets what starts at the newest fragment (see SNAPSHOT_TAIL_TRIM_THRESHOLD),
-    // so what lies before it isn't kept: about 4 MB per stream instead of 16
+    // past this size, and from then on, a new viewer only gets what starts at the newest fragment (see
+    // SNAPSHOT_TAIL_TRIM_THRESHOLD and evicted_any), so what lies before it isn't kept: a second or two of video
     let w = &cache.walker;
     let Some(newest) = w.latest_frag_abs.filter(|_| !w.dead && w.latest_init_complete) else { return };
-    while cache.overflow_byte_count > SNAPSHOT_TAIL_TRIM_THRESHOLD {
+    while cache.evicted_any || cache.overflow_byte_count > SNAPSHOT_TAIL_TRIM_THRESHOLD {
         let start = cache.total_bytes - (cache.overflow_byte_count + incoming_bytes) as u64;
         if cache.overflow.front().is_none_or(|c| start + c.len() as u64 > newest) { break; }
         if let Some(c) = cache.overflow.pop_front() {
             cache.overflow_byte_count -= c.len();
-            cache.evicted_any = true;
+            if !cache.evicted_any {
+                cache.evicted_any = true;
+                // of the stream's first bytes only the init segment can still be asked for. they're 512 KB, or the
+                // whole start of a stream that was preloaded
+                cache.init_bytes = extract_init_from_session_head(&cache.init_bytes).unwrap_or_default();
+            }
         }
     }
 }
@@ -744,7 +749,7 @@ mod cache_tests {
         for (mdat, limit) in [(300_000, 4_500_000), (6_000_000, 13_000_000)] {
             let mut stream = [b(b"ftyp", 16), b(b"moov", 900)].concat();
             for _ in 0..40_000_000 / mdat { stream.extend([b(b"moof", 100), b(b"mdat", mdat)].concat()); }
-            let mut c = CachedStream::default();
+            let mut c = CachedStream { init_bytes: stream[..INIT_SEGMENT_CACHE_CAP].to_vec(), ..Default::default() };
             for chunk in stream.chunks(64 * 1024) {
                 let base = c.total_bytes;
                 c.walker.feed(chunk, base);
@@ -762,6 +767,9 @@ mod cache_tests {
                 }
             }
             assert!(c.evicted_any);
+            // by now no more than the newest fragment, and of the stream's first bytes only the init segment
+            assert!(c.overflow_byte_count <= mdat + 200_000, "{}", c.overflow_byte_count);
+            assert_eq!(c.init_bytes, [b(b"ftyp", 16), b(b"moov", 900)].concat());
         }
     }
 }
@@ -1982,6 +1990,8 @@ async fn handle_connection(
             return Ok(());
         }
     };
+    // this connection lasts as long as the stream: without this it kept these copies (some MB) all that time
+    drop((init_bytes, overflow_chunks));
     eprintln!("[stream_relay] joiner snapshot: {snapshot_note}");
 
     // written only now, because the snapshot decision above rides along as a diagnostic header: the PiP window's console prints it (see stream-player.js), so black-screen reports carry the relay's own account of what it served without needing terminal access
@@ -2005,15 +2015,16 @@ async fn handle_connection(
         socket.write_all(&first_payload).await?;
         socket.write_all(b"\r\n").await?;
     }
+    drop(first_payload);
 
     // send the catch-up chunks (contiguous mode: bytes INIT_SEGMENT_CACHE_CAP..subscription_point; gapped mode: the single fragment-aligned slice) before switching to the live broadcast. in both modes the subscription point is exactly contiguous with the end of this data (the snapshot + subscribe pair is atomic, see above), so the SourceBuffer receives a gap-free fMP4 byte stream from its very first box onward
-    for chunk in &second_payload {
+    for chunk in second_payload {
         let size_line = format!("{:x}\r\n", chunk.len());
         if socket.write_all(size_line.as_bytes()).await.is_err() {
             let _ = socket.write_all(b"0\r\n\r\n").await;
             return Ok(());
         }
-        if socket.write_all(chunk).await.is_err() {
+        if socket.write_all(&chunk).await.is_err() {
             let _ = socket.write_all(b"0\r\n\r\n").await;
             return Ok(());
         }
@@ -2499,6 +2510,8 @@ impl WarmBuffer {
                 let cut = usize::try_from(k - self.tail_abs).unwrap_or(usize::MAX).min(self.tail.len());
                 self.tail.drain(..cut);
                 self.tail_abs += cut as u64;
+                // room for the fragment after this one, not the double that growing takes each time
+                self.tail.shrink_to(self.tail.len() / 4 * 9);
             }
         }
     }

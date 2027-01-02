@@ -3042,7 +3042,8 @@ document.addEventListener("visibilitychange", syncMemorySaver);
 document.addEventListener("mosaic:lurk", syncMemorySaver);
 document.addEventListener("mosaic:away", syncMemorySaver);
 // hiding to the tray stops playback just before the window hides; a video paused while minimized counts too
-document.addEventListener("pause", () => { if (isAway()) syncMemorySaver(); }, true);
+// (stopping a stream takes its video away without a pause: "emptied")
+for (const ev of ["pause", "emptied"]) document.addEventListener(ev, () => { if (isAway()) syncMemorySaver(); }, true);
 
 // macOS native-HLS toggle: whether Twitch LIVE plays via native HLS/hls.js (get_live_m3u8_url +
 // attachHlsDvr) instead of the fMP4 byte-relay + MSE. defaults ON for macOS (WebKit MSE is unreliable),

@@ -143,9 +143,10 @@ function buildCodecStringFromInitSegment(bytes) {
 // old fetch runs forever. callbacks.isVod skips the live-edge jump; onFatalError fires when the
 // stream can't play at all
 export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
-  const trailingWindow = liveRewindSeconds();
   const {
     isVod = false,
+    // seconds kept behind the playhead, for rewinding
+    trailingWindow = liveRewindSeconds(),
     onFatalError = () => {},
     onVodStartOffset = null,
     vodStartOffsetSecs = 0,   // VOD position (seconds) this relay starts from
@@ -684,7 +685,7 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
   videoEl.addEventListener("seeking", onSeekResetStallBaseline);
   videoEl.addEventListener("seeked", onSeekResetStallBaseline);
 
-  videoEl.addEventListener("error", () => {
+  const onVideoError = () => {
     const mediaError = videoEl.error;
     const codeNames = {
       1: "MEDIA_ERR_ABORTED",
@@ -704,7 +705,8 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
       abortController.abort();
       onFatalError();
     }
-  });
+  };
+  videoEl.addEventListener("error", onVideoError);
   mediaSource.addEventListener("sourceended", () => {
     console.log("[stream-player] mediaSource sourceended");
   });
@@ -749,6 +751,7 @@ export function attachMseStream(videoEl, relayUrl, callbacks = {}) {
       clearInterval(trimInterval);
       videoEl.removeEventListener("seeking", onSeekResetStallBaseline);
       videoEl.removeEventListener("seeked", onSeekResetStallBaseline);
+      videoEl.removeEventListener("error", onVideoError);
       if (activeReader) {
         try { activeReader.cancel(); } catch {}
         activeReader = null;

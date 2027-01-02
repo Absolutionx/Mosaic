@@ -524,6 +524,9 @@ fn best_clip(json: &serde_json::Value) -> Option<String> {
     Some(url.into())
 }
 
+// how much waits between two parts of a stream's pipeline (here and in ts_remux.rs)
+pub(crate) const PIPE: usize = 256 * 1024;
+
 // asks Twitch for the same stream once more, for its playlist's address on a new connection
 type Again = Box<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> + Send>;
 
@@ -532,8 +535,9 @@ async fn start(client: reqwest::Client, url: String, low_latency: bool, info: Ar
     let first = parse_playlist(&text, &url);
     let mut log = AdLog::start(&info.login);
     if let Some(l) = &mut log { l.playlist(&text, &first, &info); }
-    // room for a few seconds, so a slow reader slows the download instead of filling memory
-    let (tx, rx) = tokio::io::duplex(2 * 1024 * 1024);
+    // with a limit, so a slow reader slows the download instead of filling memory. a small one: the pipe keeps the
+    // most it ever held for as long as the stream plays, and a whole segment arrives at once
+    let (tx, rx) = tokio::io::duplex(PIPE);
     let task = tokio::spawn(run(client, url, low_latency, first, tx, info, again, log));
     Ok((rx, Loader(task.abort_handle())))
 }

@@ -39,6 +39,8 @@ function canvasFilter() {
 }
 let video = null, host = null, wrap = null, canvas = null, ctx = null, timer = null, isPlaying = () => true;
 let mid = null, midCtx = null, sample = null, sampleCtx = null;
+// the glow before its edges are faded out (Animated glows off, see fadeOut)
+let soft = null, softCtx = null;
 
 function smallCanvas(w, h) {
   const c = document.createElement("canvas");
@@ -69,9 +71,10 @@ export function initAmbientGlow(opts) {
   if (ctx) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; }
   [mid, midCtx] = smallCanvas(MID_W, MID_H);
   [sample, sampleCtx] = smallCanvas(SAMPLE_W, SAMPLE_H);
-  onSettingChange((id) => { if (id === "ambientGlow" || id === "richGlow") apply(); });
+  [soft, softCtx] = smallCanvas(W, H);
+  onSettingChange((id) => { if (id === "ambientGlow" || id === "richGlow") { seeded = false; apply(); } });
   for (const ev of ["loadedmetadata", "resize", "playing"]) video.addEventListener(ev, place);
-  video.addEventListener("emptied", () => { ctx?.clearRect(0, 0, W, H); });
+  video.addEventListener("emptied", () => { ctx?.clearRect(0, 0, W, H); softCtx?.clearRect(0, 0, W, H); });
   new ResizeObserver(() => place()).observe(host);
   document.addEventListener("visibilitychange", apply);
   document.addEventListener("mosaic:away", apply); // minimized: Windows doesn't mark the page hidden (lurk-mode.js)
@@ -102,7 +105,7 @@ function place() {
   const box = pictureBox(hr.width, hr.height, video.videoWidth, video.videoHeight,
     vr.width && vr.height ? { left: vr.left - hr.left, top: vr.top - hr.top, width: vr.width, height: vr.height } : null);
   const newH = Math.max(27, Math.round(W * hr.height / hr.width));
-  if (newH !== H || canvas.height !== newH) { H = newH; canvas.width = W; canvas.height = H; seeded = false; }
+  if (newH !== H || canvas.height !== newH) { H = newH; canvas.width = soft.width = W; canvas.height = soft.height = H; seeded = false; }
   const sx = W / hr.width, sy = H / hr.height;
   pic = { x: box.left * sx, y: box.top * sy, w: box.width * sx, h: box.height * sy };
   const pct = (v) => `${Math.max(0, Math.min(100, v * 100)).toFixed(3)}%`;
@@ -110,6 +113,28 @@ function place() {
   canvas.style.setProperty("--pb", pct((box.top + box.height) / hr.height));
   canvas.style.setProperty("--pl", pct(box.left / hr.width));
   canvas.style.setProperty("--pr", pct((box.left + box.width) / hr.width));
+}
+
+// Animated glows off: the glow with its edges faded out to the column's borders, the same fade as the CSS mask in
+// styles.css. done in this small canvas a few times a second: a mask over the whole column is worked out again for
+// every frame of the video, and tripled what drawing the stream costs
+function fadeOut() {
+  const c = Math.max(0, Math.min(1, pic.x / W)), d = Math.max(0, Math.min(1, (pic.x + pic.w) / W));
+  const a = Math.max(0, Math.min(1, pic.y / H)), b = Math.max(0, Math.min(1, (pic.y + pic.h) / H));
+  ctx.globalCompositeOperation = "copy";
+  ctx.drawImage(soft, 0, 0);
+  ctx.globalCompositeOperation = "destination-in";
+  for (const [g, from, to] of [[ctx.createLinearGradient(0, 0, 0, H), a, b], [ctx.createLinearGradient(0, 0, W, 0), c, d]]) {
+    for (const [at, o] of [[0, 0], [.25, .1], [.5, .32], [.75, .62], [1, 1]]) {
+      g.addColorStop(from * at, `rgba(0, 0, 0, ${o})`);
+    }
+    for (const [at, o] of [[0, 1], [.25, .62], [.5, .32], [.75, .1], [1, 0]]) {
+      g.addColorStop(to + (1 - to) * at, `rgba(0, 0, 0, ${o})`);
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.globalCompositeOperation = "source-over";
 }
 
 // Home / Browse / the VOD page cover the column while open
@@ -133,16 +158,17 @@ export function draw() {
     sampleCtx.drawImage(mid, 0, 0, SAMPLE_W, SAMPLE_H);
     // 2. paint it soft into the glow, blending toward it so colors drift smoothly: the picture area (it feeds
     // the blur at the picture's edges), then the edge rows / columns stretched out to the borders
-    const { x, y, w, h } = pic, P = PAD;
-    ctx.globalAlpha = seeded ? (rich() ? BLEND : LITE_BLEND) : 1;
+    const { x, y, w, h } = pic, P = PAD, lite = !rich(), g = lite ? softCtx : ctx;
+    g.globalAlpha = seeded ? (lite ? LITE_BLEND : BLEND) : 1;
     seeded = true;
-    if ("filter" in ctx) ctx.filter = canvasFilter();
-    ctx.drawImage(sample, x - P, y - P, w + P * 2, h + P * 2);
-    ctx.drawImage(sample, 0, 0, SAMPLE_W, 1, x - P, -P, w + P * 2, y + P + 1);                                  // top edge -> up
-    ctx.drawImage(sample, 0, SAMPLE_H - 1, SAMPLE_W, 1, x - P, y + h - 1, w + P * 2, H - (y + h) + P + 1);      // bottom edge -> down
-    if (x > 0.5) ctx.drawImage(sample, 0, 0, 1, SAMPLE_H, -P, y - P, x + P + 1, h + P * 2);                      // left edge -> left
-    if (W - (x + w) > 0.5) ctx.drawImage(sample, SAMPLE_W - 1, 0, 1, SAMPLE_H, x + w - 1, y - P, W - (x + w) + P + 1, h + P * 2); // right
-    if ("filter" in ctx) ctx.filter = "none";
-    ctx.globalAlpha = 1;
+    if ("filter" in g) g.filter = canvasFilter();
+    g.drawImage(sample, x - P, y - P, w + P * 2, h + P * 2);
+    g.drawImage(sample, 0, 0, SAMPLE_W, 1, x - P, -P, w + P * 2, y + P + 1);                                  // top edge -> up
+    g.drawImage(sample, 0, SAMPLE_H - 1, SAMPLE_W, 1, x - P, y + h - 1, w + P * 2, H - (y + h) + P + 1);      // bottom edge -> down
+    if (x > 0.5) g.drawImage(sample, 0, 0, 1, SAMPLE_H, -P, y - P, x + P + 1, h + P * 2);                      // left edge -> left
+    if (W - (x + w) > 0.5) g.drawImage(sample, SAMPLE_W - 1, 0, 1, SAMPLE_H, x + w - 1, y - P, W - (x + w) + P + 1, h + P * 2); // right
+    if ("filter" in g) g.filter = "none";
+    g.globalAlpha = 1;
+    if (lite) fadeOut();
   } catch { /* frame not drawable yet */ }
 }

@@ -292,7 +292,8 @@ pub async fn get_videos_for_users(
     // Twitch allows about 800 requests a minute: a long follow list is asked more gently than a usual one
     let at_once = if ids.len() > 300 { 6 } else { 16 };
     let asked = ids.len();
-    let pages: Vec<Option<Vec<serde_json::Value>>> = stream::iter(ids)
+    // each channel's videos go back to text right away ("{...},{...}"): parsed, they take three times the room
+    let pages: Vec<Option<String>> = stream::iter(ids)
         .map(|id| {
             let token = token.clone();
             async move {
@@ -308,7 +309,7 @@ pub async fn get_videos_for_users(
                     Ok(body) => Some(
                         serde_json::from_str::<serde_json::Value>(&body)
                             .ok()
-                            .and_then(|v| v.get("data").and_then(|d| d.as_array()).cloned())
+                            .and_then(|v| Some(video_rows(v.get("data")?.as_array()?)))
                             .unwrap_or_default(),
                     ),
                     Err(e) => {
@@ -325,8 +326,23 @@ pub async fn get_videos_for_users(
     if asked > 0 && pages.iter().all(Option::is_none) {
         return Err("Twitch didn't answer".into());
     }
-    let all: Vec<serde_json::Value> = pages.into_iter().flatten().flatten().collect();
-    serde_json::to_string(&all).map_err(|e| e.to_string())
+    Ok(joined_rows(pages))
+}
+
+// each channel's rows as one list
+fn joined_rows(pages: Vec<Option<String>>) -> String {
+    let mut out = String::with_capacity(pages.iter().flatten().map(|p| p.len() + 1).sum::<usize>() + 2);
+    out.push('[');
+    for p in pages.into_iter().flatten().filter(|p| !p.is_empty()) {
+        if out.len() > 1 { out.push(','); }
+        out.push_str(&p);
+    }
+    out.push(']');
+    out
+}
+
+fn video_rows(rows: &[serde_json::Value]) -> String {
+    rows.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(",")
 }
 
 // fetches the muted (DMCA/copyright) segment ranges for one VOD via /helix/videos?id=. each segment
@@ -4076,6 +4092,17 @@ mod fuzz_tests {
             let _ = super::parse_twitch_duration(&s);
             let _ = super::valid_login(&s);
         }
+    }
+}
+
+#[cfg(test)]
+mod videos_tests {
+    #[test]
+    fn many_channels_make_one_list() {
+        let (a, b, c) = (serde_json::json!({ "id": "1", "title": "a, \"b\" ]" }), serde_json::json!({ "id": "2" }), serde_json::json!({ "id": "3" }));
+        let pages = vec![Some(super::video_rows(&[a.clone(), b.clone()])), None, Some(super::video_rows(&[])), Some(super::video_rows(&[c.clone()]))];
+        assert_eq!(super::joined_rows(pages), serde_json::to_string(&[a, b, c]).unwrap());
+        assert_eq!(super::joined_rows(vec![Some(String::new())]), "[]");
     }
 }
 

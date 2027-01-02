@@ -95,7 +95,7 @@ export function renderMarkdown(src) {
     } else if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
       endPara(); endList();
       out.append(el("hr", "about-md-hr"));
-    } else if ((m = line.match(/^\s*([-*+•]|\d+[.)])\s+(.*)$/))) {
+    } else if ((m = line.match(/^\s*([-*+\u2022]|\d+[.)])\s+(.*)$/))) {
       endPara();
       const tag = /\d/.test(m[1]) ? "ol" : "ul";
       if (!list || list.tagName.toLowerCase() !== tag) { list = el(tag, "about-md-list"); out.append(list); }

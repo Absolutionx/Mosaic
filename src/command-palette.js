@@ -41,7 +41,7 @@ function match(text, q) {
   [...String(text || "")].forEach((ch, i) => {
     const c = [...fold(ch)][0] || "";
     if (/[\p{L}\p{N}]/u.test(c)) {
-      const first = !/[\p{L}\p{N}'’]/u.test(prev);
+      const first = !/[\p{L}\p{N}'\u2019]/u.test(prev);
       if (first) starts.push(t.length);
       if (first || (/\p{Lu}/u.test(ch) && /\p{Ll}/u.test(prev))) caps.push(t.length);
       t += c;
@@ -49,7 +49,7 @@ function match(text, q) {
     }
     prev = ch;
   });
-  const words = fold(q).replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = fold(q).replace(/['\u2019]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const k = words.join(""), n = k.length;
   if (!n) return null;
   const found = (score, idx) => ({ score: score - t.length * 0.02, hits: idx.map((i) => at[i]) });

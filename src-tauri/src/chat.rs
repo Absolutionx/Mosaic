@@ -170,29 +170,40 @@ pub struct ChatEmitter {
     app: AppHandle,
     token: u64,
     channel: String,
-    waiting: std::sync::Mutex<Waiting>,
+    waiting: Waiting,
 }
 
 // chat lines on their way to the page. in a busy chat each one used to be its own event and its own redraw, 50 or
 // more a second; they now go together, at most every CHAT_BATCH. a line in a quiet chat still goes at once
+// (Kick's too, kick_chat.rs)
 #[derive(Default)]
-struct Waiting { lines: Vec<serde_json::Value>, sent: Option<std::time::Instant> }
+pub(crate) struct Waiting(std::sync::Mutex<(Vec<serde_json::Value>, Option<std::time::Instant>)>); // the lines, when some last went
 const CHAT_BATCH: std::time::Duration = std::time::Duration::from_millis(80);
 
-impl ChatEmitter {
+impl Waiting {
     // when the waiting lines are due (None: nothing waits)
-    fn due(&self) -> Option<std::time::Instant> {
-        let w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
-        if w.lines.is_empty() { return None; }
-        Some(w.sent.map_or_else(std::time::Instant::now, |t| t + CHAT_BATCH))
+    pub(crate) fn due(&self) -> Option<std::time::Instant> {
+        let w = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if w.0.is_empty() { return None; }
+        Some(w.1.map_or_else(std::time::Instant::now, |t| t + CHAT_BATCH))
     }
+    // true when they're due already
+    pub(crate) fn add(&self, line: serde_json::Value) -> bool {
+        let mut w = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        w.0.push(line);
+        w.1.is_none_or(|t| t.elapsed() >= CHAT_BATCH)
+    }
+    pub(crate) fn take(&self) -> Option<Vec<serde_json::Value>> {
+        let mut w = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if w.0.is_empty() { return None; }
+        w.1 = Some(std::time::Instant::now());
+        Some(std::mem::take(&mut w.0))
+    }
+}
+
+impl ChatEmitter {
     fn flush(&self) {
-        let lines = {
-            let mut w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
-            if w.lines.is_empty() { return; }
-            w.sent = Some(std::time::Instant::now());
-            std::mem::take(&mut w.lines)
-        };
+        let Some(lines) = self.waiting.take() else { return };
         if crate::chat_commands::is_current_chat(self.token) { let _ = self.app.emit("chat-messages", lines); }
     }
     pub fn emit<S: Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
@@ -204,8 +215,7 @@ impl ChatEmitter {
             obj.insert("channel".into(), serde_json::Value::String(self.channel.clone()));
         }
         if event == "chat-message" {
-            self.waiting.lock().unwrap_or_else(|e| e.into_inner()).lines.push(value);
-            if self.due().is_some_and(|t| t <= std::time::Instant::now()) { self.flush(); }
+            if self.waiting.add(value) { self.flush(); }
             return Ok(());
         }
         // in order: a deleted message has to be there before it's removed
@@ -333,7 +343,7 @@ pub async fn run_chat_client(
 
         // inner connection loop. breaks with a human-readable reason when the connection should be re-established; returns outright when stop_rx fires
         let disconnect_reason: String = loop {
-            let due = app.due();
+            let due = app.waiting.due();
             tokio::select! {
                 _ = async {
                     match due { Some(t) => tokio::time::sleep_until(t.into()).await, None => std::future::pending().await }
@@ -697,5 +707,22 @@ mod fuzz_tests {
             let _ = super::is_reconnect_command(&format!("@{s}"));
             let _ = super::is_reconnect_command(&format!(":{s}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_lines_go_together_but_a_first_one_at_once() {
+        let w = Waiting::default();
+        assert!(w.due().is_none() && w.take().is_none());
+        assert!(w.add("a".into()));
+        assert_eq!(w.take(), Some(vec!["a".into()]));
+        assert!(!w.add("b".into()) && !w.add("c".into()));
+        assert!(w.due().unwrap() > std::time::Instant::now());
+        assert_eq!(w.take(), Some(vec!["b".into(), "c".into()]));
+        assert!(w.due().is_none());
     }
 }

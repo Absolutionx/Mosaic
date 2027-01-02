@@ -233,6 +233,7 @@ let lastDeadAt = 0;
 function attachLiveFeeder() {
   feeder = attachMseStream(videoEl, src, {
     isVod: false,
+    trailingWindow: 10, // nothing here rewinds: the player's window (up to 2 minutes) would only sit in memory
     onFatalError: () => handleFeederDeath("MSE pipeline failed"),
     onDead: (reason) => handleFeederDeath(reason),
   });

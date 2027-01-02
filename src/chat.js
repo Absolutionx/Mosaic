@@ -32,6 +32,8 @@ import { chatBadgePickerMixin } from "./chat/chat-badge-picker.js";
 
 // must match .chat-input's max-height in index.html, duplicated (not read via getComputedStyle) since _autosizeChatInput() needs it every keystroke
 const CHAT_INPUT_MAX_HEIGHT_PX = 120;
+// how far chat grows past its line limit before the oldest lines go (see _trimAndScrollNow)
+const TRIM_BATCH = 50;
 // ASCII-art detection helpers (see _isAsciiArt)
 const ASCII_ART_MIN_GRAPHEMES = 40;
 const ART_SYMBOL_RE = /[\p{So}\p{Sk}]/u;
@@ -662,7 +664,10 @@ export class TwitchChat {
       this.scrollToLatest();
     }
     const c = this.container;
-    const excess = c.children.length - this.maxLines;
+    // removing lines at the top moves every line left, so the whole chat is painted again: doing that on each
+    // frame doubled the cost of a busy chat. let a few dozen pile up past the limit, then drop them in one go
+    const over = c.children.length - this.maxLines;
+    const excess = over >= TRIM_BATCH ? over - (over % 2) : 0; // an even number: alternating backgrounds stay put
     if (this.userScrolledUp) {
       // reading older lines: trim only lines fully above the view, and keep the view where it is
       if (excess > 0) {

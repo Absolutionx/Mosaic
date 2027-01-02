@@ -983,7 +983,7 @@ export class PlaybackControls {
       this.pipBtn?.classList.add("pip-active");
       this.pipBtn?.setAttribute("title", "Back into Mosaic");
       this.videoRegionEl?.classList.add("in-pip");
-      this.videoFrame.classList.remove("controls-visible");
+      this._markControls(false);
     } else {
       this.pipBtn?.classList.remove("pip-active");
       this.pipBtn?.setAttribute("title", "Pop out (picture in picture)");
@@ -1029,7 +1029,8 @@ export class PlaybackControls {
     this.videoEl.removeAttribute("src");
     this.videoEl.load();
     try { if (navigator.mediaSession) navigator.mediaSession.metadata = null; } catch { /* best effort */ }
-    this.videoFrame.classList.remove("controls-visible", "cursor-idle");
+    this.videoFrame.classList.remove("cursor-idle");
+    this._markControls(false);
     this.setPauseIcon(false);
     this.seekBarFill.style.width = "0%";
     this.renderMutedSegments([], 0);
@@ -2064,11 +2065,17 @@ export class PlaybackControls {
     document.getElementById("audio-only-overlay")?.classList.toggle("visible", on);
   }
 
+  // the controls are up / gone. the window buttons over the picture go with them (theater with chat collapsed)
+  _markControls(up) {
+    this.videoFrame.classList.toggle("controls-visible", up);
+    (this._winControls ??= document.querySelector("#app .win-controls"))?.classList.toggle("controls-up", up);
+  }
+
   showControls() {
     // any movement brings the cursor back, even while a stream is still loading (no controls yet)
     this.videoFrame.classList.remove("cursor-idle");
     if (!this.active) return;
-    this.videoFrame.classList.add("controls-visible");
+    this._markControls(true);
     if (this.hideTimer) clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
       // the pointer resting on the controls bar (the seek bar, the buttons), theater mode's back button or Show
@@ -2087,7 +2094,7 @@ export class PlaybackControls {
   }
 
   hideControls() {
-    this.videoFrame.classList.remove("controls-visible");
+    this._markControls(false);
     // the cursor hides with the controls only once a stream is playing: while one loads there are no
     // controls to bring back, so a hidden cursor stayed hidden over the frame
     this.videoFrame.classList.toggle("cursor-idle", !!this.active);

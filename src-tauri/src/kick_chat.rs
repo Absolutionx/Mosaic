@@ -65,13 +65,27 @@ static KICK_CHAT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 struct KickEmitter {
     app: AppHandle,
     gen: u64,
+    // chat lines go to the page together, as Twitch's do (chat.rs)
+    waiting: crate::chat::Waiting,
 }
 
 impl KickEmitter {
+    fn flush(&self) {
+        let Some(lines) = self.waiting.take() else { return };
+        if KICK_CHAT_GEN.load(std::sync::atomic::Ordering::SeqCst) == self.gen {
+            let _ = self.app.emit("chat-messages", lines);
+        }
+    }
     fn emit<S: serde::Serialize + Clone>(&self, event: &str, payload: S) -> tauri::Result<()> {
         if KICK_CHAT_GEN.load(std::sync::atomic::Ordering::SeqCst) != self.gen {
             return Ok(());
         }
+        if event == "chat-message" {
+            if self.waiting.add(serde_json::to_value(payload).unwrap_or(Value::Null)) { self.flush(); }
+            return Ok(());
+        }
+        // in order: a deleted message has to be there before it's removed
+        self.flush();
         self.app.emit(event, payload)
     }
 }
@@ -96,7 +110,7 @@ pub async fn start_kick_chat(
     let (tx, rx) = tokio::sync::oneshot::channel();
     *state.stop_tx.lock().map_err(|e| e.to_string())? = Some(tx);
     let gen = KICK_CHAT_GEN.load(std::sync::atomic::Ordering::SeqCst);
-    tauri::async_runtime::spawn(run(KickEmitter { app, gen }, chatroom_id, rx));
+    tauri::async_runtime::spawn(run(KickEmitter { app, gen, waiting: Default::default() }, chatroom_id, rx));
     Ok(())
 }
 
@@ -332,7 +346,11 @@ async fn run(
         let mut refresh_at: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
 
         loop {
+            let due = app.waiting.due();
             tokio::select! {
+                _ = async {
+                    match due { Some(t) => tokio::time::sleep_until(t.into()).await, None => std::future::pending().await }
+                } => app.flush(),
                 _ = &mut stop_rx => {
                     let _ = ws.close(None).await;
                     return;
@@ -433,6 +451,7 @@ async fn run(
             }
         }
 
+        app.flush();
         // the connection is gone and a reconnect is coming. only a CONFIRMED session dropping is worth a line
         if subscribed {
             lost_after_healthy = true;
